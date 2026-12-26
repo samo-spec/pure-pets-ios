@@ -263,6 +263,7 @@ public struct PPServiceViewerScreen: View {
             if let activeReceipt {
                 PPServiceReceipt(id: activeReceipt, title: snapshot.title,
                                  request: serviceRequests.first { $0.id == activeReceipt },
+                                 onOpen: { openRequest(activeReceipt) },
                                  onDone: { receiptID = nil })
                     .id(activeReceipt)
             } else if snapshot.isLive && store.isSignedIn && store.actorID == currentUID &&
@@ -330,6 +331,11 @@ public struct PPServiceViewerScreen: View {
         }
     }
 
+    private func openRequest(_ id: String) {
+        guard let presenter = store.presentingViewController, let uid = store.actorID else { return }
+        PPServiceRequestHistoryRouter.present(from: presenter, requestID: id, actorUID: uid)
+    }
+
     private func serviceRequestsSection(_ items: [PPServiceRequestItem], isProvider: Bool, hasReceipt: Bool) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
             Text(PPServiceViewerL10n.text(hasReceipt ? "svc_other_requests" : "svc_requests"))
@@ -337,7 +343,8 @@ public struct PPServiceViewerScreen: View {
                 .foregroundStyle(Color.ppTextPrimary)
                 .accessibilityAddTraits(.isHeader)
             ForEach(items) { req in
-                PPServiceRequestRow(request: req, provider: isProvider)
+                PPServiceRequestRow(request: req, provider: isProvider,
+                                    onOpen: isProvider ? nil : { openRequest(req.id) })
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -587,6 +594,10 @@ private struct PPServiceDescription: View {
 // One request projection for the service viewer, focused history and Orders.
 struct PPServiceRequestItem: Identifiable {
     let id: String
+    let serviceID: String
+    let providerUID: String
+    let customerUID: String
+    let serverConfirmed: Bool
     let title: String
     let category: String
     let business: String
@@ -604,6 +615,10 @@ struct PPServiceRequestItem: Identifiable {
     init?(dict: [String: Any]) {
         guard let id = dict["requestId"] as? String, !id.isEmpty else { return nil }
         self.id = id
+        serviceID = dict["serviceId"] as? String ?? ""
+        providerUID = dict["providerUid"] as? String ?? ""
+        customerUID = dict["customerUid"] as? String ?? ""
+        serverConfirmed = dict["serverConfirmed"] as? Bool == true
         title = dict["serviceTitle"] as? String ?? ""
         category = dict["serviceCategory"] as? String ?? ""
         business = dict["providerName"] as? String ?? ""
@@ -656,6 +671,40 @@ struct PPServiceRequestItem: Identifiable {
     }
 }
 
+// Only the authenticated customer's server-confirmed request can invite a review.
+// The same binding is checked again against current documents in the review transaction.
+struct PPServiceCompletion: Identifiable, Equatable {
+    let id: String
+    let serviceID: String
+    let providerUID: String
+    let customerUID: String
+    let title: String
+    let provider: String
+    let pet: String
+
+    init?(_ request: PPServiceRequestItem, actorUID: String?) {
+        guard request.status == "completed", request.serverConfirmed,
+              request.customerUID == actorUID, request.customerUID != request.providerUID,
+              [request.id, request.serviceID, request.providerUID, request.customerUID].allSatisfy({
+                  !$0.isEmpty && !$0.contains("/") && $0 != "." && $0 != ".." &&
+                  $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
+              }) else { return nil }
+        id = request.id
+        serviceID = request.serviceID
+        providerUID = request.providerUID
+        customerUID = request.customerUID
+        title = request.title
+        provider = request.business
+        pet = request.petName
+    }
+
+    func matches(_ data: [String: Any]?) -> Bool {
+        data?["requestId"] as? String == id && data?["serviceId"] as? String == serviceID &&
+        data?["customerUid"] as? String == customerUID && data?["providerUid"] as? String == providerUID &&
+        data?["status"] as? String == "completed"
+    }
+}
+
 @available(iOS 15.0, *)
 private extension View {
     func requestSurface() -> some View {
@@ -688,6 +737,7 @@ private struct PPServiceReceipt: View {
     let id: String
     let title: String
     let request: PPServiceRequestItem?
+    let onOpen: () -> Void
     let onDone: () -> Void
     @State private var submitting = false
 
@@ -715,7 +765,7 @@ private struct PPServiceReceipt: View {
                 Text(title).font(PPAccessoryTypography.title).accessibilityAddTraits(.isHeader)
                 PPRequestReference(id: id)
             }
-            PPCustomerRequestsEntry(focusID: id)
+            PPCustomerRequestsEntry(action: onOpen)
                 .disabled(submitting)
                 .opacity(submitting ? 0.45 : 1)
             if let request {
@@ -884,13 +934,21 @@ private struct PPRequestFacts: View {
 private struct PPServiceRequestRow: View {
     let request: PPServiceRequestItem
     let provider: Bool
+    var onOpen: (() -> Void)? = nil
     var onBusy: (Bool) -> Void = { _ in }
+    @State private var busy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
             PPRequestStatus(status: request.status)
             PPRequestFacts(request: request, provider: provider, detail: false)
-            PPRequestActions(request: request, provider: provider, onBusy: onBusy)
+            if let onOpen {
+                PPCustomerRequestsEntry(action: onOpen).disabled(busy)
+            }
+            PPRequestActions(request: request, provider: provider) { value in
+                busy = value
+                onBusy(value)
+            }
         }
         .requestSurface()
     }
@@ -1045,31 +1103,22 @@ private struct PPRequestActions: View {
 }
 
 @available(iOS 15.0, *)
-struct PPCustomerRequestsEntry: View {
-    private struct Presentation: Identifiable {
-        let id = UUID()
-        let focusID: String?
-        let actorUID: String?
-    }
-
-    var focusID: String? = nil
-    @State private var presentation: Presentation?
+private struct PPCustomerRequestsEntry: View {
+    let action: () -> Void
 
     var body: some View {
-        Button {
-            guard presentation == nil else { return }
-            presentation = Presentation(focusID: focusID,
-                                        actorUID: ServicesManager.sharedInstance().currentAuthenticatedUserID())
-        } label: {
-            Label(PPServiceViewerL10n.text(focusID == nil ? "svc_mine" : "svc_detail"), systemImage: "list.bullet.rectangle")
-                .requestLink(primary: focusID != nil)
+        Button(action: action) {
+            HStack {
+                Text(PPServiceViewerL10n.text("svc_detail"))
+                    .font(PPAccessoryTypography.bodyBold)
+                Spacer(minLength: PPSpace.sm)
+                Image(systemName: "chevron.forward").accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.ppAccentText)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PPServiceViewerPressStyle())
-        .sheet(item: $presentation) { target in
-            PPCustomerRequestHistory(focusID: target.focusID, expectedActor: target.actorUID)
-                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
-                .environment(\.locale, PPServiceViewerL10n.locale)
-        }
     }
 }
 
@@ -1079,11 +1128,103 @@ struct PPCustomerRequestsEntry: View {
     @objc(presentFrom:requestID:actorUID:)
     public static func present(from presenter: UIViewController, requestID: String?, actorUID: String) {
         guard let user = Auth.auth().currentUser, !user.isAnonymous, user.uid == actorUID,
-              presenter.presentedViewController == nil else { return }
-        let history = PPCustomerRequestHistory(focusID: requestID, expectedActor: actorUID)
+              presenter.presentedViewController == nil, !presenter.isBeingDismissed else { return }
+        if let requestID, requestID.isEmpty || requestID.contains("/") { return }
+        let animated = !UIAccessibility.isReduceMotionEnabled
+        let controller = PPCustomerRequestController(requestID: requestID, actorUID: actorUID)
+        if let navigation = (presenter as? UINavigationController) ?? presenter.navigationController {
+            guard navigation.transitionCoordinator == nil, navigation.presentedViewController == nil else { return }
+            if let top = navigation.topViewController as? PPCustomerRequestController,
+               top.actorUID == actorUID {
+                guard !top.busy, top.requestID != requestID else { return }
+                if let previous = navigation.viewControllers.dropLast().last as? PPCustomerRequestController,
+                   previous.actorUID == actorUID, previous.requestID == requestID {
+                    navigation.popViewController(animated: animated)
+                    return
+                }
+            }
+            navigation.pushViewController(controller, animated: animated)
+        } else {
+            // A standalone notification presenter may not have a navigation stack.
+            let navigation = UINavigationController(rootViewController: controller)
+            navigation.modalPresentationStyle = .fullScreen
+            presenter.present(navigation, animated: animated)
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+@MainActor private final class PPCustomerRequestController: UIViewController {
+    let requestID: String?
+    let actorUID: String
+    private var priorBarHidden: Bool?
+    private var priorPopEnabled: Bool?
+    private(set) var busy = false
+
+    init(requestID: String?, actorUID: String) {
+        self.requestID = requestID
+        self.actorUID = actorUID
+        super.init(nibName: nil, bundle: nil)
+        hidesBottomBarWhenPushed = true
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage()
+        let content = PPCustomerRequestHistory(focusID: requestID, expectedActor: actorUID,
+            onBack: { [weak self] in self?.goBack() },
+            onOpen: { [weak self] id in
+                guard let self, !self.busy else { return }
+                PPServiceRequestHistoryRouter.present(from: self, requestID: id, actorUID: self.actorUID)
+            },
+            onBusy: { [weak self] pending in
+                self?.busy = pending
+                self?.updatePopGesture()
+            })
             .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
             .environment(\.locale, PPServiceViewerL10n.locale)
-        presenter.present(UIHostingController(rootView: history), animated: !UIAccessibility.isReduceMotionEnabled)
+        let host = UIHostingController(rootView: content)
+        addChild(host)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: view.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        host.didMove(toParent: self)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard let navigationController else { return }
+        priorBarHidden = navigationController.isNavigationBarHidden
+        priorPopEnabled = navigationController.interactivePopGestureRecognizer?.isEnabled
+        navigationController.setNavigationBarHidden(true, animated: animated)
+        updatePopGesture()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if let priorBarHidden { navigationController?.setNavigationBarHidden(priorBarHidden, animated: animated) }
+        if let priorPopEnabled { navigationController?.interactivePopGestureRecognizer?.isEnabled = priorPopEnabled }
+    }
+
+    private func updatePopGesture() {
+        guard let navigationController, navigationController.topViewController === self else { return }
+        navigationController.interactivePopGestureRecognizer?.isEnabled = !busy && navigationController.viewControllers.count > 1
+    }
+
+    private func goBack() {
+        guard !busy, let navigationController, navigationController.topViewController === self else { return }
+        if navigationController.viewControllers.first === self {
+            navigationController.dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
+        } else {
+            navigationController.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)
+        }
     }
 }
 
@@ -1095,17 +1236,17 @@ private struct PPServiceRequestDetail<Header: View>: View {
     let header: Header
     let pending: Bool
     let onBusy: (Bool) -> Void
-    let onShowAll: () -> Void
+    let completion: PPServiceCompletion?
+    let onReview: (PPServiceCompletion) -> Void
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var raised = false
-    @State private var showsProgress = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var showsHelp = false
 
-    private enum Anchor: Hashable { case overview, details }
     private typealias L10n = PPServiceViewerL10n
 
     private enum Stage: Int, CaseIterable {
@@ -1143,54 +1284,51 @@ private struct PPServiceRequestDetail<Header: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !typeSize.isAccessibilitySize {
-                header
-                    .frame(maxWidth: .infinity)
-                    .background((raised ? Color.ppForeground : sky).ignoresSafeArea(edges: .top))
-            }
-            GeometryReader { viewport in
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            VStack(spacing: 0) {
-                                if typeSize.isAccessibilitySize {
-                                    header.padding(.horizontal, PPSpace.base)
-                                }
-                                overview
-                            }
-                            .id(Anchor.overview)
-
-                            VStack(spacing: 0) {
-                                handle(proxy)
-                                details.frame(maxWidth: 640 - 2 * PPSpace.base)
-                            }
-                            .padding(.horizontal, PPSpace.base)
-                            .padding(.bottom, PPSpace.xl)
-                            .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
-                            .background {
-                                RoundedRectangle(cornerRadius: PPSpace.xxl, style: .continuous)
-                                    .fill(Color.ppForeground)
-                                    .padding(.bottom, -PPSpace.xxl)
-                            }
-                            .background {
-                                GeometryReader { panel in
-                                    Color.clear.preference(key: PPServiceHeaderKey.self,
-                                        value: panel.frame(in: .named("requestDetailScroll")).minY <= 1)
-                                }
-                            }
-                            .id(Anchor.details)
-                        }
+            header
+                .frame(maxWidth: .infinity)
+                .background(sky.ignoresSafeArea(edges: .top))
+            ScrollView {
+                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    overview
                         .frame(maxWidth: .infinity)
                         .background(sky)
+                    Section {
+                        details
+                            .frame(maxWidth: 640 - 2 * PPSpace.base)
+                            .padding(.horizontal, PPSpace.base)
+                            .padding(.vertical, PPSpace.base)
+                    } header: {
+                        progress
                     }
-                    .coordinateSpace(name: "requestDetailScroll")
-                    .onPreferenceChange(PPServiceHeaderKey.self) { raised = $0 }
                 }
             }
         }
         .background(Color.ppForeground.ignoresSafeArea(edges: .bottom))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("service.request.detail")
+    }
+
+    private var progress: some View {
+        Group {
+            if let step {
+                milestones(step)
+                    .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: step)
+            } else {
+                // A dispute or cancellation has no reliable last completed milestone.
+                Label(request.historyStatus, systemImage: request.status == "disputed" ? "clock" : "info.circle")
+                    .font(PPAccessoryTypography.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, PPSpace.base)
+        .padding(.vertical, PPSpace.md)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .background(Color.ppForeground)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.text("order_request_status_title"))
+        .accessibilityIdentifier("service.request.progress")
     }
 
     private var overview: some View {
@@ -1205,7 +1343,7 @@ private struct PPServiceRequestDetail<Header: View>: View {
             Text(serviceIdentity)
                 .font(PPAccessoryTypography.headline)
                 .accessibilityLabel(spokenIdentity)
-            if !typeSize.isAccessibilitySize {
+            if !typeSize.isAccessibilitySize && verticalSizeClass != .compact {
                 scene
             }
         }
@@ -1299,30 +1437,19 @@ private struct PPServiceRequestDetail<Header: View>: View {
             .overlay(Circle().strokeBorder(sky, lineWidth: 2))
     }
 
-    private func handle(_ proxy: ScrollViewProxy) -> some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                proxy.scrollTo(raised ? Anchor.overview : Anchor.details, anchor: .top)
-            }
-        } label: {
-            Capsule()
-                .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary.opacity(0.4))
-                .frame(width: 40, height: 5)
-                .offset(y: -PPSpace.xs)
-                .frame(width: 120, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(L10n.text("svc_detail"))
-        .accessibilityValue(L10n.text(raised ? "Expanded" : "Collapsed"))
-        .accessibilityIdentifier("service.request.sheetHandle")
-    }
-
     private var details: some View {
         VStack(alignment: .leading, spacing: PPSpace.base) {
-            if let step {
-                statusButton
-                if showsProgress { milestones(step) }
+            if let completion {
+                Button { onReview(completion) } label: {
+                    Label(L10n.text("svc_rate_provider"), systemImage: "star")
+                        .font(PPAccessoryTypography.bodyBold)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(Color.ppAccentText)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PPServiceViewerPressStyle())
+                .disabled(pending)
+                .accessibilityIdentifier("service.request.review")
             }
             if !request.outcome.isEmpty {
                 Label(request.outcome, systemImage: "info.circle")
@@ -1337,85 +1464,39 @@ private struct PPServiceRequestDetail<Header: View>: View {
             // A late revision must still invalidate a draft or finish a pending write.
             PPRequestActions(request: request, provider: false, onBusy: onBusy,
                              presentation: helpSelected || !hasActions ? .help : .summary)
-            Button(action: onShowAll) {
-                Label(L10n.text("svc_mine"), systemImage: "list.bullet.rectangle")
-                    .font(PPAccessoryTypography.bodyBold)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, PPSpace.sm)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .foregroundStyle(step == nil ? Color.white : Color.ppAccentText)
-                    .background(step == nil ? Color.ppPrimary : Color.clear,
-                                in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PPServiceViewerPressStyle())
-            .disabled(pending)
-            .opacity(pending ? 0.45 : 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var statusButton: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { showsProgress.toggle() }
-        } label: {
-            HStack(spacing: PPSpace.sm) {
-                if !typeSize.isAccessibilitySize {
-                    Image(systemName: "pawprint.fill").accessibilityHidden(true)
-                }
-                Text(L10n.text("order_request_status_title"))
-                    .font(PPAccessoryTypography.headline)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: showsProgress ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
-            }
-            .foregroundStyle(Color.white)
-            .padding(PPSpace.sm)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPServiceViewerPressStyle())
-        .accessibilityValue(request.historyStatus + ", " + L10n.text(showsProgress ? "Expanded" : "Collapsed"))
-        .accessibilityIdentifier("service.request.progress")
-    }
-
-    @ViewBuilder private func milestones(_ current: Int) -> some View {
-        if typeSize >= .xLarge {
-            VStack(alignment: .leading, spacing: PPSpace.sm) {
-                ForEach(Stage.allCases, id: \.self) { stage in
-                    let index = stage.rawValue
-                    HStack(spacing: PPSpace.md) {
-                        stageIcon(index, current)
-                        stageText(stage.titleKey, index, current)
-                    }
-                }
-            }
-        } else {
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(Stage.allCases, id: \.self) { stage in
-                    let index = stage.rawValue
-                    VStack(spacing: PPSpace.xs) {
-                        stageIcon(index, current)
-                            .background(Color.ppForeground)
-                            .frame(maxWidth: .infinity)
-                            .background {
-                                HStack(spacing: 0) {
-                                    Rectangle().fill(index <= current ? statusColor : Color.ppBorder)
-                                        .opacity(stage == .sent ? 0 : 1)
-                                    Rectangle().fill(index < current ? statusColor : Color.ppBorder)
-                                        .opacity(stage == .done ? 0 : 1)
-                                }
-                                .frame(height: contrast == .increased ? 3 : 2)
-                                .accessibilityHidden(true)
+    private func milestones(_ current: Int) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(Stage.allCases, id: \.self) { stage in
+                let index = stage.rawValue
+                VStack(spacing: PPSpace.xs) {
+                    stageIcon(index, current)
+                        .background(Color.ppForeground)
+                        .frame(maxWidth: .infinity)
+                        .background {
+                            HStack(spacing: 0) {
+                                Rectangle().fill(index <= current ? statusColor : Color.ppBorder)
+                                    .opacity(stage == .sent ? 0 : 1)
+                                Rectangle().fill(index < current ? statusColor : Color.ppBorder)
+                                    .opacity(stage == .done ? 0 : 1)
                             }
+                            .frame(height: contrast == .increased ? 3 : 2)
+                            .accessibilityHidden(true)
+                        }
+                    if !typeSize.isAccessibilitySize {
                         stageText(stage.titleKey, index, current)
                             .multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity)
                 }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n.text(stage.titleKey))
+                .accessibilityValue(index == current ? request.historyStatus
+                    : L10n.text(index < current ? "Completed" : "Pending"))
+                .accessibilityAddTraits(index == current ? .isSelected : [])
             }
         }
     }
@@ -1423,26 +1504,36 @@ private struct PPServiceRequestDetail<Header: View>: View {
     @ViewBuilder private func stageIcon(_ index: Int, _ current: Int) -> some View {
         Group {
             if index == current {
-                marker
+                if current != Stage.done.rawValue && !reduceMotion && scenePhase == .active {
+                    // Keep the clock local to the current paw. Never derive lifecycle progress from time.
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tick in
+                        let phase = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.2) / 2.2
+                        let breath = 0.5 - 0.5 * cos(phase * 2 * Double.pi)
+                        marker
+                            .scaleEffect(1 + CGFloat(breath) * 0.055)
+                            .background {
+                                Circle().stroke(statusColor.opacity(0.48 - 0.36 * breath), lineWidth: 1.5)
+                                    .scaleEffect(1 + CGFloat(breath) * 0.28)
+                            }
+                    }
+                } else {
+                    marker
+                }
             } else {
                 Image(systemName: index < current ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(index < current ? Color.ppTextPrimary : Color.ppTextSecondary)
-                    .frame(width: 32, height: 32)
             }
         }
+        .frame(width: 44, height: 44)
         .accessibilityHidden(true)
     }
 
     private func stageText(_ key: String, _ index: Int, _ current: Int) -> some View {
-        let value = index == current ? request.historyStatus
-            : L10n.text(index < current ? "Completed" : "Pending")
-        return Text(L10n.text(key))
+        Text(L10n.text(key))
             .font(index == current ? PPAccessoryTypography.calloutBold : PPAccessoryTypography.callout)
             .foregroundStyle(index == current ? Color.ppTextPrimary : Color.ppTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(index == current ? .isSelected : [])
-            .accessibilityValue(value)
     }
 
     @ViewBuilder private var panes: some View {
@@ -1492,9 +1583,12 @@ private struct PPServiceRequestDetail<Header: View>: View {
 @available(iOS 15.0, *)
 private struct PPCustomerRequestHistory: View {
     let focusID: String?
-    let expectedActor: String?
-    @State private var showAll = false
-    @Environment(\.dismiss) private var dismiss
+    let expectedActor: String
+    let onBack: () -> Void
+    let onOpen: (String?) -> Void
+    let onBusy: (Bool) -> Void
+    @State private var completion: PPServiceCompletion?
+    @State private var offeredCompletion = false
     @State private var rows: [PPServiceRequestItem] = []
     @State private var listener: Any?
     @State private var authHandle: AuthStateDidChangeListenerHandle?
@@ -1504,18 +1598,21 @@ private struct PPCustomerRequestHistory: View {
     @State private var token = UUID()
     @State private var pendingIDs = Set<String>()
     @Environment(\.dynamicTypeSize) private var typeSize
-    @AccessibilityFocusState private var titleFocused: Bool
+    private var focused: Bool { focusID != nil }
 
-    private var focused: Bool { focusID != nil && !showAll }
+    private func setBusy(_ busy: Bool, id: String) {
+        if busy { pendingIDs.insert(id) } else { pendingIDs.remove(id) }
+        onBusy(!pendingIDs.isEmpty)
+    }
 
     var body: some View {
         // Keep the listener on a stable container as loading gives way to details.
         VStack(spacing: 0) {
             if focused, !loading, error == nil, let item = rows.first, item.id == focusID {
                 PPServiceRequestDetail(request: item, header: header, pending: !pendingIDs.isEmpty,
-                    onBusy: { busy in
-                        if busy { pendingIDs.insert(item.id) } else { pendingIDs.remove(item.id) }
-                    }, onShowAll: showMyRequests)
+                    onBusy: { setBusy($0, id: item.id) },
+                    completion: PPServiceCompletion(item, actorUID: expectedActor),
+                    onReview: { completion = $0 })
                     .id(item.id)
             } else {
                 history
@@ -1526,7 +1623,11 @@ private struct PPCustomerRequestHistory: View {
         .font(PPAccessoryTypography.body)
         .tint(Color.ppPrimary)
         .multilineTextAlignment(.leading)
-        .interactiveDismissDisabled(!pendingIDs.isEmpty)
+        .sheet(item: $completion) { target in
+            PPServiceCompletionSheet(completion: target, onClose: { completion = nil })
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, PPServiceViewerL10n.locale)
+        }
         .onAppear {
             guard authHandle == nil else { return }
             authHandle = Auth.auth().addStateDidChangeListener { _,_ in load() }
@@ -1556,19 +1657,10 @@ private struct PPCustomerRequestHistory: View {
                             .requestSurface()
                     }
                     ForEach(rows) { item in
-                        PPServiceRequestRow(request: item, provider: false) { busy in
-                            if busy { pendingIDs.insert(item.id) } else { pendingIDs.remove(item.id) }
-                        }
+                        PPServiceRequestRow(request: item, provider: false,
+                            onOpen: { onOpen(item.id) }, onBusy: { setBusy($0, id: item.id) })
                     }
-                    if focused {
-                        Button(action: showMyRequests) {
-                            Label(PPServiceViewerL10n.text("svc_mine"), systemImage: "list.bullet.rectangle")
-                                .requestLink()
-                        }
-                        .buttonStyle(PPServiceViewerPressStyle())
-                        .disabled(!pendingIDs.isEmpty)
-                        .opacity(pendingIDs.isEmpty ? 1 : 0.45)
-                    } else if !loading && error == nil && rows.count >= limit {
+                    if !focused && !loading && error == nil && rows.count >= limit {
                         Button { limit += 30; load() } label: {
                             Text(PPServiceViewerL10n.text("svc_more")).requestLink()
                         }
@@ -1585,55 +1677,38 @@ private struct PPCustomerRequestHistory: View {
         }
     }
 
-    private func showMyRequests() {
-        showAll = true
-        load()
-        titleFocused = true
-    }
-
     private var header: some View {
-        let title = Text(PPServiceViewerL10n.text(focused ? "svc_detail" : "svc_mine"))
-            .font(PPAccessoryTypography.title)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityFocused($titleFocused)
-            .fixedSize(horizontal: false, vertical: true)
-        let done = Button { dismiss() } label: {
-            Text(PPServiceViewerL10n.text("svc_done"))
-                .font(PPAccessoryTypography.bodyBold)
-                .foregroundStyle(Color.ppAccentText)
-                .fixedSize(horizontal: focused, vertical: true)
-                .padding(.horizontal, focused ? PPSpace.sm : 0)
-                .frame(minWidth: focused ? 56 : 44, minHeight: 44)
-                .background {
-                    if focused {
-                        let shape = RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                        shape.fill(Color.ppSurface).overlay(shape.strokeBorder(Color.ppBorder))
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PPServiceViewerPressStyle())
-        .disabled(!pendingIDs.isEmpty)
-        .opacity(pendingIDs.isEmpty ? 1 : 0.45)
-
-        return Group {
-            if focused && typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    title
-                    done.frame(maxWidth: .infinity, alignment: .trailing)
-                }
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
-                    title
-                    Spacer(minLength: 0)
-                    done
-                }
+        HStack(spacing: PPSpace.sm) {
+            headerButton("chevron.backward", label: "Back", action: onBack)
+            Text(PPServiceViewerL10n.text(focused ? "svc_detail" : "svc_mine"))
+                .font(PPAccessoryTypography.headline)
+                .accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: PPSpace.sm)
+            if focused {
+                headerButton("list.bullet.rectangle", label: "svc_mine") { onOpen(nil) }
             }
         }
         .frame(maxWidth: 640)
-        .padding(.horizontal, typeSize.isAccessibilitySize ? 0 : PPSpace.screenMargin)
-        .padding(.top, focused ? PPSpace.md : PPSpace.base)
-        .padding(.bottom, focused ? PPSpace.sm : PPSpace.md)
+        .padding(.horizontal, PPSpace.screenMargin)
+        .padding(.vertical, PPSpace.sm)
+    }
+
+    private func headerButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        return Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Color.ppTextPrimary)
+                .frame(width: 44, height: 44)
+                .background(shape.fill(Color.ppSurfaceElevated))
+                .overlay(shape.strokeBorder(Color.ppSurfaceBorder))
+                .contentShape(shape)
+        }
+        .buttonStyle(PPServiceViewerPressStyle())
+        .accessibilityLabel(PPServiceViewerL10n.text(label))
+        .disabled(!pendingIDs.isEmpty)
+        .opacity(pendingIDs.isEmpty ? 1 : 0.45)
     }
 
     private func stop() {
@@ -1647,20 +1722,38 @@ private struct PPCustomerRequestHistory: View {
         error = nil
         guard let actor = Auth.auth().currentUser, !actor.isAnonymous,
               expectedActor == actor.uid else {
+            completion = nil
+            pendingIDs.removeAll()
+            onBusy(false)
             loading = false
             error = PPServiceViewerL10n.text("svc_signin")
             return
         }
         loading = true
         let generation = token
-        listener = ServicesManager.sharedInstance().listenCustomerHistory(limit, requestID: showAll ? nil : focusID) { raw, issue in
+        listener = ServicesManager.sharedInstance().listenCustomerHistory(limit, requestID: focusID) { raw, issue in
             guard generation == token, actor.uid == Auth.auth().currentUser?.uid else { return }
             loading = false
             error = issue?.localizedDescription
-            rows = raw.compactMap { PPServiceRequestItem(dict: $0) }
-            if let focusID, let index = rows.firstIndex(where: { $0.id == focusID }) {
-                let item = rows.remove(at: index)
-                rows.insert(item, at: 0)
+            rows = raw.compactMap { PPServiceRequestItem(dict: $0) }.filter {
+                $0.customerUID == expectedActor && (focusID == nil || $0.id == focusID)
+            }
+            guard let focusID, let item = rows.first, item.id == focusID, issue == nil,
+                  item.status == "completed" else {
+                completion = nil
+                return
+            }
+            // Cache metadata can change during editing. Keep an offline draft, but
+            // never open a success sheet from an unconfirmed completion.
+            guard item.serverConfirmed else { return }
+            guard let target = PPServiceCompletion(item, actorUID: expectedActor) else {
+                completion = nil
+                return
+            }
+            if let current = completion, current != target { completion = nil }
+            if !offeredCompletion && pendingIDs.isEmpty {
+                offeredCompletion = true
+                completion = target
             }
         }
     }

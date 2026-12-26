@@ -128,6 +128,8 @@ final class AdoptPetListStore: ObservableObject {
     @Published var hasMore: Bool = false
     @Published var isLoadingMore: Bool = false
     @Published private(set) var isRetryingCachedFeed: Bool = false
+    @Published private(set) var isFiltering: Bool = false
+    @Published private(set) var hasUnresolvedFilters: Bool = false
 
     private var observationGeneration = 0
     private var nextCursor: String?
@@ -148,7 +150,7 @@ final class AdoptPetListStore: ObservableObject {
         guard loadTask == nil else { return }
         loadTask = Task { @MainActor [weak self] in
             await self?.loadPage(reset: true)
-            self?.loadTask = nil
+            if !Task.isCancelled { self?.loadTask = nil }
         }
     }
 
@@ -160,11 +162,13 @@ final class AdoptPetListStore: ObservableObject {
         filterTask = nil
         isRefreshing = false
         isLoadingMore = false
+        isFiltering = false
     }
 
     func refresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true
+        if hasUnresolvedFilters { isFiltering = true }
         await loadPage(reset: true)
         isRefreshing = false
     }
@@ -213,12 +217,18 @@ final class AdoptPetListStore: ObservableObject {
     }
 
     private func scheduleFilterReload(delayNanoseconds: UInt64) {
+        // Invalidate older requests as soon as the query changes, including during debounce.
+        observationGeneration += 1
+        isFiltering = true
+        hasUnresolvedFilters = true
+        hasMore = false
+        isLoadingMore = false
         filterTask?.cancel()
         filterTask = Task { @MainActor [weak self] in
             if delayNanoseconds > 0 { try? await Task.sleep(nanoseconds: delayNanoseconds) }
             guard !Task.isCancelled else { return }
             await self?.loadPage(reset: true)
-            self?.filterTask = nil
+            if !Task.isCancelled { self?.filterTask = nil }
         }
     }
 
@@ -237,11 +247,14 @@ final class AdoptPetListStore: ObservableObject {
         errorMessage = nil
         isOffline = false
         defer {
-            if reset {
-                isLoading = false
-                isRetryingCachedFeed = false
-            } else {
-                isLoadingMore = false
+            if generation == observationGeneration {
+                if reset {
+                    isLoading = false
+                    isFiltering = false
+                    isRetryingCachedFeed = false
+                } else {
+                    isLoadingMore = false
+                }
             }
         }
 
@@ -264,6 +277,7 @@ final class AdoptPetListStore: ObservableObject {
             }
             if reset {
                 pets = models
+                hasUnresolvedFilters = false
             } else {
                 var seen = Set(pets.map(\.documentID))
                 pets.append(contentsOf: models.filter { seen.insert($0.documentID).inserted })

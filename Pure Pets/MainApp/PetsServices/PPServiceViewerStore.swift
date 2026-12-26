@@ -76,6 +76,7 @@ public final class PPServiceViewerStore: ObservableObject {
     private var active = false
     private var generation = UUID()
     private var configuredServiceID = ""
+    private(set) var completionRequest: PPServiceCompletion?
     @Published private(set) var actorID: String?
     private var reviewerName = ""
     private var ownReview: PPServiceViewerReviewItem?
@@ -98,6 +99,14 @@ public final class PPServiceViewerStore: ObservableObject {
         self.service = service
         configuredServiceID = service?.serviceID ?? ""
         if let service { snapshot = PPServiceViewerSnapshot(service: service) }
+    }
+
+    // The completion sheet shares the listing's review workflow, but never
+    // needs the public review feed, contact details, or a provider chat session.
+    convenience init(completion: PPServiceCompletion) {
+        self.init()
+        configuredServiceID = completion.serviceID
+        completionRequest = completion
     }
 
     public func configure(with service: ServiceModel) {
@@ -145,12 +154,17 @@ public final class PPServiceViewerStore: ObservableObject {
         active = true
         generation = UUID()
         startServiceListener()
-        startReviewsListener()
+        if completionRequest == nil { startReviewsListener() }
         lifetime.auth = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.active else { return }
                 let current = Auth.auth().currentUser
-                self.updateActor(current?.isAnonymous == false ? current?.uid : nil)
+                let uid = current?.isAnonymous == false ? current?.uid : nil
+                if let target = self.completionRequest, target.customerUID != uid {
+                    self.updateActor(nil)
+                    return
+                }
+                self.updateActor(uid)
             }
         }
     }
@@ -269,7 +283,7 @@ public final class PPServiceViewerStore: ObservableObject {
                     }
                     // Resolve the public identity for guests too; private contact
                     // data is fetched separately only for a verified signed-in actor.
-                    self.loadOwnerIfNeeded()
+                    if self.completionRequest == nil { self.loadOwnerIfNeeded() }
                     self.rebuildSnapshot()
                 }
             }
@@ -307,7 +321,7 @@ public final class PPServiceViewerStore: ObservableObject {
             }
             rebuildSnapshot()
         }
-        loadOwnerIfNeeded(force: true)
+        if completionRequest == nil { loadOwnerIfNeeded(force: true) }
         guard let uid else { reviewerChecking = false; return }
         guard lifetime.profile == nil else { return }
         reviewerChecking = true
@@ -585,6 +599,14 @@ public final class PPServiceViewerStore: ObservableObject {
     }
 
     private var reviewAccessMessageKey: String? {
+        if let target = completionRequest {
+            if isLoadingService || reviewerChecking { return "service_note_review_checking" }
+            if serviceErrorKey != nil { return "service_note_details_error" }
+            guard target.customerUID == actorID, target.providerUID == snapshot?.ownerID,
+                  target.serviceID == snapshot?.serviceID, !serviceMissing else {
+                return "service_note_review_unavailable"
+            }
+        }
         if !isSignedIn { return "service_note_review_sign_in" }
         if reviewerChecking { return "service_note_review_checking" }
         if service?.serviceOwnerID == actorID { return "service_note_review_own" }
@@ -646,6 +668,7 @@ public final class PPServiceViewerStore: ObservableObject {
         reviewErrorKey = nil
         let serviceRef = Firestore.firestore().collection("serviceOffers").document(id)
         let reviewRef = serviceRef.collection("reviews").document(uid)
+        let completedRequest = completionRequest
         Firestore.firestore().runTransaction({ transaction, errorPointer -> Any? in
             do {
                 let liveService = try transaction.getDocument(serviceRef)
@@ -659,6 +682,15 @@ public final class PPServiceViewerStore: ObservableObject {
                     errorPointer?.pointee = NSError(domain: "PPServiceReview", code: 1,
                         userInfo: [NSLocalizedDescriptionKey: PPServiceViewerL10n.text("service_note_review_unavailable")])
                     return nil
+                }
+                if let completedRequest {
+                    let requestRef = Firestore.firestore().collection("serviceRequests").document(completedRequest.id)
+                    let liveRequest = try transaction.getDocument(requestRef)
+                    guard completedRequest.customerUID == uid, completedRequest.serviceID == id,
+                          completedRequest.providerUID == ownerID, completedRequest.matches(liveRequest.data()) else {
+                        errorPointer?.pointee = NSError(domain: "PPServiceReview", code: 2)
+                        return nil
+                    }
                 }
                 var payload: [String: Any] = [
                     "reviewID": uid, "serviceID": id, "serviceOwnerID": ownerID,

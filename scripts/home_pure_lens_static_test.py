@@ -72,21 +72,31 @@ class HomePureLensContract(unittest.TestCase):
 
     def test_focus_strip_above_copy(self):
         self.assertLess(self.card.index("if !typeSize.isAccessibilitySize"), self.card.index("if typeSize >= .xxLarge"))
-        for cue in ("HomeLensFocusStrip", "HomeLensFocusBrackets()", "marker.rotationEffect", "contactX"):
+        for cue in ("HomeLensFocusStrip", "HomeLensFocusBrackets()", "HomeLensEyeReticle()",
+                    "HomeLensVernierTicks()", "marker.rotationEffect", "contactX"):
             self.assertIn(cue, self.card)
         self.assertNotIn("HomeLensSplitLayout", self.card)
         self.assertNotIn(".lineLimit(1)", self.card)
 
     def test_motion_is_bounded_and_accessible(self):
-        for token in ("isPressed && motionReady && !reduceMotion", "reduceMotion ? nil :",
+        for token in ("isPressed && !reduceMotion", "reduceMotion ? nil :",
                       ".allowsHitTesting(false)", "homeVerticalScrollActive",
                       ".onChange(of: scrollActive)", ".onChange(of: reduceMotion)",
-                      ".onChange(of: scenePhase)", ".onDisappear(perform: settleFocus)",
+                      "UIApplication.didBecomeActiveNotification",
+                      "UIApplication.willResignActiveNotification",
+                      "UIApplication.didEnterBackgroundNotification",
+                      ".task(id: liveOpticsActive)", "!Task.isCancelled",
                       "transaction.disablesAnimations = true", "motionAlreadyPlayed",
-                      "onMotionSettled()", "guard !hasAcquiredFocus", "withAnimation(.easeOut("):
+                      "onMotionSettled()", "if !hasAcquiredFocus"):
             self.assertIn(token, self.card)
-        for clock in ("TimelineView(", "repeatForever(", "Timer.", "CADisplayLink", ".task("):
+        # Never gate UIKit-hosted UIHostingController motion on scenePhase == .active
+        self.assertNotIn("scenePhase == .active", self.card)
+        self.assertNotIn("scenePhase != .active", self.card)
+        for clock in ("TimelineView(", "repeatForever(", "Timer.", "CADisplayLink"):
             self.assertNotIn(clock, self.card)
+        gate = self.home.split("private struct HomePureLensMotionGate:", 1)[1].split("private enum HomeSectionEntranceMotion", 1)[0]
+        self.assertIn("guard !isReady, isPresentationReady", gate)
+        self.assertIn("guard homeEntranceAlreadyPresented, !scrollActive", gate)
 
 
 if __name__ == "__main__":

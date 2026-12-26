@@ -1,0 +1,360 @@
+{
+  "artifact": "RUNA source snapshot — Order History",
+  "capturedAtLocal": "2026-12-26",
+  "repository": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "branch": "main",
+  "commit": "7144cc26bd00928c843301de4275a4846018ce45",
+  "sourceAuthority": "Pure Pets Users iOS owns the consumer UI and local presentation; pure-pets-infra remains authoritative for Firestore schema, security rules, Cloud Functions and backend lifecycle.",
+  "workingTree": {
+    "statusLines": [
+      "M \"Pure Pets/MainApp/AdoptPet/AdoptPetListScreen.swift\"",
+      " M \"Pure Pets/MainApp/AdoptPet/AdoptPetSwiftUIStore.swift\"",
+      " M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeComponents.swift\"",
+      " M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeView.swift\"",
+      " M scripts/home_pure_lens_static_test.py",
+      "?? DesignArtifacts/OrderHistory-RUNA-20261226/"
+    ],
+    "relevantScreenFilesUnmodified": {
+      "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceController.swift": true,
+      "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceModels.swift": true,
+      "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceView.swift": true,
+      "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderHistoryViewController.m": true,
+      "Pure Pets/MainApp/PetsServices/ServicesManager.m": true,
+      "Pure PetsTests/PPOrderHistoryResultsTests.swift": true
+    },
+    "preExistingModifiedFiles": [
+      "M \"Pure Pets/MainApp/AdoptPet/AdoptPetListScreen.swift\"",
+      " M \"Pure Pets/MainApp/AdoptPet/AdoptPetSwiftUIStore.swift\"",
+      " M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeComponents.swift\"",
+      " M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeView.swift\"",
+      " M scripts/home_pure_lens_static_test.py"
+    ]
+  },
+  "architecture": {
+    "host": "OrderHistoryViewController (UIKit) owns product order fetching, Firebase listeners, cache metadata, pagination, support and navigation.",
+    "modernSurface": "iOS 17+ setup installs PPOrderHistorySurfaceController as a child UIHostingController hosting PPOrderHistoryScreen.",
+    "legacyFallback": "iOS 15–16 retains the existing UIKit UITableView/hero/search implementation in OrderHistoryViewController.",
+    "minimumDeploymentTarget": "15.0",
+    "rootNavigation": "PPRootTabBarController owns five shared tabs. On iOS 26+ it hides the system tab bar and presents the shared premium dock. The supplied screenshot includes this shared dock; it is not owned by the Order History surface.",
+    "presentationState": "PPOrderHistorySurfaceStore owns scope, selected filter, search text and combined presentation results; it does not own Firebase order lifecycle."
+  },
+  "dataOwners": {
+    "products": "Firestore Orders filtered by userId == current authenticated UID, ordered by createdAt descending. First 12 documents use a realtime listener including metadata; subsequent pages use getDocuments starting after lastDocument.",
+    "services": "ServicesManager customer history read from serviceRequests filtered by customerUid == current UID, ordered by updatedAt descending; metadata listener returns cache/server transition. Surface starts with limit 30 and requests one extra document to establish hasMore.",
+    "productStatus": "OrderHistoryViewController projects PPOrder.customerVisibleStatusKey and canonical status filters; PPOrder model owns customer-facing order status, display total, parcel and reference semantics.",
+    "serviceStatus": "PPServiceRequestItem maps request statuses independently: requested, accepted, in_progress, completed, declined, disputed and customer/provider/admin cancellations."
+  },
+  "visualSources": {
+    "font": "Beiruti-Regular, Beiruti-Medium and Beiruti-Bold are explicitly used by PPOrderHistoryTypography and registered in Info.plist.",
+    "brand": "Semantic Pure Pets palette. Light brand/accent #CB2654, pressed #A91E46, background #F8F8F9, surface #FFFFFF, primary text #2A1D21, secondary text #75666B. Dark equivalents are defined in PPPaletteHex.Dark.",
+    "spacing": "PPSpace scale 2/4/8/12/16/20/24/32/40/48pt; screen margin 20pt.",
+    "corners": "PPCorner card 22pt, medium 18pt, hero 34pt; minimum target 44pt in PPDesignTokens.h."
+  },
+  "screenshots": [
+    {
+      "name": "IMG_8652.webp",
+      "state": "Services selected",
+      "attachmentId": "file_000000002e5091f4b5ad4de9899cc9d8",
+      "sizePixels": [
+        710,
+        1536
+      ],
+      "sha256": "e112ee24823338f1e08101244b5bc841e2c0f6615843b8577e2873a6b9890dd0",
+      "observed": "Services count 3; one active grooming request; two remaining service requests (awaiting response and completed); cached/offline notice visible."
+    },
+    {
+      "name": "IMG_8651.webp",
+      "state": "Products selected",
+      "attachmentId": "file_0000000015e091f48608bc0c6644709d",
+      "sizePixels": [
+        710,
+        1536
+      ],
+      "sha256": "aa413a15f8d2fa1dabda1902cbdd840aff5d8d24ce91914995e54de382b39cc5",
+      "observed": "Products count 1; one active product order at preparation; QAR product total summary visible; cached/offline notice visible."
+    },
+    {
+      "name": "IMG_8650.jpeg",
+      "state": "All selected",
+      "attachmentId": "file_0000000036f891f4975fd83e6df72954",
+      "sizePixels": [
+        710,
+        1536
+      ],
+      "sha256": "742abfcd367436faf9ab949b3d36aaccc320dabb4b8675058556a6abf89ebddb",
+      "observed": "All count 4; one active service card and one active product card; two remaining service requests; no cached notice visible in this capture."
+    }
+  ],
+  "files": [
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceController.swift",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceController.swift",
+      "present": true,
+      "bytes": 4868,
+      "sha256": "c59b7b5ad0782e5097e8e82e66817e57a9a2a914979be5817a5e925c7b759be6",
+      "lines": 126
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceModels.swift",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceModels.swift",
+      "present": true,
+      "bytes": 13759,
+      "sha256": "f7b51f89a307b7cd32fbc1eb161f8e7b9b2166ba4b7e193acdcee7f092f6cf32",
+      "lines": 403
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceView.swift",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceView.swift",
+      "present": true,
+      "bytes": 44990,
+      "sha256": "e00c50aeb14ce7399e11594f0b952fdcabec92e57558e2ce3ce8e2caf7355dd8",
+      "lines": 1055
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderLivingHandoffRail.swift",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderLivingHandoffRail.swift",
+      "present": true,
+      "bytes": 24727,
+      "sha256": "be524fb9f29764d535f3f1c43ab4ce0efb14d4656d6efb01e0c190800fc01838",
+      "lines": 608
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderHistoryViewController.h",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderHistoryViewController.h",
+      "present": true,
+      "bytes": 189,
+      "sha256": "87f79c0591454cd55b81bf96db76e8f66b67b49b1acde7d5539d48d20f4a0ba0",
+      "lines": 11
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderHistoryViewController.m",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderHistoryViewController.m",
+      "present": true,
+      "bytes": 128419,
+      "sha256": "83e1b4fff5b071c3001577fcfb7518e498741e4b35e1f04b7e4da7f1c6bf39cd",
+      "lines": 2872
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.h",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.h",
+      "present": true,
+      "bytes": 1607,
+      "sha256": "87fe2db09c7f6a859169a3a5afd3872969b6b3915ca7af454af4d9dcab005e87",
+      "lines": 40
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.m",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.m",
+      "present": true,
+      "bytes": 45586,
+      "sha256": "76e82f1783dca2482c5748806188e255d8d784990d3b83d4439fd5369ac2a88e",
+      "lines": 962
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/Models/Orders/PPOrder.h",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/Models/Orders/PPOrder.h",
+      "present": true,
+      "bytes": 6057,
+      "sha256": "4a22b2c3974c6efab9c7b1b7f38c2d33a8386117067bcee8360c45e3b78acc12",
+      "lines": 131
+    },
+    {
+      "path": "Pure Pets/MainApp/PAYMENTS/Models/Orders/PPOrder.m",
+      "copy": "inspection/source/Pure Pets/MainApp/PAYMENTS/Models/Orders/PPOrder.m",
+      "present": true,
+      "bytes": 49292,
+      "sha256": "71320655e2e33923e36b1cc2045c9f013be534dc95707b1272f072ff5787bf10",
+      "lines": 1052
+    },
+    {
+      "path": "Pure Pets/MainApp/PetsServices/ServicesManager.h",
+      "copy": "inspection/source/Pure Pets/MainApp/PetsServices/ServicesManager.h",
+      "present": true,
+      "bytes": 6433,
+      "sha256": "9c5571dfd603c8706c0e87c96fc46004ab8ef11d7e2982917c9714956f961de2",
+      "lines": 121
+    },
+    {
+      "path": "Pure Pets/MainApp/PetsServices/ServicesManager.m",
+      "copy": "inspection/source/Pure Pets/MainApp/PetsServices/ServicesManager.m",
+      "present": true,
+      "bytes": 41109,
+      "sha256": "c72ac9ed2d640ae8a59f7371d254bd8ddcb9c9fa6fd65beeea78fc494a0d4d4a",
+      "lines": 877
+    },
+    {
+      "path": "Pure Pets/MainApp/PetsServices/PPServiceViewerScreen.swift",
+      "copy": "inspection/source/Pure Pets/MainApp/PetsServices/PPServiceViewerScreen.swift",
+      "present": true,
+      "bytes": 117978,
+      "sha256": "eb49f2433f1028e058c1f0168c911669ecfe089ccde2123aa40f27abdc106aa5",
+      "lines": 2636
+    },
+    {
+      "path": "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+      "copy": "inspection/source/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+      "present": true,
+      "bytes": 199806,
+      "sha256": "db8bb5462c61d7c3fc33200ee2b5694d9309e1262535ae2885c0c19c09168a1e",
+      "lines": 4673
+    },
+    {
+      "path": "Pure Pets/DesignFiles/PP/PPNAV/PPBottomBar.m",
+      "copy": "inspection/source/Pure Pets/DesignFiles/PP/PPNAV/PPBottomBar.m",
+      "present": true,
+      "bytes": 167894,
+      "sha256": "ef6ce332c4faca3cd91d1f1aa23186159fed95ba827e7c28645679d0bc9642cd",
+      "lines": 3974
+    },
+    {
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "copy": "inspection/source/Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "present": true,
+      "bytes": 62277,
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "lines": 1767
+    },
+    {
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "copy": "inspection/source/Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "present": true,
+      "bytes": 6565,
+      "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+      "lines": 198
+    },
+    {
+      "path": "Pure Pets/Shared/Components/AppRemoteImage.swift",
+      "copy": "inspection/source/Pure Pets/Shared/Components/AppRemoteImage.swift",
+      "present": true,
+      "bytes": 14683,
+      "sha256": "9d8ea9b1f791819bee8d70ccdb3fa7cfc8da7968b2aeebeeb7be30e52de3ef1c",
+      "lines": 428
+    },
+    {
+      "path": "Pure Pets/Info.plist",
+      "copy": "inspection/source/Pure Pets/Info.plist",
+      "present": true,
+      "bytes": 2015,
+      "sha256": "35e683802c61e50d4bfc3904dac1a33320923d163e103ddec8178db6ea07b8fb",
+      "lines": 78
+    },
+    {
+      "path": "Pure Pets/ar.lproj/Localizable.strings",
+      "copy": "inspection/source/Pure Pets/ar.lproj/Localizable.strings",
+      "present": true,
+      "bytes": 509296,
+      "sha256": "193569db93dedfedd2794e3c7196da45445fdf80d92cd4652e1c6c65d3243311",
+      "lines": 7614
+    },
+    {
+      "path": "Pure Pets/en.lproj/Localizable.strings",
+      "copy": "inspection/source/Pure Pets/en.lproj/Localizable.strings",
+      "present": true,
+      "bytes": 407014,
+      "sha256": "8d82f97a2ab415301f3d39305a1ee5e0ba4ca6c0948b33d429e4ef54db8c79d5",
+      "lines": 7629
+    },
+    {
+      "path": "Pure PetsTests/PPOrderHistoryResultsTests.swift",
+      "copy": "inspection/source/Pure PetsTests/PPOrderHistoryResultsTests.swift",
+      "present": true,
+      "bytes": 5152,
+      "sha256": "2e9fa1b2a54e82e38ce1849ecdbbb2ce07e6131cd59be72a8e65c0460d9aa224",
+      "lines": 100
+    },
+    {
+      "path": "Pure Pets.xcodeproj/project.pbxproj",
+      "copy": "inspection/source/Pure Pets.xcodeproj/project.pbxproj",
+      "present": true,
+      "bytes": 658784,
+      "sha256": "e242d59b99555689bf95bd4f07104852bff33898183f0ff59fb25cd97194b5d2",
+      "lines": 7451
+    },
+    {
+      "path": "AGENTS.md",
+      "copy": "inspection/source/AGENTS.md",
+      "present": true,
+      "bytes": 5256,
+      "sha256": "5c8105762a1fa19831246cb5568f8af21dc83c904241d45e88f7bcc4815cc232",
+      "lines": 69
+    },
+    {
+      "path": "project-brain.json",
+      "copy": "inspection/source/project-brain.json",
+      "present": true,
+      "bytes": 592,
+      "sha256": "a8d8cd190a94de5f2f5074a775bb53db4d92c154fecee23315541c9a6b4e4a34",
+      "lines": 19
+    }
+  ],
+  "projectContext": [
+    {
+      "path": "umbrella/AGENTS.md",
+      "copy": "inspection/project-context/AGENTS.md",
+      "bytes": 21616,
+      "sha256": "98325781ad421b4a981582b31e28ff9b36927c08aadde1171049017aafdcf089"
+    },
+    {
+      "path": "umbrella/docs/agent/INDEX.md",
+      "copy": "inspection/project-context/INDEX.md",
+      "bytes": 5407,
+      "sha256": "c94508c8dc69bf45b7a7cd6563a6efd58e8c02309718d34894eff1639b26b83c"
+    },
+    {
+      "path": "umbrella/docs/agent/governance/GOVERNANCE.md",
+      "copy": "inspection/project-context/GOVERNANCE.md",
+      "bytes": 6858,
+      "sha256": "44b4c7303dcd1c3f4b078ac46cfffc6eb2b89e44594c5bab0301846e4b71f433"
+    },
+    {
+      "path": "umbrella/docs/agent/maps/FEATURE_MAP.md",
+      "copy": "inspection/project-context/FEATURE_MAP.md",
+      "bytes": 8949,
+      "sha256": "1331522051632c35f1fed937173975290962570b38b8c9f969a16f7874fedb66"
+    },
+    {
+      "path": "umbrella/docs/agent/maps/SKILL_ROUTING.md",
+      "copy": "inspection/project-context/SKILL_ROUTING.md",
+      "bytes": 9580,
+      "sha256": "89febcd9c5f578051ca57677014c633d667327bd3ddd5ca4021b66ffa653b8b5"
+    },
+    {
+      "path": "umbrella/docs/agent/maps/DATA_SECURITY_MAP.md",
+      "copy": "inspection/project-context/DATA_SECURITY_MAP.md",
+      "bytes": 6505,
+      "sha256": "fa2dfdcda8af1ed9983e6e7599193feb72f522dee3c88dfdc2a170d9cb94cf68"
+    },
+    {
+      "path": "umbrella/docs/agent/state/CURRENT_STATE.md",
+      "copy": "inspection/project-context/CURRENT_STATE.md",
+      "bytes": 3492,
+      "sha256": "76448691d9437e95df57372af26119191d36547d4e39715f39f57aefb898bc3e"
+    },
+    {
+      "path": "umbrella/docs/agent/ux-protocols/TRIGGER_ROUTING.md",
+      "copy": "inspection/project-context/TRIGGER_ROUTING.md",
+      "bytes": 7968,
+      "sha256": "f05997540cc6ae532859f1ca83f4e99ab72bd0644c5cfe68a5aced67401bcc33"
+    },
+    {
+      "path": "umbrella/docs/agent/ux-protocols/RUNA_FULL_PROMPT.md",
+      "copy": "inspection/project-context/RUNA_FULL_PROMPT.md",
+      "bytes": 8264,
+      "sha256": "bac0e306effaa6e212a968b99150355497946396fa67fb21507b62ae9667dd3c"
+    },
+    {
+      "path": "RUNA/skills/runa/SKILL.md",
+      "copy": "inspection/project-context/SKILL.md",
+      "bytes": 6482,
+      "sha256": "637f77818f4eaa52a3e8b75679b68e5e528464825b9b7d20365c8c597799de9e"
+    },
+    {
+      "path": "RUNA/references/mode-contracts.md",
+      "present": false
+    }
+  ],
+  "limitations": [
+    "Screenshot bytes were inspected from conversation uploads; only their hashes and dimensions are recorded here, not copied into the Mac evidence folder.",
+    "Source inspection only. No app source changed, no native build, no XCTest/UI test run, no device capture, and no live customer order data was accessed."
+  ]
+}

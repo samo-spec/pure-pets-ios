@@ -308,11 +308,13 @@ struct HomeCompanionIndexPages: View {
                    !imageURL.isEmpty {
                     HomeRemoteImage(
                         urlString: imageURL,
-                        placeholder: nil,
+                        placeholder: UIImage(systemName: "pawprint.fill"),
                         contentMode: .scaleAspectFill,
                         cacheKey: page.id,
                         displaySize: CGSize(width: cardSide, height: cardSide),
-                        isPetPortrait: true
+                        symbolTint: Color(uiColor: petAccent),
+                        placeholderBackground: Color(uiColor: .ppSecondarySurface),
+                        showsRetryAction: false
                     )
                 } else {
                     ZStack {

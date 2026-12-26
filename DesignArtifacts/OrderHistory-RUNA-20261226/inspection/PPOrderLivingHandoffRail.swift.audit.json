@@ -1,0 +1,50 @@
+{
+  "classification": "STATIC_HINT",
+  "targetCertified": false,
+  "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+  "language": "swiftui",
+  "findings": [
+    {
+      "id": "mutable-index-identity",
+      "severity": "high",
+      "line": 259,
+      "classification": "STATIC_HINT",
+      "message": "Mutable content appears keyed by index or enumerated offset identity."
+    },
+    {
+      "id": "broad-animation",
+      "severity": "high",
+      "line": 263,
+      "classification": "STATIC_HINT",
+      "message": "Animation is not scoped to an explicit value."
+    },
+    {
+      "id": "reduce-motion-missing",
+      "severity": "high",
+      "line": 289,
+      "classification": "STATIC_HINT",
+      "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+    },
+    {
+      "id": "animated-layout-mutation",
+      "severity": "medium",
+      "line": 310,
+      "classification": "STATIC_HINT",
+      "message": "Frame, bounds, constraint, or layout mutation appears animation-driven; require measured performance and prefer transform/opacity when behavior permits."
+    }
+  ],
+  "findingIds": [
+    "mutable-index-identity",
+    "broad-animation",
+    "reduce-motion-missing",
+    "animated-layout-mutation"
+  ],
+  "requiresStructuredAnalysis": true,
+  "requiresBuildVerification": true,
+  "requiresNativeRuntimeVerification": true,
+  "limitations": [
+    "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+    "A finding is a review hint, while absence of a finding is not certification evidence."
+  ],
+  "readOnly": true
+}

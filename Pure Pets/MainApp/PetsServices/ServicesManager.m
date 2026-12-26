@@ -770,7 +770,7 @@ static NSError *PPServiceRequestPublicError(NSError *error, NSString *operation)
 }
 
 - (nullable id)listenCustomerHistory:(NSInteger)limit requestID:(nullable NSString *)requestID completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> *, NSError *))completion {
-    return [self requestsForOffer:nil requestID:requestID provider:NO limit:MAX(1,limit) includeMetadata:NO
+    return [self requestsForOffer:nil requestID:requestID provider:NO limit:MAX(1,limit) includeMetadata:requestID.length > 0
                            change:^(NSArray *rows, BOOL fromCache, NSError *error) {
         if (completion) completion(rows, error);
     }];
@@ -830,6 +830,8 @@ static NSError *PPServiceRequestPublicError(NSError *error, NSString *operation)
                 updatedMs = [(NSNumber *)rawUpdated doubleValue];
             }
             NSDictionary *normalized = @{
+                // Local projection only. A cached completion cannot prompt for a review.
+                @"serverConfirmed": @(!snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites),
                 @"requestId": [d[@"requestId"] isKindOfClass:NSString.class] ? d[@"requestId"] : doc.documentID,
                 @"serviceId": docServiceID,
                 @"serviceTitle": [d[@"serviceTitle"] isKindOfClass:NSString.class] ? d[@"serviceTitle"] : @"",

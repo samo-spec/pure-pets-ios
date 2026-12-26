@@ -1,0 +1,777 @@
+{
+  "schemaVersion": "8.0",
+  "scope": {
+    "target": "Pure Pets Users iOS — Order History screen (iPhone)",
+    "mode": "redesign",
+    "platform": "ios"
+  },
+  "sources": [
+    {
+      "id": "surface-view",
+      "name": "PPOrderHistorySurfaceView.swift",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceView.swift",
+      "sha256": "e00c50aeb14ce7399e11594f0b952fdcabec92e57558e2ce3ce8e2caf7355dd8"
+    },
+    {
+      "id": "surface-models",
+      "name": "PPOrderHistorySurfaceModels.swift",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceModels.swift",
+      "sha256": "f7b51f89a307b7cd32fbc1eb161f8e7b9b2166ba4b7e193acdcee7f092f6cf32"
+    },
+    {
+      "id": "surface-controller",
+      "name": "PPOrderHistorySurfaceController.swift",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderHistorySurfaceController.swift",
+      "sha256": "c59b7b5ad0782e5097e8e82e66817e57a9a2a914979be5817a5e925c7b759be6"
+    },
+    {
+      "id": "legacy-host",
+      "name": "OrderHistoryViewController.m",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderHistoryViewController.m",
+      "sha256": "83e1b4fff5b071c3001577fcfb7518e498741e4b35e1f04b7e4da7f1c6bf39cd"
+    },
+    {
+      "id": "service-manager",
+      "name": "ServicesManager.m",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PetsServices/ServicesManager.m",
+      "sha256": "c72ac9ed2d640ae8a59f7371d254bd8ddcb9c9fa6fd65beeea78fc494a0d4d4a"
+    },
+    {
+      "id": "service-model",
+      "name": "PPServiceViewerScreen.swift",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PetsServices/PPServiceViewerScreen.swift",
+      "sha256": "eb49f2433f1028e058c1f0168c911669ecfe089ccde2123aa40f27abdc106aa5"
+    },
+    {
+      "id": "product-model",
+      "name": "PPOrder.m",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PAYMENTS/Models/Orders/PPOrder.m",
+      "sha256": "71320655e2e33923e36b1cc2045c9f013be534dc95707b1272f072ff5787bf10"
+    },
+    {
+      "id": "details-router",
+      "name": "PPOrderDetailsRouter.m",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.m",
+      "sha256": "76e82f1783dca2482c5748806188e255d8d784990d3b83d4439fd5369ac2a88e"
+    },
+    {
+      "id": "handoff-rail",
+      "name": "PPOrderLivingHandoffRail.swift",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderLivingHandoffRail.swift",
+      "sha256": "be524fb9f29764d535f3f1c43ab4ce0efb14d4656d6efb01e0c190800fc01838"
+    },
+    {
+      "id": "root-tabs",
+      "name": "PPRootTabBarController.m",
+      "kind": "source",
+      "locator": "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+      "sha256": "db8bb5462c61d7c3fc33200ee2b5694d9309e1262535ae2885c0c19c09168a1e"
+    },
+    {
+      "id": "design-system",
+      "name": "PurePets-DesignSystem.swift",
+      "kind": "design-system",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa"
+    },
+    {
+      "id": "tokens",
+      "name": "PPDesignTokens.h",
+      "kind": "design-system",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9"
+    },
+    {
+      "id": "localization-ar",
+      "name": "Localizable.strings",
+      "kind": "localization",
+      "locator": "Pure Pets/en.lproj/Localizable.strings",
+      "sha256": "8d82f97a2ab415301f3d39305a1ee5e0ba4ca6c0948b33d429e4ef54db8c79d5"
+    },
+    {
+      "id": "unit-tests",
+      "name": "PPOrderHistoryResultsTests.swift",
+      "kind": "test",
+      "locator": "Pure PetsTests/PPOrderHistoryResultsTests.swift",
+      "sha256": "2e9fa1b2a54e82e38ce1849ecdbbb2ce07e6131cd59be72a8e65c0460d9aa224"
+    },
+    {
+      "id": "project-config",
+      "name": "project.pbxproj",
+      "kind": "project-config",
+      "locator": "Pure Pets.xcodeproj/project.pbxproj",
+      "sha256": "e242d59b99555689bf95bd4f07104852bff33898183f0ff59fb25cd97194b5d2"
+    },
+    {
+      "id": "image-loader",
+      "name": "AppRemoteImage.swift",
+      "kind": "source",
+      "locator": "Pure Pets/Shared/Components/AppRemoteImage.swift",
+      "sha256": "9d8ea9b1f791819bee8d70ccdb3fa7cfc8da7968b2aeebeeb7be30e52de3ef1c"
+    }
+  ],
+  "contracts": {
+    "routesAndDeepLinks": [
+      {
+        "id": "product-and-service-details",
+        "requirement": "Product and service cards open the existing detail routes with the correct record identity.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-models",
+            "locator": "PPOrderHistorySurfaceModels.swift: open(entry:)",
+            "observation": "Product opens by order ID; service opens by request ID and actor UID."
+          },
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: PPOrderHistorySurfaceControllerDelegate",
+            "observation": "UIKit validates current account and presents existing detail routers."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "reachableStates": [
+      {
+        "id": "source-defined-states",
+        "requirement": "Loading, populated, cached, empty, filtered-empty, permission-denied and error states remain truthful.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: notices / canShowEmpty / emptyState / pagination",
+            "observation": "Modern surface has independent product/service loading, cache, error and empty branches."
+          },
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: updateEmptyState / finishFetchingWithErrorMessage",
+            "observation": "Legacy UIKit fallback owns separate loading and error states."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "rolesAndPermissions": [
+      {
+        "id": "customer-uid-boundary",
+        "requirement": "Only the authenticated non-anonymous customer reads their own history.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: fetchOrdersReset",
+            "observation": "Orders query uses currentUserID as userId."
+          },
+          {
+            "sourceId": "surface-controller",
+            "locator": "PPOrderHistorySurfaceController.swift: listenForServices",
+            "observation": "Service listener checks authenticated UID against snapshot customer UID."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "persistenceAndSchemas": [
+      {
+        "id": "separate-product-service-models",
+        "requirement": "Keep distinct product/service schemas, timestamps, status models and amount semantics.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "product-model",
+            "locator": "PPOrder.m: customerVisibleStatusKey / customerDisplayTotal",
+            "observation": "Product lifecycle and display total belong to PPOrder."
+          },
+          {
+            "sourceId": "service-manager",
+            "locator": "ServicesManager.m: requestsForOffer",
+            "observation": "Service request documents are normalized separately."
+          },
+          {
+            "sourceId": "service-model",
+            "locator": "PPServiceViewerScreen.swift: PPServiceRequestItem",
+            "observation": "Service request fields and lifecycle mapping are separate."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "analytics": [
+      {
+        "id": "order-history-analytics",
+        "requirement": "Preserve existing Order History analytics events and payloads if present.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m",
+            "observation": "Focused inspection did not establish a complete analytics event contract; verify before implementation."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "backendContracts": [
+      {
+        "id": "read-only-backend-boundary",
+        "requirement": "Do not change Firestore schema, security rules, Cloud Functions or lifecycle contracts for this UI redesign.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "service-manager",
+            "locator": "ServicesManager.m: requestsForOffer",
+            "observation": "Client query and metadata mapping inspected; backend authority not reopened."
+          },
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: fetchOrdersReset",
+            "observation": "Client Orders query inspected; infra remains backend authority."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "loading": [
+      {
+        "id": "independent-source-loading",
+        "requirement": "Product and service loading states remain independent.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: notices/loading",
+            "observation": "Each source has its own loading branch."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "empty": [
+      {
+        "id": "confirmed-empty-only",
+        "requirement": "Do not show empty history while an applicable source is loading, cached-empty or errored.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: canShowEmpty / emptyState",
+            "observation": "Empty state is gated on applicable sources being ready and non-cached."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "partial": [
+      {
+        "id": "partial-pages",
+        "requirement": "Represent partial product and service pages without implying full history.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-controller",
+            "locator": "PPOrderHistorySurfaceController.swift: listenForServices",
+            "observation": "Services use limit 30 plus one extra record."
+          },
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: fetchOrdersReset",
+            "observation": "Products use page size 12 and a document cursor."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "stale": [
+      {
+        "id": "cached-data-honesty",
+        "requirement": "Identify cached records and never present cached-empty as confirmed empty.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: notices / canShowEmpty",
+            "observation": "Cache notices are independent and cached-empty blocks empty state."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "delayedAndReconnecting": [
+      {
+        "id": "reconnect-retry",
+        "requirement": "Keep source-specific retry actions after cached or delayed reads.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: notices",
+            "observation": "Product retry delegates to UIKit; service retry restarts its listener."
+          },
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: scheduleLoadingTimeout",
+            "observation": "Product initial loading has a bounded timeout."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "offline": [
+      {
+        "id": "offline-source-separation",
+        "requirement": "Preserve last available records and identify which source is cached.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: notices",
+            "observation": "Product and service cache banners are independent."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "permissionDenied": [
+      {
+        "id": "permission-denied-recovery",
+        "requirement": "Permission-denied reads are not converted into empty history.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: handleOrdersSnapshot",
+            "observation": "Product permission denied has a localized error."
+          },
+          {
+            "sourceId": "surface-controller",
+            "locator": "PPOrderHistorySurfaceController.swift: listenForServices",
+            "observation": "Service error remains in service state."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "error": [
+      {
+        "id": "source-errors",
+        "requirement": "Show source errors without suppressing valid data from the other source.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: notices",
+            "observation": "Product and service errors can appear independently."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "retryAndRecovery": [
+      {
+        "id": "refresh-and-clear",
+        "requirement": "Keep refresh, retry and clear-filter actions distinct.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: statusMenu / emptyState / notices",
+            "observation": "Refresh/retry is source-aware; filtered-empty offers clear query."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "cancellation": [
+      {
+        "id": "detail-owned-cancellation",
+        "requirement": "The history list does not execute cancellation mutations.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-models",
+            "locator": "PPOrderHistorySurfaceModels.swift: open(entry:)",
+            "observation": "List action only opens the existing detail workflow."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "Cancellation is not executed by the list; service cancellation belongs to the authorized detail workflow."
+        },
+        "reason": "Cancellation is not executed by the list; service cancellation belongs to the authorized detail workflow."
+      }
+    ],
+    "debounce": [
+      {
+        "id": "search-update-rate",
+        "requirement": "Review search update cadence and large loaded-history behavior before changing debounce.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-models",
+            "locator": "PPOrderHistorySurfaceModels.swift: searchText / results",
+            "observation": "Search recomputes a local projection; no explicit debounce contract was identified."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "idempotency": [
+      {
+        "id": "read-only-list",
+        "requirement": "Keep the history list read-only; no business mutation is issued from the list.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-models",
+            "locator": "PPOrderHistorySurfaceModels.swift: PPOrderHistorySurfaceStore",
+            "observation": "Actions are local filters, refresh delegation, paging and detail routing."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "The list has no write command; detail mutation idempotency belongs to existing detail owners."
+        },
+        "reason": "The list has no write command; detail mutation idempotency belongs to existing detail owners."
+      }
+    ],
+    "repeatedInput": [
+      {
+        "id": "repeated-search-filter",
+        "requirement": "Repeated search edits and scope/filter selection must remain stable.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: search / statusMenu",
+            "observation": "Search and filter are local state; repeated-input runtime behavior was not tested."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "navigationOwnership": [
+      {
+        "id": "single-uikit-router-owner",
+        "requirement": "UIKit remains the owner of product/service detail presentation and support routing.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: PPOrderHistorySurfaceControllerDelegate",
+            "observation": "SwiftUI delegates navigation to the existing UIKit host."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "stableIdentity": [
+      {
+        "id": "typed-record-identity",
+        "requirement": "Same raw ID across product and service remains two distinct records.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-models",
+            "locator": "PPOrderHistorySurfaceModels.swift: PPOrderHistoryEntry.id",
+            "observation": "Entry identity includes type."
+          },
+          {
+            "sourceId": "unit-tests",
+            "locator": "PPOrderHistoryResultsTests.swift: testSameIDAcrossTypesPromotesBothOnceAndInterleavesRemainingHistory",
+            "observation": "Existing unit test asserts typed identity."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "accessibility": [
+      {
+        "id": "spoken-order-summary",
+        "requirement": "Cards, status, progress, search, filters, navigation and notices expose useful accessible names and values.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: accessibilityLabel / accessibilityValue / spokenSummary",
+            "observation": "Accessibility labels and combined card summaries are source-defined; VoiceOver not exercised."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "rtlAndLocalization": [
+      {
+        "id": "arabic-first-layout",
+        "requirement": "Arabic RTL and English LTR preserve reading order, Beiruti typography and LTR order references/currency.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-controller",
+            "locator": "PPOrderHistorySurfaceController.swift: viewDidLoad",
+            "observation": "Host sets semantic direction from Language.isRTL."
+          },
+          {
+            "sourceId": "surface-models",
+            "locator": "PPOrderHistorySurfaceModels.swift: PPOrderHistoryTypography / PPOrderHistoryLocale",
+            "observation": "Beiruti and locale are explicitly selected."
+          },
+          {
+            "sourceId": "localization-ar",
+            "locator": "Pure Pets/ar.lproj/Localizable.strings",
+            "observation": "Arabic Order History copy and status strings exist."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "motionLifecycle": [
+      {
+        "id": "visibility-and-reduce-motion",
+        "requirement": "Motion respects visibility, app lifecycle, Reduce Motion and assistive interaction.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: scope animation / PPOrderHistoryPressStyle",
+            "observation": "Scope and press transitions have reduced-motion handling."
+          },
+          {
+            "sourceId": "handoff-rail",
+            "locator": "PPOrderLivingHandoffRail.swift: companionStages / canonicalMotionAllowed",
+            "observation": "Shared rail gates ambient motion; order history disables continuous animation for exception markers."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "uploads": [
+      {
+        "id": "no-upload-surface",
+        "requirement": "Order History list does not upload or attach files.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift",
+            "observation": "No upload action exists in this screen."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "Uploads are not part of the Order History list."
+        },
+        "reason": "Uploads are not part of the Order History list."
+      }
+    ],
+    "paging": [
+      {
+        "id": "source-specific-paging",
+        "requirement": "Preserve different product/service page sizes, cursor/limit semantics and load-more behavior.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: fetchOrdersReset",
+            "observation": "Products use page size 12 and document cursor."
+          },
+          {
+            "sourceId": "surface-controller",
+            "locator": "PPOrderHistorySurfaceController.swift: listenForServices",
+            "observation": "Services use 30 plus one extra for hasMore."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "sorting": [
+      {
+        "id": "source-timestamp-sorting",
+        "requirement": "Keep product and service source timestamps distinct; do not invent a shared event time.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "legacy-host",
+            "locator": "OrderHistoryViewController.m: fetchOrdersReset",
+            "observation": "Products sort by createdAt descending."
+          },
+          {
+            "sourceId": "service-manager",
+            "locator": "ServicesManager.m: requestsForOffer",
+            "observation": "Services sort by updatedAt descending."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "filtering": [
+      {
+        "id": "type-specific-status-filters",
+        "requirement": "Search and status filtering preserve product/service status semantics and counts.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-view",
+            "locator": "PPOrderHistorySurfaceView.swift: statusMenu / filterAction",
+            "observation": "Status menu is grouped by Products and Services."
+          },
+          {
+            "sourceId": "surface-models",
+            "locator": "PPOrderHistorySurfaceModels.swift: PPOrderHistoryResults",
+            "observation": "Combined results preserve typed identity and scope."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ],
+    "validation": [
+      {
+        "id": "safe-search-and-state-normalization",
+        "requirement": "Search normalization and status mapping remain bounded to customer-visible fields.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "surface-models",
+            "locator": "PPOrderHistorySurfaceModels.swift: normalized search projection",
+            "observation": "Search normalizes digits and text."
+          },
+          {
+            "sourceId": "unit-tests",
+            "locator": "PPOrderHistoryResultsTests.swift: testSearchUnderstandsArabicDigitsPetAndBusinessButExcludesPrivateInstructions",
+            "observation": "Test covers Arabic digits and excludes private notes."
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Inspected source only; native runtime behavior was not verified in this phase."
+        }
+      }
+    ]
+  },
+  "inspectionNotes": {
+    "phase": "inspect",
+    "modelTier": "inspection",
+    "modelConfirmedByUser": true,
+    "designDirectionStarted": false,
+    "nativeBuildRun": false,
+    "unitTestsRun": false,
+    "nativeRuntimeCaptured": false,
+    "screenDataAccessed": "No live customer records; only supplied screenshots and source code.",
+    "testSource": "Five PPOrderHistoryResultsTests exist in Pure PetsTests; source inspected, not executed.",
+    "screenArchitecture": "iOS 17+ SwiftUI surface embedded in UIKit. iOS 15–16 legacy UIKit fallback. Shared bottom dock is global.",
+    "progressPresentation": "Normal service and product states use PPOrderHistorySteps. Product exceptions use PPOrderLivingHandoffRail with animatesContinuously=false. The rail is also shared by Home and Order Details.",
+    "sourceAudit": "RUNA audit_apple_ui_source is STATIC_HINT, not proof. Zero hints in modern surface/controller/models; four heuristic hints on the shared rail and eight on the legacy host. Source inspection shows the rail explicitly gates Reduce Motion, VoiceOver, Switch Control and app visibility; the order-history exception usage disables continuous animation. Legacy hero entrance is a candidate Reduce Motion review only if the iOS 15–16 fallback is included."
+  }
+}

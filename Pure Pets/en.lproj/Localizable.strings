@@ -7525,6 +7525,11 @@
 "svc_declined" = "Declined";
 "svc_in_progress" = "Care in progress";
 "svc_completed" = "Completed";
+"svc_rate_provider" = "Rate provider";
+"svc_completion_title" = "Service completed";
+"svc_completion_question" = "How was your experience with %@?";
+"svc_completion_question_generic" = "How was your experience?";
+"svc_review_public" = "Your rating and comment appear on this service’s page.";
 "svc_cancelled_by_admin" = "Cancelled by Admin";
 "svc_cancelled_by_customer" = "Cancelled by customer";
 "svc_cancelled_by_provider" = "Cancelled by provider";

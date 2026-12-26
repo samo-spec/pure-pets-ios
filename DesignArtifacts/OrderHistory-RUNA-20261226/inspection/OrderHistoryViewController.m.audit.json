@@ -1,0 +1,77 @@
+{
+  "classification": "STATIC_HINT",
+  "targetCertified": false,
+  "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+  "language": "objective-c",
+  "findings": [
+    {
+      "id": "reduce-motion-missing",
+      "severity": "high",
+      "line": 1136,
+      "classification": "STATIC_HINT",
+      "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1299,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.44s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1307,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.32s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1319,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.34s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1327,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.48s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1337,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.42s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1402,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.46s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "animated-layout-mutation",
+      "severity": "medium",
+      "line": 1376,
+      "classification": "STATIC_HINT",
+      "message": "Frame, bounds, constraint, or layout mutation appears animation-driven; require measured performance and prefer transform/opacity when behavior permits."
+    }
+  ],
+  "findingIds": [
+    "reduce-motion-missing",
+    "long-ui-animation-duration",
+    "animated-layout-mutation"
+  ],
+  "requiresStructuredAnalysis": true,
+  "requiresBuildVerification": true,
+  "requiresNativeRuntimeVerification": true,
+  "limitations": [
+    "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+    "A finding is a review hint, while absence of a finding is not certification evidence."
+  ],
+  "readOnly": true
+}

@@ -620,17 +620,43 @@ struct PPServiceViewerActionBar: View {
 }
 
 @available(iOS 15.0, *)
+@MainActor
+struct PPServiceCompletionSheet: View {
+    @StateObject private var store: PPServiceViewerStore
+    let onClose: () -> Void
+
+    init(completion: PPServiceCompletion, onClose: @escaping () -> Void) {
+        _store = StateObject(wrappedValue: PPServiceViewerStore(completion: completion))
+        self.onClose = onClose
+    }
+
+    var body: some View {
+        PPServiceViewerReviewComposer(store: store, onClose: onClose)
+            .onAppear { store.load() }
+            .onDisappear { store.stop() }
+            .accessibilityIdentifier("service.completion.sheet")
+    }
+}
+
+@available(iOS 15.0, *)
 struct PPServiceViewerReviewComposer: View {
     @ObservedObject var store: PPServiceViewerStore
     let onClose: () -> Void
     @FocusState private var commentFocused: Bool
     @AccessibilityFocusState private var errorFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showCheck = false
+
+    private var titleKey: String {
+        if store.completionRequest != nil { return "svc_completion_title" }
+        return store.hasExistingReview ? "service_note_edit_review" : "service_review_composer_title"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: PPSpace.base) {
-                Text(PPServiceViewerL10n.text(store.hasExistingReview
-                    ? "service_note_edit_review" : "service_review_composer_title"))
+                Text(PPServiceViewerL10n.text(titleKey))
                     .font(PPAccessoryTypography.title)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -655,18 +681,29 @@ struct PPServiceViewerReviewComposer: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: PPSpace.xl) {
-                            if let title = store.snapshot?.title {
+                        VStack(alignment: .leading, spacing: store.completionRequest == nil ? PPSpace.xl : PPSpace.base) {
+                            if let completion = store.completionRequest {
+                                completionHeader(completion)
+                            } else if let title = store.snapshot?.title {
                                 Text(title)
                                     .font(PPAccessoryTypography.bodyBold)
                                     .foregroundStyle(Color.ppTextSecondary)
                             }
-                            if let access = store.reviewAccessMessage {
+                            if store.completionRequest != nil && (store.isLoadingService || store.reviewerChecking) {
+                                ProgressView(PPServiceViewerL10n.text("service_note_review_checking"))
+                                    .font(PPAccessoryTypography.body)
+                                    .frame(maxWidth: .infinity)
+                            } else if let access = store.reviewAccessMessage {
                                 Text(access)
                                     .font(PPAccessoryTypography.body)
                                     .foregroundStyle(Color.ppTextSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
-                                if !store.isSignedIn {
+                                if store.completionRequest != nil && store.serviceError != nil {
+                                    Button(PPServiceViewerL10n.text("svc_retry")) { store.refresh() }
+                                        .font(PPAccessoryTypography.bodyBold)
+                                        .frame(minHeight: 44)
+                                        .foregroundStyle(Color.ppAccentText)
+                                } else if !store.isSignedIn && store.completionRequest == nil {
                                     Button(action: { store.onRequestSignIn?() }) {
                                         Text(PPServiceViewerL10n.text("service_review_sign_in_action"))
                                             .font(PPAccessoryTypography.bodyBold)
@@ -681,6 +718,12 @@ struct PPServiceViewerReviewComposer: View {
                             } else if store.ownReviewChecked {
                                 ratingSelection
                                 commentInput
+                                if store.completionRequest != nil {
+                                    Text(PPServiceViewerL10n.text("svc_review_public"))
+                                        .font(PPAccessoryTypography.callout)
+                                        .foregroundStyle(Color.ppTextSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
 
                             if let error = store.reviewError {
@@ -713,7 +756,11 @@ struct PPServiceViewerReviewComposer: View {
                         UIAccessibility.post(notification: .announcement, argument: error)
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { submitAction }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if store.completionRequest == nil || (store.ownReviewChecked && store.reviewAccessMessage == nil) {
+                        submitAction
+                    }
+                }
             }
         }
         .foregroundStyle(Color.ppTextPrimary)
@@ -734,10 +781,52 @@ struct PPServiceViewerReviewComposer: View {
         }
     }
 
+    private func completionHeader(_ request: PPServiceCompletion) -> some View {
+        let provider = request.provider.trimmingCharacters(in: .whitespacesAndNewlines)
+        let question = provider.isEmpty
+            ? PPServiceViewerL10n.text("svc_completion_question_generic")
+            : PPServiceViewerL10n.format("svc_completion_question", "\u{2068}\(provider)\u{2069}")
+        let identity = [request.title, request.pet].filter { !$0.isEmpty }
+            .map { "\u{2068}\($0)\u{2069}" }.joined(separator: " · ")
+        return VStack(spacing: PPSpace.sm) {
+            if !typeSize.isAccessibilitySize {
+                PPProviderSpotlightArtwork(asset: nil)
+                    .frame(width: 152, height: 88)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 36, weight: .bold))
+                            .foregroundStyle(Color.ppSuccess)
+                            .background(Circle().fill(Color.ppBackground).padding(-3))
+                            .scaleEffect(reduceMotion || showCheck ? 1 : 0.65)
+                            .opacity(reduceMotion || showCheck ? 1 : 0)
+                            .onAppear {
+                                withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82)) {
+                                    showCheck = true
+                                }
+                            }
+                    }
+                    .accessibilityHidden(true)
+            }
+            Text(question)
+                .font(PPAccessoryTypography.title)
+                .accessibilityAddTraits(.isHeader)
+            if !identity.isEmpty {
+                Text(identity)
+                    .font(PPAccessoryTypography.body)
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+    }
+
     private var ratingSelection: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            Text(PPServiceViewerL10n.text("service_note_your_rating"))
-                .font(PPAccessoryTypography.headline)
+        VStack(alignment: store.completionRequest == nil ? .leading : .center, spacing: PPSpace.sm) {
+            if store.completionRequest == nil {
+                Text(PPServiceViewerL10n.text("service_note_your_rating"))
+                    .font(PPAccessoryTypography.headline)
+            }
 
             HStack(spacing: PPSpace.xs) {
                 ForEach(1...5, id: \.self) { value in
@@ -761,6 +850,7 @@ struct PPServiceViewerReviewComposer: View {
             .buttonStyle(PPServiceViewerPressStyle())
             .disabled(store.isSubmittingReview)
             .accessibilityElement(children: .contain)
+            .accessibilityLabel(PPServiceViewerL10n.text("service_note_your_rating"))
 
             Text(store.reviewRating == 0
                 ? PPServiceViewerL10n.text("service_note_rating_choose")
@@ -769,6 +859,7 @@ struct PPServiceViewerReviewComposer: View {
                 .font(PPAccessoryTypography.callout)
                 .foregroundStyle(Color.ppTextSecondary)
         }
+        .frame(maxWidth: .infinity, alignment: store.completionRequest == nil ? .leading : .center)
     }
 
     private var commentInput: some View {
@@ -786,7 +877,7 @@ struct PPServiceViewerReviewComposer: View {
             }
             TextEditor(text: $store.reviewText)
                 .font(PPAccessoryTypography.body)
-                .frame(minHeight: 140)
+                .frame(minHeight: store.completionRequest == nil ? 140 : 104)
                 .padding(PPSpace.sm)
                 .background(Color.ppSurface,
                             in: RoundedRectangle(cornerRadius: PPCorner.medium))
@@ -829,10 +920,11 @@ struct PPServiceViewerReviewComposer: View {
             .frame(minHeight: 54)
             .foregroundStyle(Color.white)
             .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: PPCorner.medium))
-            .opacity(store.reviewAccessMessage == nil && store.reviewRating > 0 ? 1 : 0.45)
+            .opacity(store.reviewAccessMessage == nil && store.reviewRating > 0 && store.reviewText.utf16.count <= 600 ? 1 : 0.45)
         }
         .disabled(store.isSubmittingReview || store.isLoadingOwnReview
-            || !store.ownReviewChecked || store.reviewAccessMessage != nil || store.reviewRating == 0)
+            || !store.ownReviewChecked || store.reviewAccessMessage != nil || store.reviewRating == 0
+            || store.reviewText.utf16.count > 600)
         .buttonStyle(PPServiceViewerPressStyle())
         .padding(PPSpace.base)
         .frame(maxWidth: 680)

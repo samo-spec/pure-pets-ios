@@ -7510,6 +7510,11 @@
 "svc_declined" = "مرفوض";
 "svc_in_progress" = "الخدمة جارية";
 "svc_completed" = "مكتمل";
+"svc_rate_provider" = "تقييم مقدّم الخدمة";
+"svc_completion_title" = "اكتملت الخدمة";
+"svc_completion_question" = "كيف كانت تجربتك مع %@؟";
+"svc_completion_question_generic" = "كيف كانت تجربتك؟";
+"svc_review_public" = "يظهر تقييمك وتعليقك في صفحة هذه الخدمة.";
 "svc_cancelled_by_admin" = "ألغته الإدارة";
 "svc_cancelled_by_customer" = "ألغاه العميل";
 "svc_cancelled_by_provider" = "ألغاه مقدم الخدمة";

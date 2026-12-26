@@ -735,6 +735,7 @@ struct HomeView: View {
                 )
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
                 .modifier(HomePureLensMotionGate(
+                    isPresentationReady: isInitialPresentationReady,
                     homeEntranceAlreadyPresented: loadedEntranceVisible,
                     sectionIndex: sectionIndex,
                     isReady: $pureLensContentMotionReady
@@ -2231,9 +2232,11 @@ private struct HomeVerticalSectionReveal: ViewModifier {
     }
 }
 
-/// Releases the Pure Lens readiness resolve only after this configured Home row
-/// reaches its stable pose. The structured task cancels if the section leaves.
+/// Releases the Pure Lens readiness resolve only after the initial launch cover
+/// has cleared, Home has presented its loaded content, and any active vertical
+/// scroll fling has come to rest. The structured task cancels if the row leaves.
 private struct HomePureLensMotionGate: ViewModifier {
+    let isPresentationReady: Bool
     let homeEntranceAlreadyPresented: Bool
     let sectionIndex: Int
     @Binding var isReady: Bool
@@ -2241,26 +2244,40 @@ private struct HomePureLensMotionGate: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.homeVerticalScrollActive) private var scrollActive
 
+    private struct GateTrigger: Equatable {
+        let isPresentationReady: Bool
+        let homeEntranceAlreadyPresented: Bool
+        let reduceMotion: Bool
+        let scrollActive: Bool
+    }
+
     func body(content: Content) -> some View {
-        content.task(id: reduceMotion || scrollActive) {
+        content.task(id: GateTrigger(
+            isPresentationReady: isPresentationReady,
+            homeEntranceAlreadyPresented: homeEntranceAlreadyPresented,
+            reduceMotion: reduceMotion,
+            scrollActive: scrollActive
+        )) {
             await releaseAfterHomeMotionSettles()
         }
     }
 
     @MainActor
     private func releaseAfterHomeMotionSettles() async {
-        guard !isReady else { return }
+        guard !isReady, isPresentationReady else { return }
 
-        if reduceMotion || scrollActive {
+        if reduceMotion {
             isReady = true
             return
         }
 
-        let nanoseconds = homeEntranceAlreadyPresented
-            ? HomeVerticalSectionMotion.settleDelayNanoseconds
-            : HomeSectionEntranceMotion.settleDelayNanoseconds(
+        guard homeEntranceAlreadyPresented, !scrollActive else { return }
+
+        let nanoseconds = sectionIndex < 3
+            ? HomeSectionEntranceMotion.settleDelayNanoseconds(
                 sectionIndex: sectionIndex
             )
+            : HomeVerticalSectionMotion.settleDelayNanoseconds
 
         do {
             try await Task.sleep(nanoseconds: nanoseconds)
@@ -2268,7 +2285,7 @@ private struct HomePureLensMotionGate: ViewModifier {
             return
         }
 
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !scrollActive else { return }
         isReady = true
     }
 }

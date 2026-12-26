@@ -1,0 +1,20 @@
+[
+  {
+    "phase": "inspect",
+    "planDigest": "8b56ce407369d88af3bee33bad68b7de7f2655b129ce9535ea9e8a1866d30f32",
+    "modelTier": "inspection",
+    "modelConfirmedByUser": true,
+    "artifacts": [
+      {
+        "role": "source-snapshot",
+        "path": "inspection/source-snapshot.json",
+        "sha256": "ccf606aaca2aad547963c047d7c1234061d2cab6ef8679155de0fc51ea310145"
+      },
+      {
+        "role": "behavior-ledger",
+        "path": "inspection/behavior-ledger.json",
+        "sha256": "3ad7db3e038bc6c893571a7dc38e0f00a500c8c023bf8d0d08d7953ac9a636b5"
+      }
+    ]
+  }
+]

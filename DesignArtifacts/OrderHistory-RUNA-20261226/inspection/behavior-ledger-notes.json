@@ -1,0 +1,170 @@
+{
+  "artifact": "RUNA behavior ledger — Order History",
+  "mode": "inspection only; no design direction or candidate exploration",
+  "primaryJob": "Let a customer find the correct product order or service request, understand its current lifecycle state and next step, and open its authoritative detail/support path.",
+  "observedScreenStates": [
+    {
+      "scope": "Services",
+      "loadedCount": 3,
+      "tracking": [
+        "latest service request with a standard tracking step"
+      ],
+      "remaining": [
+        "awaiting response",
+        "completed"
+      ],
+      "notice": "cached/offline notice in supplied capture"
+    },
+    {
+      "scope": "Products",
+      "loadedCount": 1,
+      "tracking": [
+        "active product order at preparation"
+      ],
+      "remaining": [],
+      "summary": "loaded product-order value/count summary",
+      "notice": "cached/offline notice in supplied capture"
+    },
+    {
+      "scope": "All",
+      "loadedCount": 4,
+      "tracking": [
+        "one active service request",
+        "one active product order"
+      ],
+      "remaining": [
+        "two service requests"
+      ],
+      "notice": "no cached notice visible in supplied capture"
+    }
+  ],
+  "readingAndInteractionFlow": [
+    "Navigation title and support/refresh controls.",
+    "Search field with clear action and a separate status filter menu.",
+    "Segmented scope control: All, Products, Services, with loaded item counts.",
+    "Independent source notices/loading/error/cache states for products and services.",
+    "Tracking section promotes at most one current service request and one active product order.",
+    "Remaining section lists other records ordered by the date fields available to each source.",
+    "Product summary appears for All/Products when there is no active query.",
+    "Shared app bottom dock remains outside the screen surface."
+  ],
+  "behaviorContracts": [
+    {
+      "id": "scope",
+      "facts": [
+        "All/Products/Services are separate scopes.",
+        "Selecting a status filter changes to its owning type scope; All clears type-specific status filter but retains search text.",
+        "Counts are derived from currently loaded product/service records, not a remote lifetime total."
+      ]
+    },
+    {
+      "id": "search",
+      "facts": [
+        "Product search index includes order reference/ID, transaction/payment provider, failure reason, status, date, amount, address snapshot and item title/SKU/ID.",
+        "Service search includes request ID, service title/category, pet name, provider business and lifecycle status.",
+        "Search normalizes case, diacritics, width and Unicode digits, including Arabic digits.",
+        "Private service notes are intentionally excluded; the existing unit test asserts this."
+      ]
+    },
+    {
+      "id": "tracking",
+      "facts": [
+        "At most one service record is promoted: first requested/accepted/in_progress or disputed record in source order.",
+        "At most one active product order is promoted.",
+        "Service and product lifecycle states remain separate; service disputed has no normal tracking step.",
+        "Remaining items interleave by product createdAt and service updatedAt; these are distinct source timestamps."
+      ]
+    },
+    {
+      "id": "product-orders",
+      "facts": [
+        "Customer identity is enforced through the authenticated UID in Orders.userId query.",
+        "First page is a realtime listener with metadata; product page size is 12.",
+        "Later pages use the last Firestore document cursor.",
+        "Product status is projected by the existing ObjC owner and PPOrder model; do not invent status transitions.",
+        "Product reference, amount/currency, quantity, title, image and progress are mapped into immutable view descriptors.",
+        "Product total and counts represent loaded records, not all lifetime purchases."
+      ]
+    },
+    {
+      "id": "service-requests",
+      "facts": [
+        "ServicesManager reads serviceRequests for customerUid and orders by updatedAt descending.",
+        "Service history uses a cache-aware listener and a 30-item page limit with one extra document for hasMore.",
+        "Service records include service title/category, provider, pet, quote/currency, preferred date, update date, status and revision.",
+        "Service status mapping is separate from product order status.",
+        "Service detail navigation includes the current actor UID and rechecks the authenticated account before presentation."
+      ]
+    },
+    {
+      "id": "navigation",
+      "facts": [
+        "Product tap routes through PPOrderDetailsRouter with a matched order ID and current listener account.",
+        "Service tap routes through PPServiceRequestHistoryRouter with request ID and actor UID.",
+        "Support reuses the existing chat support flow and login gate.",
+        "Refresh respects selected scope and refreshes the applicable source(s).",
+        "The shared five-tab app navigation and iOS 26+ premium dock are global shell, not screen-local UI."
+      ]
+    },
+    {
+      "id": "states",
+      "facts": [
+        "Initial loading and load-more are distinct.",
+        "Product and service cached/offline notices are independent.",
+        "Cached-empty is not treated as confirmed empty.",
+        "Permission-denied and other source errors have recovery paths.",
+        "Empty filtered results offer clear-filter; empty unfiltered results offer refresh.",
+        "Account changes clear old service data, scope, filter and search; service listener is stopped/restarted under UID guard."
+      ]
+    },
+    {
+      "id": "accessibility-and-motion",
+      "facts": [
+        "Typography uses Beiruti with relative text styles.",
+        "Header pinning adapts to accessibility Dynamic Type and compact vertical size class.",
+        "Scope control uses ViewThatFits; card metadata also uses ViewThatFits.",
+        "Product progress rail has accessible status/value; the visual step strip is hidden from VoiceOver.",
+        "Press feedback respects Reduce Motion; scope changes animate with reduced-motion handling.",
+        "Notice controls, nav controls, clear/filter and pagination use minimum 44–48pt frames."
+      ]
+    },
+    {
+      "id": "legacy",
+      "facts": [
+        "iOS 17+ uses the current SwiftUI surface inside the UIKit host.",
+        "iOS 15–16 keeps a separate legacy UIKit table/hero/search implementation. This is a deliberate parity boundary to resolve before implementation."
+      ]
+    }
+  ],
+  "verifiedTests": {
+    "file": "Pure PetsTests/PPOrderHistoryResultsTests.swift",
+    "testCount": 5,
+    "coverage": [
+      "same IDs across product/service types are kept distinct and interleaved",
+      "closed records do not create active tracking cards",
+      "Arabic digits, pet and business search work while private instructions stay excluded",
+      "service status filtering does not contaminate product total",
+      "account changes clear previous service data, search and filter"
+    ],
+    "execution": "Test source inspected; tests not run."
+  },
+  "designInspectionQuestionsForHighTier": [
+    "Whether to keep a single dual-source tracker or create a clearer 'next action' hierarchy without suggesting a shared lifecycle.",
+    "How to communicate cached product and service data independently without stacking duplicate warnings or hiding uncertainty.",
+    "How to preserve one-glance counts when only the first page is loaded.",
+    "How to present the 12-product / 30-service paging difference and avoid implying global totals.",
+    "How to expose search and status filters without consuming the first-screen height.",
+    "How to handle mixed createdAt/updatedAt chronology in the remaining list.",
+    "How to preserve the shared dock and legacy iOS 15–16 fallback while fully redesigning the iOS 17+ surface.",
+    "How to distinguish service disputes and payment/delivery exceptions from standard progress milestones.",
+    "How to preserve Arabic RTL hierarchy, Latin order references and QAR amounts.",
+    "How to make the order card and status progress understandable at larger type, VoiceOver and reduced motion."
+  ],
+  "nonGoals": [
+    "No backend/Firestore/security-rule changes.",
+    "No order lifecycle or payment changes.",
+    "No changes to shared root tab bar, Home, Inbox, Add or Menu.",
+    "No source modifications before design-round selection.",
+    "No high-tier art direction or motion proposals during this inspection phase."
+  ]
+}

@@ -42,7 +42,7 @@ class PassportTests(unittest.TestCase):
     def test_compact_identity_is_opt_in(self):
         self.assertIn('passportStyle: true', H)
         self.assertIn('var passportStyle = false', C)
-        self.assertIn('compactPassport: true', C)
+        self.assertIn('HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil)', C)
         self.assertIn('var compactPassport = false', C)
         self.assertIn('compactPassport || typeSize.isAccessibilitySize ? 48 : 64', C)
         self.assertIn('browsingDetail: store.restorePetContextTitle == nil ? store.heroPetContextDetail : nil', H)
