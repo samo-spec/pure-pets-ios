@@ -151,6 +151,13 @@ typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *mess
 - (void)reportThread:(ChatThreadModel *)thread
               reason:(nullable NSString *)reason
           completion:(void (^)(NSError * _Nullable error))completion;
+/// Bind the report to the account that opened the sheet. On success, duplicate
+/// means the original report was retained and the new details were not added.
+- (void)reportThread:(ChatThreadModel *)thread
+              reason:(nullable NSString *)reason
+         reporterUID:(NSString *)reporterUID
+          completion:(void (^)(BOOL duplicate, NSError * _Nullable error))completion
+    NS_SWIFT_NAME(reportThread(_:reason:reporterUID:completion:));
 - (void)setPeerBlockedForThread:(ChatThreadModel *)thread
                         blocked:(BOOL)blocked
                      completion:(void (^)(NSError * _Nullable error))completion

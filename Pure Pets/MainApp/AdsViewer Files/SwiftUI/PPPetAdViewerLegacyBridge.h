@@ -46,6 +46,9 @@ NS_ASSUME_NONNULL_BEGIN
           completion:(void (^)(NSError * _Nullable error))completion
     NS_SWIFT_NAME(setFavorite(_:adID:completion:));
 
++ (NSInteger)reportDetailsLimit NS_SWIFT_NAME(reportDetailsLimit());
++ (nullable NSString *)reportingUserID NS_SWIFT_NAME(reportingUserID());
+
 + (void)submitReportForAd:(PetAd *)ad
                    reason:(NSString *)reason
                completion:(void (^)(NSError * _Nullable error))completion
@@ -56,6 +59,24 @@ NS_ASSUME_NONNULL_BEGIN
                   details:(NSString * _Nullable)details
                completion:(void (^)(BOOL alreadyReported, NSError * _Nullable error))completion
     NS_SWIFT_NAME(submitReport(for:reason:details:completion:));
+
++ (void)submitReportReceiptForAd:(PetAd *)ad
+                          reason:(NSString *)reason
+                         details:(NSString * _Nullable)details
+                      completion:(void (^)(BOOL alreadyReported,
+                                           NSString * _Nullable status,
+                                           NSError * _Nullable error))completion
+    NS_SWIFT_NAME(submitReportReceipt(for:reason:details:completion:));
+
+/// Marketplace cards and the viewer share one receipt-checked transport.
++ (void)submitListingReportForID:(NSString *)listingID
+                     contentType:(NSString *)contentType
+                      reporterID:(NSString *)reporterID
+                          reason:(NSString *)reason
+                         details:(nullable NSString *)details
+                      completion:(void (^)(BOOL duplicate, NSString * _Nullable status,
+                                           NSError * _Nullable error))completion
+    NS_SWIFT_NAME(submitListingReport(id:type:reporterID:reason:details:completion:));
 
 + (void)trackInteractionCode:(NSInteger)interactionCode
                        forAd:(PetAd *)ad

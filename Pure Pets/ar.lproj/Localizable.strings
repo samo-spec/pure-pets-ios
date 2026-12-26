@@ -7403,3 +7403,49 @@
 
 "auth_onboard_reference_welcome" = "مرحبًا بك في بيوربتس";
 "auth_onboard_edit_anytime" = "يمكنك تعديل رقمك حتى بعد إرسال الرمز.";
+
+/* Conversation reports */
+"chat.report.sheet.title" = "إبلاغ عن المحادثة";
+"chat.report.sheet.question" = "ما الذي حدث؟";
+"chat.report.reason.spam" = "رسائل مزعجة";
+"chat.report.reason.fraud" = "محاولة احتيال";
+"chat.report.reason.harassment" = "إساءة أو تهديد";
+"chat.report.reason.other" = "سبب آخر";
+"chat.report.details" = "معلومات إضافية · اختياري";
+"chat.report.hideKeyboard" = "إخفاء لوحة المفاتيح";
+"chat.report.counter" = "طول البلاغ %1$@ من %2$@";
+"chat.report.overLimit" = "اختصر التفاصيل. يشمل الحدّ سبب البلاغ أيضًا.";
+"chat.report.scope" = "قد يطّلع فريق المراجعة على آخر رسالة في هذه المحادثة. الإبلاغ لا يحظر الطرف الآخر.";
+"chat.report.send" = "إرسال البلاغ";
+"chat.report.sending" = "جارٍ إرسال البلاغ…";
+"chat.report.failed" = "تعذّر تأكيد استلام البلاغ. يمكنك إعادة المحاولة دون فقدان التفاصيل.";
+"chat.report.unavailable" = "لا يمكنك الإبلاغ عن هذه المحادثة حاليًا.";
+"chat.report.received" = "استلمنا بلاغك";
+"chat.report.received.detail" = "لم يتغيّر إعداد الحظر لهذه المحادثة.";
+"chat.report.duplicate.detail" = "لدينا بلاغ سابق منك عن هذه المحادثة. لم نضف التفاصيل الجديدة إلى البلاغ السابق.";
+
+/* Listing report and receipt */
+"report_ad_prompt" = "ما المشكلة في الإعلان؟";
+"report_ad_details" = "معلومات إضافية (اختياري)";
+"report_ad_placeholder" = "ما الذي لاحظته؟";
+"report_ad_scope" = "يتلقى فريق المراجعة بيانات الإعلان وبلاغك. تجنّب ذكر بيانات التواصل أو الدفع. لا يُزال الإعلان تلقائيًا.";
+"report_ad_counter" = "%1$@ من %2$@";
+"report_ad_send" = "إرسال البلاغ";
+"report_ad_sending" = "جارٍ الإرسال…";
+"report_ad_received" = "تم استلام البلاغ";
+"report_ad_received_detail" = "استلمنا بلاغك عن هذا الإعلان. لا يؤدي الإبلاغ إلى إزالة الإعلان تلقائيًا.";
+"report_ad_already_reported_badge" = "تم الإبلاغ مسبقًا";
+"report_ad_previous_detail" = "سبق أن استلمنا بلاغك عن هذا الإعلان. لم نُنشئ بلاغًا جديدًا.";
+"report_ad_reviewed_detail" = "تمت مراجعة بلاغك السابق عن هذا الإعلان. لم نُنشئ بلاغًا جديدًا.";
+"report_ad_not_found_message" = "لم يعد هذا الإعلان متاحًا.";
+"report_ad_unconfirmed" = "تعذّر تأكيد استلام البلاغ. يمكنك إعادة المحاولة بأمان.";
+"report_ad_limit" = "اختصر التفاصيل لتتمكّن من إرسال البلاغ.";
+"report_listing_title" = "الإبلاغ عن محتوى";
+"report_listing_fallback" = "المحتوى";
+"report_listing_prompt" = "ما المشكلة في هذا المحتوى؟";
+"report_listing_scope" = "يتلقّى فريق المراجعة تفاصيل المحتوى وبلاغك. تجنّب ذكر بيانات التواصل أو الدفع. الإبلاغ لا يزيل المحتوى.";
+"report_listing_received_detail" = "وصل بلاغك إلى فريق المراجعة. الإبلاغ لا يزيل المحتوى.";
+"report_listing_previous_detail" = "لدينا بلاغ سابق منك عن هذا المحتوى. لم نضف إليه تفاصيل جديدة.";
+"report_listing_reviewed_detail" = "تمت مراجعة بلاغك السابق. لم يُنشأ بلاغ جديد.";
+"report_listing_not_found_message" = "لم يعد هذا المحتوى متاحًا.";
+"report_listing_unavailable" = "لا يمكنك الإبلاغ عن هذا المحتوى حاليًا.";

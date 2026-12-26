@@ -55,6 +55,7 @@
 #import "PetImageGalleryView.h"
 #import "PPColorUtils.h"
 #import "ServiceModel.h"
+#import "ServicesManager.h"
 #import "PPHomeViewController.h"
 #import "PPRootTabBarController.h"
 #import "PPHomeDataBridge.h"

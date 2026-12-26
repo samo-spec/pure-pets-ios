@@ -14,6 +14,7 @@
 #import "PPFunc.h"
 @import FirebaseAuth;
 @import FirebaseFirestore;
+@import FirebaseFunctions;
 @import FirebaseStorage;
 
 @implementation ServicesManager {
@@ -152,17 +153,46 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
     _allServicesListener = [[db collectionWithPath:@"serviceOffers"]
         addSnapshotListener:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
             if (error) {
-                completion(@[], error);
+                if (completion) completion(@[], error);
                 return;
             }
             
             NSMutableArray *results = [NSMutableArray array];
             for (FIRDocumentSnapshot *doc in snapshot.documents) {
                 ServiceModel *model = [[ServiceModel alloc] initWithDictionary:doc.data documentID:doc.documentID];
+                if (model && model.isLive) {
+                    [results addObject:model];
+                }
+            }
+            if (completion) completion(results, nil);
+        }];
+}
+
+- (id<FIRListenerRegistration>)listenToServicesForOwnerID:(NSString *)ownerID
+                                               completion:(void (^)(NSArray<ServiceModel *> *services, NSError * _Nullable error))completion {
+    FIRFirestore *db = [FIRFirestore firestore];
+    FIRQuery *query = [[db collectionWithPath:@"serviceOffers"] queryWhereField:@"serviceOwnerID" isEqualTo:ownerID];
+    return [query addSnapshotListener:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
+        if (error) {
+            if (completion) completion(@[], error);
+            return;
+        }
+        NSMutableArray<ServiceModel *> *results = [NSMutableArray arrayWithCapacity:snapshot.documents.count];
+        for (FIRDocumentSnapshot *doc in snapshot.documents) {
+            ServiceModel *model = [[ServiceModel alloc] initWithDictionary:doc.data documentID:doc.documentID];
+            if (model) {
                 [results addObject:model];
             }
-            completion(results, nil);
+        }
+        NSArray<ServiceModel *> *sorted = [results sortedArrayUsingComparator:^NSComparisonResult(ServiceModel *a, ServiceModel *b) {
+            NSDate *dateA = a.updatedAt ?: a.createdAt ?: a.timestamp ?: a.availableDate ?: [NSDate distantPast];
+            NSDate *dateB = b.updatedAt ?: b.createdAt ?: b.timestamp ?: b.availableDate ?: [NSDate distantPast];
+            return [dateB compare:dateA];
         }];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(sorted, nil);
+        });
+    }];
 }
 
 #pragma mark - Listener: By petMainKindID & Multi-Category
@@ -192,11 +222,18 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
         [coll queryWhereField:@"petMainKindID" isEqualTo:@(0)]
     ];
 
-    NSMutableDictionary<NSString *, ServiceModel *> *combinedMap = [NSMutableDictionary dictionary];
+    NSMutableArray<NSMutableDictionary<NSString *, ServiceModel *> *> *queryBuckets = [NSMutableArray arrayWithCapacity:queries.count];
+    for (NSUInteger i = 0; i < queries.count; i++) {
+        [queryBuckets addObject:[NSMutableDictionary dictionary]];
+    }
     NSLock *mapLock = [[NSLock alloc] init];
 
     void (^emitCombined)(void) = ^{
         [mapLock lock];
+        NSMutableDictionary<NSString *, ServiceModel *> *combinedMap = [NSMutableDictionary dictionary];
+        for (NSDictionary<NSString *, ServiceModel *> *bucket in queryBuckets) {
+            [combinedMap addEntriesFromDictionary:bucket];
+        }
         NSArray<ServiceModel *> *sorted = [combinedMap.allValues sortedArrayUsingComparator:^NSComparisonResult(ServiceModel *a, ServiceModel *b) {
             NSDate *dateA = a.updatedAt ?: a.createdAt ?: a.timestamp ?: a.availableDate ?: [NSDate distantPast];
             NSDate *dateB = b.updatedAt ?: b.createdAt ?: b.timestamp ?: b.availableDate ?: [NSDate distantPast];
@@ -209,20 +246,22 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
         });
     };
 
-    for (FIRQuery *q in queries) {
+    for (NSUInteger idx = 0; idx < queries.count; idx++) {
+        FIRQuery *q = queries[idx];
         id<FIRListenerRegistration> reg = [q addSnapshotListener:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
             if (error) {
-                // If index or query errors, emit whatever has been gathered
                 return;
             }
             if (snapshot) {
-                [mapLock lock];
+                NSMutableDictionary<NSString *, ServiceModel *> *freshBucket = [NSMutableDictionary dictionaryWithCapacity:snapshot.documents.count];
                 for (FIRDocumentSnapshot *doc in snapshot.documents) {
                     ServiceModel *model = [[ServiceModel alloc] initWithDictionary:doc.data documentID:doc.documentID];
                     if (model && model.isLive) {
-                        combinedMap[doc.documentID] = model;
+                        freshBucket[doc.documentID] = model;
                     }
                 }
+                [mapLock lock];
+                queryBuckets[idx] = freshBucket;
                 [mapLock unlock];
                 emitCombined();
             }
@@ -327,10 +366,10 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
 
     FIRQuery *query =
     [[db collectionWithPath:@"serviceOffers"]
-     queryOrderedByField:@"availableDate"
+     queryOrderedByField:@"updatedAt"
      descending:YES];
 
-    query = [query queryLimitedTo:50];
+    query = [query queryLimitedTo:100];
 
     [query getDocumentsWithCompletion:^(FIRQuerySnapshot * _Nullable snapshot,
                                         NSError * _Nullable error)
@@ -353,14 +392,18 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
                 ServiceModel *model =
                 [[ServiceModel alloc] initWithDictionary:doc.data
                                               documentID:doc.documentID];
-                if (model) {
+                if (model && model.isLive) {
                     [results addObject:model];
                 }
             }
 
+            NSArray<ServiceModel *> *trimmed = results.count > 50
+                ? [results subarrayWithRange:NSMakeRange(0, 50)]
+                : results.copy;
+
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (completion) {
-                    completion(results.copy, nil);
+                    completion(trimmed, nil);
                 }
             });
         });
@@ -376,11 +419,12 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
     FIRFirestore *db = [FIRFirestore firestore];
 
     FIRQuery *query = [[db collectionWithPath:@"serviceOffers"]
-                       queryOrderedByField:@"availableDate"
+                       queryOrderedByField:@"updatedAt"
                        descending:YES];
 
     if (limit > 0) {
-        query = [query queryLimitedTo:limit];
+        NSInteger fetchLimit = MIN(limit * 3, 150);
+        query = [query queryLimitedTo:fetchLimit];
     }
 
     [query getDocumentsWithCompletion:^(FIRQuerySnapshot * _Nullable snapshot,
@@ -398,7 +442,12 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
             ServiceModel *model =
             [[ServiceModel alloc] initWithDictionary:doc.data
                                           documentID:doc.documentID];
-            [results addObject:model];
+            if (model && model.isLive) {
+                [results addObject:model];
+                if (limit > 0 && (NSInteger)results.count >= limit) {
+                    break;
+                }
+            }
         }
 
         if (completion) {
@@ -451,7 +500,7 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
             NSString *normalizedTitle =
                 [ArabicNormalizer normalize:model.title ?: @""];
 
-            if ([normalizedTitle containsString:normalizedQuery]) {
+            if (model && model.isLive && [normalizedTitle containsString:normalizedQuery]) {
                 [results addObject:model];
             }
         }
@@ -469,56 +518,7 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
 
 - (void)migrateSearchTitleForExistingServices
 {
-    FIRFirestore *db = [FIRFirestore firestore];
-
-    NSLog(@"🚀 Starting services searchTitle migration...");
-
-    [[db collectionWithPath:@"serviceOffers"]
-     getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
-
-        if (error || !snapshot) {
-            NSLog(@"❌ Services migration failed: %@", error.localizedDescription);
-            return;
-        }
-
-        __block NSInteger updatedCount = 0;
-        dispatch_group_t group = dispatch_group_create();
-
-        for (FIRDocumentSnapshot *doc in snapshot.documents) {
-
-            NSString *title = doc.data[@"title"];
-            NSString *searchTitle = doc.data[@"searchTitle"];
-
-            // Skip already migrated or invalid docs
-            if (searchTitle.length > 0 || title.length == 0) {
-                continue;
-            }
-
-            dispatch_group_enter(group);
-
-            NSString *normalized =
-                [ArabicNormalizer normalize:title];
-
-            [[doc reference] updateData:@{
-                @"searchTitle": normalized
-            } completion:^(NSError * _Nullable err) {
-
-                if (err) {
-                    NSLog(@"❌ Failed to migrate service %@: %@",
-                          doc.documentID, err.localizedDescription);
-                } else {
-                    updatedCount++;
-                }
-
-                dispatch_group_leave(group);
-            }];
-        }
-
-        dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-            NSLog(@"✅ Services searchTitle migration completed. Updated: %ld",
-                  (long)updatedCount);
-        });
-    }];
+    NSLog(@"ℹ️ migrateSearchTitleForExistingServices is deprecated; searchTitle is maintained server-side.");
 }
 
 - (void)stopAllListeners {
@@ -530,6 +530,152 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
         [reg remove];
     }
     [_multiKindListeners removeAllObjects];
+}
+
+#pragma mark - Service Requests (Firecore Pipeline)
+
+- (nullable NSString *)currentAuthenticatedUserID {
+    return [FIRAuth auth].currentUser.uid;
+}
+
+- (void)createServiceRequestForServiceID:(NSString *)serviceID
+                                 petName:(nullable NSString *)petName
+                                   notes:(nullable NSString *)notes
+                              completion:(void (^)(NSString * _Nullable requestID, NSError * _Nullable error))completion {
+    NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
+    if (uid.length == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(nil, PPServiceWriteError(-41, @"service_management_error_sign_in"));
+        });
+        return;
+    }
+    NSString *trimmedServiceID = [serviceID stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    NSString *trimmedPetName = [(petName ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *trimmedNotes = [(notes ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+
+    NSDictionary *envelope = @{
+        @"operation": @"create",
+        @"commandID": [[NSUUID UUID] UUIDString],
+        @"payload": @{
+            @"serviceId": trimmedServiceID,
+            @"petName": trimmedPetName,
+            @"notes": trimmedNotes
+        }
+    };
+
+    FIRHTTPSCallable *callable = [[FIRFunctions functionsForRegion:@"us-central1"] HTTPSCallableWithName:@"serviceRequestCommand"];
+    [callable callWithObject:envelope completion:^(FIRHTTPSCallableResult * _Nullable result, NSError * _Nullable error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (error) {
+                if (completion) completion(nil, error);
+                return;
+            }
+            NSDictionary *data = [result.data isKindOfClass:NSDictionary.class] ? result.data : @{};
+            NSString *requestID = [data[@"requestId"] isKindOfClass:NSString.class] ? data[@"requestId"] : nil;
+            if (completion) completion(requestID, nil);
+        });
+    }];
+}
+
+- (void)transitionServiceRequestID:(NSString *)requestID
+                         operation:(NSString *)operation
+                  expectedRevision:(NSInteger)expectedRevision
+                            reason:(nullable NSString *)reason
+                        completion:(void (^)(NSDictionary<NSString *, id> * _Nullable result, NSError * _Nullable error))completion {
+    NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
+    if (uid.length == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(nil, PPServiceWriteError(-41, @"service_management_error_sign_in"));
+        });
+        return;
+    }
+    NSString *trimmedReason = [(reason ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSDictionary *envelope = @{
+        @"operation": operation ?: @"",
+        @"commandID": [[NSUUID UUID] UUIDString],
+        @"requestId": requestID ?: @"",
+        @"expectedRevision": @(expectedRevision),
+        @"payload": @{
+            @"reason": trimmedReason
+        }
+    };
+
+    FIRHTTPSCallable *callable = [[FIRFunctions functionsForRegion:@"us-central1"] HTTPSCallableWithName:@"serviceRequestCommand"];
+    [callable callWithObject:envelope completion:^(FIRHTTPSCallableResult * _Nullable result, NSError * _Nullable error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (error) {
+                if (completion) completion(nil, error);
+                return;
+            }
+            NSDictionary *data = [result.data isKindOfClass:NSDictionary.class] ? result.data : @{};
+            if (completion) completion(data, nil);
+        });
+    }];
+}
+
+- (nullable id)listenServiceRequestsForServiceID:(NSString *)serviceID
+                                      asProvider:(BOOL)asProvider
+                                      completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> *requests, NSError * _Nullable error))completion {
+    NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
+    if (uid.length == 0 || serviceID.length == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(@[], nil);
+        });
+        return nil;
+    }
+    NSString *field = asProvider ? @"providerUid" : @"customerUid";
+    FIRQuery *query = [[[FIRFirestore firestore] collectionWithPath:@"serviceRequests"] queryWhereField:field isEqualTo:uid];
+    return [query addSnapshotListener:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(@[], error);
+            });
+            return;
+        }
+        NSMutableArray<NSDictionary<NSString *, id> *> *items = [NSMutableArray array];
+        for (FIRDocumentSnapshot *doc in snapshot.documents) {
+            NSDictionary *d = doc.data ?: @{};
+            NSString *docServiceID = [d[@"serviceId"] isKindOfClass:NSString.class] ? d[@"serviceId"] : @"";
+            if (![docServiceID isEqualToString:serviceID]) continue;
+            double updatedMs = 0;
+            id rawUpdated = d[@"updatedAt"] ?: d[@"createdAt"];
+            if ([rawUpdated isKindOfClass:FIRTimestamp.class]) {
+                updatedMs = [(FIRTimestamp *)rawUpdated dateValue].timeIntervalSince1970 * 1000.0;
+            } else if ([rawUpdated isKindOfClass:NSNumber.class]) {
+                updatedMs = [(NSNumber *)rawUpdated doubleValue];
+            }
+            NSDictionary *normalized = @{
+                @"requestId": [d[@"requestId"] isKindOfClass:NSString.class] ? d[@"requestId"] : doc.documentID,
+                @"serviceId": docServiceID,
+                @"serviceTitle": [d[@"serviceTitle"] isKindOfClass:NSString.class] ? d[@"serviceTitle"] : @"",
+                @"customerUid": [d[@"customerUid"] isKindOfClass:NSString.class] ? d[@"customerUid"] : @"",
+                @"customerName": [d[@"customerName"] isKindOfClass:NSString.class] ? d[@"customerName"] : @"",
+                @"providerUid": [d[@"providerUid"] isKindOfClass:NSString.class] ? d[@"providerUid"] : @"",
+                @"providerName": [d[@"providerName"] isKindOfClass:NSString.class] ? d[@"providerName"] : @"",
+                @"petName": [d[@"petName"] isKindOfClass:NSString.class] ? d[@"petName"] : @"",
+                @"notes": [d[@"notes"] isKindOfClass:NSString.class] ? d[@"notes"] : @"",
+                @"status": [d[@"status"] isKindOfClass:NSString.class] ? d[@"status"] : @"requested",
+                @"revision": [d[@"revision"] isKindOfClass:NSNumber.class] ? d[@"revision"] : @1,
+                @"statusReason": [d[@"statusReason"] isKindOfClass:NSString.class] ? d[@"statusReason"] : @"",
+                @"disputeReason": [d[@"disputeReason"] isKindOfClass:NSString.class] ? d[@"disputeReason"] : @"",
+                @"resolutionNote": [d[@"resolutionNote"] isKindOfClass:NSString.class] ? d[@"resolutionNote"] : @"",
+                @"updatedAtMs": @(updatedMs)
+            };
+            [items addObject:normalized];
+        }
+        [items sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            return [(NSNumber *)b[@"updatedAtMs"] compare:(NSNumber *)a[@"updatedAtMs"]];
+        }];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(items.copy, nil);
+        });
+    }];
+}
+
+- (void)stopServiceRequestsListener:(nullable id)listener {
+    if ([listener conformsToProtocol:@protocol(FIRListenerRegistration)]) {
+        [(id<FIRListenerRegistration>)listener remove];
+    }
 }
 
 - (void)dealloc {

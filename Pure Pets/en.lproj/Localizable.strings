@@ -7418,3 +7418,49 @@
 
 "auth_onboard_reference_welcome" = "Welcome to Pure Pets";
 "auth_onboard_edit_anytime" = "You can edit your number even after we send the code.";
+
+/* Conversation reports */
+"chat.report.sheet.title" = "Report conversation";
+"chat.report.sheet.question" = "What happened?";
+"chat.report.reason.spam" = "Spam";
+"chat.report.reason.fraud" = "Attempted fraud";
+"chat.report.reason.harassment" = "Harassment or threats";
+"chat.report.reason.other" = "Something else";
+"chat.report.details" = "Additional details · Optional";
+"chat.report.hideKeyboard" = "Hide keyboard";
+"chat.report.counter" = "Report length %1$@ of %2$@";
+"chat.report.overLimit" = "Shorten the details. The limit includes your reason.";
+"chat.report.scope" = "The review team may see the latest message in this conversation. Reporting does not block the other person.";
+"chat.report.send" = "Send report";
+"chat.report.sending" = "Sending report…";
+"chat.report.failed" = "We couldn’t confirm receipt. Your details are still here. Try again.";
+"chat.report.unavailable" = "You can’t report this conversation right now.";
+"chat.report.received" = "Report received";
+"chat.report.received.detail" = "Your blocking settings for this conversation haven’t changed.";
+"chat.report.duplicate.detail" = "We already have your report for this conversation. No new details were added to it.";
+
+/* Listing report and receipt */
+"report_ad_prompt" = "What’s wrong with this listing?";
+"report_ad_details" = "Additional details (optional)";
+"report_ad_placeholder" = "What did you notice?";
+"report_ad_scope" = "The review team receives the listing details and your report. Leave out contact and payment information. The listing isn’t removed automatically.";
+"report_ad_counter" = "%1$@ of %2$@";
+"report_ad_send" = "Send report";
+"report_ad_sending" = "Sending…";
+"report_ad_received" = "Report received";
+"report_ad_received_detail" = "We received your report about this listing. Reporting a listing doesn’t automatically remove it.";
+"report_ad_already_reported_badge" = "Already reported";
+"report_ad_previous_detail" = "We already have your report about this listing. No new report was created.";
+"report_ad_reviewed_detail" = "Your earlier report about this listing was reviewed. No new report was created.";
+"report_ad_not_found_message" = "This listing is no longer available.";
+"report_ad_unconfirmed" = "We couldn’t confirm receipt of your report. It’s safe to try again.";
+"report_ad_limit" = "Shorten the details to send your report.";
+"report_listing_title" = "Report listing";
+"report_listing_fallback" = "Listing";
+"report_listing_prompt" = "What’s wrong with this listing?";
+"report_listing_scope" = "The review team receives the listing details and your report. Leave out contact and payment information. Reporting doesn’t remove the listing.";
+"report_listing_received_detail" = "Your report reached the review team. Reporting doesn’t remove the listing.";
+"report_listing_previous_detail" = "We already have your report for this listing. No new details were added.";
+"report_listing_reviewed_detail" = "Your earlier report was reviewed. No new report was created.";
+"report_listing_not_found_message" = "This listing is no longer available.";
+"report_listing_unavailable" = "You can’t report this listing right now.";

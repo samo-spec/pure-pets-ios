@@ -3,6 +3,13 @@ import Foundation
 import SwiftUI
 import UIKit
 
+enum PPPetAdReportState: Equatable {
+    case idle
+    case working
+    case failed(PPPetAdReportFailure)
+    case submitted(PPPetAdReportReceipt)
+}
+
 @MainActor
 final class PPPetAdViewerStore: ObservableObject {
     @Published private(set) var snapshot: PPPetAdViewerSnapshot
@@ -12,7 +19,7 @@ final class PPPetAdViewerStore: ObservableObject {
     @Published private(set) var relatedAdsState: PPPetAdViewerSectionState = .idle
     @Published private(set) var accessoriesState: PPPetAdViewerSectionState = .idle
     @Published private(set) var favoriteState: PPPetAdViewerActionState = .idle
-    @Published private(set) var reportState: PPPetAdViewerActionState = .idle
+    @Published private(set) var reportState: PPPetAdReportState = .idle
     @Published private(set) var chatState: PPPetAdViewerActionState = .idle
     @Published private(set) var contactSignInState:
         PPPetAdViewerActionState = .idle
@@ -24,10 +31,7 @@ final class PPPetAdViewerStore: ObservableObject {
     @Published var isRelatedViewerPresented = false
     @Published var selectedMediaIndex = 0
     @Published var isMediaViewerPresented = false
-    @Published var isReportDialogPresented = false
-    @Published private(set) var hasReportedAd = false
-    @Published private(set) var lastReportAlreadySubmitted = false
-    @Published private(set) var reportErrorMessage: String?
+    @Published private(set) var isReportDialogPresented = false
     @Published private(set) var toastMessage: String?
     @Published private(set) var heroTopColor: UIColor?
     @Published private(set) var heroMiddleColor: UIColor?
@@ -40,6 +44,12 @@ final class PPPetAdViewerStore: ObservableObject {
     private var accessoriesTask: Task<Void, Never>?
     private var favoriteLoadTask: Task<Void, Never>?
     private var contactSignInTask: Task<Void, Never>?
+    private struct ReportIdentity: Equatable {
+        let userID: String
+        let adID: String
+    }
+    private var reportIdentity: ReportIdentity?
+    private var reportTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var didStart = false
 
@@ -63,6 +73,7 @@ final class PPPetAdViewerStore: ObservableObject {
         accessoriesTask?.cancel()
         favoriteLoadTask?.cancel()
         contactSignInTask?.cancel()
+        reportTask?.cancel()
         toastTask?.cancel()
     }
 
@@ -80,6 +91,17 @@ final class PPPetAdViewerStore: ObservableObject {
 
     var canReport: Bool {
         !snapshot.ad.adID.isEmpty && !isViewingOwnAdvertisement
+    }
+
+    private var currentReportIdentity: ReportIdentity? {
+        guard canReport, isSignedIn, let userID = repository.reportingUserID,
+              !userID.isEmpty else { return nil }
+        return ReportIdentity(userID: userID, adID: snapshot.ad.adID)
+    }
+
+    var hasReportedAd: Bool {
+        guard case .submitted = reportState else { return false }
+        return reportIdentity == currentReportIdentity
     }
 
     var canCallOwner: Bool {
@@ -124,6 +146,9 @@ final class PPPetAdViewerStore: ObservableObject {
     }
 
     func refreshAuthenticationState() {
+        if let reportIdentity, reportIdentity != currentReportIdentity {
+            resetReport()
+        }
         if !isSignedIn {
             contactSignInTask?.cancel()
             contactSignInTask = nil
@@ -133,11 +158,6 @@ final class PPPetAdViewerStore: ObservableObject {
             ownerState = .idle
             isFavorite = false
             favoriteState = .idle
-            isReportDialogPresented = false
-            hasReportedAd = false
-            lastReportAlreadySubmitted = false
-            reportErrorMessage = nil
-            reportState = .idle
             chatState = .idle
             contactSignInState = .idle
             return
@@ -208,95 +228,94 @@ final class PPPetAdViewerStore: ObservableObject {
     }
 
     func requestReport() {
-        guard canReport, reportState != .working else { return }
-        if !isSignedIn {
-            Task { [weak self] in
-                guard let self else { return }
-                let signedIn = await hostActions.requireSignIn()
-                guard signedIn, self.isSignedIn, self.canReport else { return }
-                guard self.repository.isNetworkAvailable else {
-                    self.showToast(self.offlineMessage)
-                    return
-                }
-                self.reportErrorMessage = nil
-                self.isReportDialogPresented = true
-            }
+        guard canReport, !isReportDialogPresented, reportTask == nil, !hasReportedAd else { return }
+        if isSignedIn {
+            presentReport()
             return
         }
 
-        guard repository.isNetworkAvailable else {
-            showToast(offlineMessage)
+        let adID = snapshot.ad.adID
+        let host = hostActions
+        reportTask = Task { [weak self] in
+            let signedIn = await host.requireSignIn()
+            guard !Task.isCancelled, let self else { return }
+            self.reportTask = nil
+            guard signedIn, self.isSignedIn, self.snapshot.ad.adID == adID else { return }
+            self.presentReport()
+        }
+    }
+
+    private func presentReport() {
+        guard canReport, !hasReportedAd else { return }
+        guard let identity = currentReportIdentity else {
+            showToast(PPPetAdLocalization.text(
+                "pet_ad_viewer_authentication_required",
+                fallback: "Please sign in to continue."
+            ))
             return
         }
-        reportErrorMessage = nil
+        reportIdentity = identity
+        reportState = .idle
         isReportDialogPresented = true
     }
 
     func dismissReportSheet() {
+        guard reportState != .working else { return }
+        if hasReportedAd { isReportDialogPresented = false }
+        else { resetReport() }
+    }
+
+    private func resetReport() {
+        reportTask?.cancel()
+        reportTask = nil
+        reportIdentity = nil
         isReportDialogPresented = false
-        reportErrorMessage = nil
+        reportState = .idle
     }
 
     func submitReport(reason: PPPetAdReportReason, details: String? = nil) {
-        guard canReport, reportState != .working else { return }
+        guard isReportDialogPresented, reportTask == nil, reportState != .working, !hasReportedAd else { return }
+        if case let .failed(failure) = reportState, !failure.canRetry { return }
+        guard let identity = reportIdentity, identity == currentReportIdentity else {
+            resetReport()
+            return
+        }
         guard repository.isNetworkAvailable else {
-            reportErrorMessage = offlineMessage
-            reportState = .failed(message: offlineMessage)
-            showToast(offlineMessage)
+            reportState = .failed(.offline)
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
             return
         }
 
-        Task { [weak self] in
-            guard let self else { return }
-            reportState = .working
-            reportErrorMessage = nil
-            do {
-                let alreadyReported = try await repository.submitReport(
-                    for: snapshot.ad,
-                    reason: reason,
-                    details: details
-                )
-                hasReportedAd = true
-                lastReportAlreadySubmitted = alreadyReported
-                let message = alreadyReported
-                    ? PPPetAdLocalization.text(
-                        "report_already_submitted_message",
-                        fallback: "You've already reported this listing. Our team is reviewing it."
-                    )
-                    : PPPetAdLocalization.text(
-                        "report_submit_message",
-                        fallback: "Thank you. Our team will review this report."
-                    )
-                reportState = .succeeded(message: message)
-                UINotificationFeedbackGenerator()
-                    .notificationOccurred(.success)
-                showToast(message)
-            } catch {
-                let nsError = error as NSError
-                let lower = nsError.localizedDescription.lowercased()
-                let message: String
-                if lower.contains("own content") || lower.contains("permission") {
-                    message = PPPetAdLocalization.text(
-                        "pet_ad_viewer_report_unavailable",
-                        fallback: "This listing cannot be reported from your account."
-                    )
-                } else if lower.contains("no longer available") || lower.contains("not-found") {
-                    message = PPPetAdLocalization.text(
-                        "report_ad_not_found_message",
-                        fallback: "This listing is no longer available."
-                    )
-                } else {
-                    message = PPPetAdLocalization.text(
-                        "report_submit_failed_message",
-                        fallback: "Failed to submit the report. Please try again."
-                    )
-                }
-                reportErrorMessage = message
-                reportState = .failed(message: message)
-                UINotificationFeedbackGenerator()
-                    .notificationOccurred(.error)
-                showToast(message)
+        // Lock before scheduling so two taps in one event cycle send only once.
+        reportState = .working
+        let ad = snapshot.ad
+        let dataSource = repository
+        reportTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            guard self?.currentReportIdentity == identity else {
+                self?.resetReport()
+                return
             }
+            let result: PPPetAdReportState
+            do {
+                let receipt = try await dataSource.submitReportReceipt(
+                    for: ad, reason: reason, details: details
+                )
+                result = .submitted(receipt)
+            } catch {
+                let failure = (error as? PPPetAdReportFailure) ?? .unconfirmed
+                result = .failed(failure)
+            }
+
+            guard !Task.isCancelled, let self else { return }
+            guard self.reportIdentity == identity, self.currentReportIdentity == identity else {
+                self.resetReport()
+                return
+            }
+            self.reportTask = nil
+            self.reportState = result
+            UINotificationFeedbackGenerator()
+                .notificationOccurred(self.hasReportedAd ? .success : .error)
         }
     }
 

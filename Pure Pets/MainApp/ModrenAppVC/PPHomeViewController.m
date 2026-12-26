@@ -15,6 +15,7 @@
 #import "PPBrowseHistoryManager.h"
 #import "PPChatsFunc.h"
 #import "PPDataViewInput.h"
+#import "PPMarketplaceDataViewBridge.h"
 #import "PPFirebaseSessionBridge.h"
 #import "PPFunc.h"
 #import "PPHomeHelper.h"
@@ -1018,8 +1019,7 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 - (void)PPUniversalCell_tapReport:
     (PPUniversalCellViewModel *)universalModel
 {
-    (void)universalModel;
-    [PPHUD showSuccess:kLang(@"reported_successfully")];
+    [PPMarketplaceDataViewBridge presentReportForItem:universalModel from:self];
 }
 
 - (void)PPUniversalCell_tapSaveForLater:

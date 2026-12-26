@@ -257,6 +257,20 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
     }
 }
 
++ (NSInteger)reportDetailsLimit
+{
+    return 600;
+}
+
++ (nullable NSString *)reportingUserID
+{
+    NSString *userID = [self currentUserID];
+    if (![self isSignedIn] || !userID.length || ![FIRAuth.auth.currentUser.uid isEqualToString:userID]) {
+        return nil;
+    }
+    return userID;
+}
+
 + (void)submitReportForAd:(PetAd *)ad
                    reason:(NSString *)reason
                completion:(void (^)(NSError * _Nullable))completion
@@ -276,8 +290,26 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
                   details:(NSString * _Nullable)details
                completion:(void (^)(BOOL alreadyReported, NSError * _Nullable error))completion
 {
-    NSString *userID = [self currentUserID];
-    if (![self isSignedIn] || userID.length == 0) {
+    [self submitReportReceiptForAd:ad
+                            reason:reason
+                           details:details
+                        completion:^(BOOL alreadyReported, __unused NSString * _Nullable status,
+                                     NSError * _Nullable error) {
+        if (completion) {
+            completion(alreadyReported, error);
+        }
+    }];
+}
+
++ (void)submitReportReceiptForAd:(PetAd *)ad
+                          reason:(NSString *)reason
+                         details:(NSString * _Nullable)details
+                      completion:(void (^)(BOOL alreadyReported,
+                                           NSString * _Nullable status,
+                                           NSError * _Nullable error))completion
+{
+    NSString *userID = [self reportingUserID];
+    if (userID.length == 0) {
         NSError *error = [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
                                              code:1003
                                          userInfo:@{
@@ -286,7 +318,7 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
         }];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) {
-                completion(NO, error);
+                completion(NO, nil, error);
             }
         });
         return;
@@ -301,12 +333,41 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
         }];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) {
-                completion(NO, error);
+                completion(NO, nil, error);
             }
         });
         return;
     }
 
+    NSString *adID = [ad.adID copy];
+    [self submitListingReportForID:adID contentType:@"pet_ad" reporterID:userID
+                            reason:reason details:details
+                        completion:^(BOOL duplicate, NSString *status, NSError *error) {
+        if (!completion) return;
+        if (![ad.adID isEqualToString:adID]) {
+            completion(NO, nil, [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain code:1005 userInfo:nil]);
+            return;
+        }
+        completion(duplicate, status, error);
+    }];
+}
+
++ (void)submitListingReportForID:(NSString *)listingID
+                     contentType:(NSString *)contentType
+                      reporterID:(NSString *)reporterID
+                          reason:(NSString *)reason
+                         details:(NSString * _Nullable)details
+                      completion:(void (^)(BOOL, NSString * _Nullable, NSError * _Nullable))completion
+{
+    NSString *userID = [reporterID copy];
+    NSString *targetID = [listingID copy];
+    if (!userID.length || ![userID isEqualToString:[self reportingUserID]] || !targetID.length ||
+        ![@[@"pet_ad", @"pet_accessory", @"service_offer"] containsObject:contentType]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(NO, nil, [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain code:1004 userInfo:nil]);
+        });
+        return;
+    }
     // submitContentReport derives the reporter, listing owner, collection,
     // snapshot, timestamps, and status from authoritative records. It also
     // increments pet-ad report counters only when it creates a new case.
@@ -314,15 +375,22 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
     NSString *trimmedDetails = [details stringByTrimmingCharactersInSet:
                                 [NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSMutableDictionary *reportData = [@{
-        @"contentID": ad.adID,
-        @"contentType": @"pet_ad",
+        @"contentID": targetID,
+        @"contentType": contentType,
         @"reason": reasonCode,
         @"reasonCode": reasonCode,
         @"platform": @"ios"
     } mutableCopy];
     if (trimmedDetails.length > 0) {
-        NSUInteger clampedLength = MIN(trimmedDetails.length, (NSUInteger)600);
-        reportData[@"details"] = [trimmedDetails substringToIndex:clampedLength];
+        // JS slices UTF-16. Keep legacy callers from splitting a composed character.
+        NSUInteger limit = (NSUInteger)[self reportDetailsLimit];
+        if (trimmedDetails.length > limit) {
+            NSUInteger end = [trimmedDetails rangeOfComposedCharacterSequenceAtIndex:limit].location;
+            trimmedDetails = [trimmedDetails substringToIndex:end];
+        }
+        if (trimmedDetails.length) {
+            reportData[@"details"] = trimmedDetails;
+        }
     }
 
     FIRHTTPSCallable *callable =
@@ -332,21 +400,32 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
     [callable callWithObject:reportData
                   completion:^(FIRHTTPSCallableResult * _Nullable result,
                                NSError * _Nullable error) {
-        BOOL alreadyReported = NO;
-        if (!error && [result.data isKindOfClass:[NSDictionary class]]) {
-            NSDictionary *payload = (NSDictionary *)result.data;
-            id alreadyFlag = payload[@"alreadyReported"];
-            id createdFlag = payload[@"created"];
-            if ([alreadyFlag respondsToSelector:@selector(boolValue)]) {
-                alreadyReported = [alreadyFlag boolValue];
-            } else if ([createdFlag respondsToSelector:@selector(boolValue)]) {
-                alreadyReported = ![createdFlag boolValue];
-            }
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) {
-                completion(alreadyReported, error);
+            if (!completion) { return; }
+            if (error) {
+                completion(NO, nil, error);
+                return;
             }
+            NSDictionary *payload = [result.data isKindOfClass:NSDictionary.class] ? result.data : nil;
+            NSNumber *already = payload[@"alreadyReported"];
+            NSNumber *created = payload[@"created"];
+            NSNumber *ok = payload[@"ok"];
+            NSString *expectedID = [NSString stringWithFormat:@"%@_%@", targetID, userID];
+            BOOL validReceipt = [payload[@"reportID"] isEqual:expectedID] &&
+                [ok isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)ok) == CFBooleanGetTypeID() && ok.boolValue &&
+                [already isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)already) == CFBooleanGetTypeID() &&
+                [created isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)created) == CFBooleanGetTypeID() &&
+                already.boolValue != created.boolValue;
+            if (!validReceipt || ![userID isEqualToString:[self reportingUserID]]) {
+                completion(NO, nil, [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
+                                                         code:1005
+                                                     userInfo:@{
+                    NSLocalizedDescriptionKey: [Language get:@"report_ad_unconfirmed" alter:nil]
+                }]);
+                return;
+            }
+            NSString *status = [payload[@"status"] isKindOfClass:NSString.class] ? payload[@"status"] : nil;
+            completion(already.boolValue, status, nil);
         });
     }];
 }

@@ -7,6 +7,7 @@
 #import "CategoryModel.h"
 #import "PPAlertHelper.h"
 #import <FirebaseAuth/FirebaseAuth.h>
+@import FirebaseFirestore;
 #import <Pure_Pets-Swift.h>
 
 static inline BOOL PPServicesGridIsTablet(CGFloat width)
@@ -40,14 +41,20 @@ static inline NSInteger PPServicesGridColumnCount(CGFloat width)
 @property (nonatomic, strong) NSString *selectedCategoryID;
 @property (nonatomic, strong) NSDate *selectedDate;
 @property (nonatomic, assign) CGSize lastResolvedCollectionBoundsSize;
+@property (nonatomic, strong, nullable) id<FIRListenerRegistration> ownerServicesListener;
 
 @end
 
 @implementation MyServicesViewController
 
+- (void)dealloc {
+    [self.ownerServicesListener remove];
+    self.ownerServicesListener = nil;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"خدماتي";
+    self.title = kLang(@"my_services_title") ?: @"خدماتي";
     self.view.backgroundColor = PPBackgroundColorForIOS26(UIColor.systemBackgroundColor);
     [self setupCollectionView];
     [self setupActivityHUD];
@@ -74,7 +81,7 @@ static inline NSInteger PPServicesGridColumnCount(CGFloat width)
 
 - (void)setupSearchBar {
     self.searchBar = [[UISearchBar alloc] init];
-    self.searchBar.placeholder = @"ابحث عن الخدمة";
+    self.searchBar.placeholder = kLang(@"search_services_placeholder") ?: @"ابحث عن الخدمة";
     self.searchBar.delegate = self;
     self.navigationItem.titleView = self.searchBar;
 }
@@ -113,14 +120,22 @@ static inline NSInteger PPServicesGridColumnCount(CGFloat width)
 }
 
 - (void)startListeningToServices {
+    [self.ownerServicesListener remove];
+    self.ownerServicesListener = nil;
+
     NSString *ownerID = [UserManager sharedManager].currentUser.ID;
-
-    [[ServicesManager sharedInstance] listenToAllServicesWithCompletion:^(NSArray<ServiceModel *> *services, NSError *error) {
-        if (error) return;
-
-        NSPredicate *mine = [NSPredicate predicateWithFormat:@"serviceOwnerID == %@", ownerID];
-        self.services = [[services filteredArrayUsingPredicate:mine] mutableCopy];
+    if (ownerID.length == 0) {
+        self.services = [NSMutableArray array];
         [self applyFilters];
+        return;
+    }
+
+    __weak typeof(self) weakSelf = self;
+    self.ownerServicesListener = [[ServicesManager sharedInstance] listenToServicesForOwnerID:ownerID completion:^(NSArray<ServiceModel *> *services, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || error) return;
+        strongSelf.services = [services mutableCopy];
+        [strongSelf applyFilters];
     }];
 }
 
@@ -239,7 +254,9 @@ static inline NSInteger PPServicesGridColumnCount(CGFloat width)
     NSIndexPath *indexPath = universalModel.indexPath;
     if (!indexPath || indexPath.item >= (NSInteger)self.filteredServices.count) return;
     ServiceModel *service = self.filteredServices[indexPath.item];
-    NSString *text = [NSString stringWithFormat:@"خدمة: %@\nالسعر: %.2f", service.title, service.price];
+    NSString *serviceLabel = kLang(@"service_share_title_label") ?: @"خدمة";
+    NSString *priceLabel = kLang(@"service_share_price_label") ?: @"السعر";
+    NSString *text = [NSString stringWithFormat:@"%@: %@\n%@: %.2f", serviceLabel, service.title ?: @"", priceLabel, service.price];
     UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[text] applicationActivities:nil];
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
         activity.popoverPresentationController.sourceView = self.view;

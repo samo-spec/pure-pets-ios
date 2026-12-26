@@ -2777,28 +2777,58 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
               reason:(nullable NSString *)reason
           completion:(void (^)(NSError * _Nullable error))completion
 {
-    NSString *myUID = [self pp_authenticatedUIDForRequestedUID:nil];
-    if (!thread.ID.length || !myUID.length || thread.supportThread) {
-        if (completion) completion([NSError errorWithDomain:@"ChManager"
-                                                       code:400
-                                                   userInfo:@{NSLocalizedDescriptionKey:
-                                                                  kLang(@"SomethingWentWrong")}]);
+    [self reportThread:thread reason:reason reporterUID:[self pp_authenticatedUIDForRequestedUID:nil]
+            completion:^(__unused BOOL duplicate, NSError * _Nullable error) {
+        if (completion) completion(error);
+    }];
+}
+
+- (void)reportThread:(ChatThreadModel *)thread
+              reason:(nullable NSString *)reason
+         reporterUID:(NSString *)reporterUID
+          completion:(void (^)(BOOL duplicate, NSError * _Nullable error))completion
+{
+    NSString *myUID = [[self pp_authenticatedUIDForRequestedUID:nil] copy];
+    NSString *threadID = [thread.ID copy];
+    NSString *reportReason = PPSupportTrimmedString(reason);
+    if (!threadID.length || !myUID.length || ![myUID isEqualToString:reporterUID] ||
+        thread.supportThread || [ChatThreadModel isSupportThread:thread] || reportReason.length > 600) {
+        if (completion) completion(NO, [NSError errorWithDomain:@"ChManager" code:400
+                                                       userInfo:@{NSLocalizedDescriptionKey: kLang(@"SomethingWentWrong")}]);
         return;
     }
     if ([thread.reportedBy containsObject:myUID]) {
-        if (completion) completion(nil);
+        if (completion) completion(YES, nil);
         return;
     }
 
     [self pp_invokeChatCallableNamed:@"chatMessageCommand"
                              payload:@{
                                  @"action": @"report",
-                                 @"threadId": thread.ID,
-                                 @"reason": reason ?: @"",
+                                 @"threadId": threadID,
+                                 @"reason": reportReason,
                              }
-                          completion:^(__unused NSDictionary * _Nullable data,
+                          completion:^(NSDictionary * _Nullable data,
                                        NSError * _Nullable error) {
-        if (completion) completion(error);
+        if (!completion) return;
+        if (error) {
+            completion(NO, error);
+            return;
+        }
+        // A transport success alone cannot establish whether a report was created.
+        NSNumber *ok = data[@"ok"];
+        NSNumber *duplicate = data[@"duplicate"];
+        if (![[FIRAuth auth].currentUser.uid isEqualToString:myUID] ||
+            ![thread.ID isEqualToString:threadID] ||
+            ![ok isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)ok) != CFBooleanGetTypeID() ||
+            !ok.boolValue || ![data[@"action"] isEqual:@"report"] || ![data[@"threadID"] isEqual:threadID] ||
+            !PPSupportTrimmedString(data[@"reportID"]).length ||
+            ![duplicate isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)duplicate) != CFBooleanGetTypeID()) {
+            completion(NO, [NSError errorWithDomain:@"ChManager" code:409
+                                            userInfo:@{NSLocalizedDescriptionKey: kLang(@"SomethingWentWrong")}]);
+            return;
+        }
+        completion(duplicate.boolValue, nil);
     }];
 }
 

@@ -10,6 +10,10 @@ public struct PPServiceViewerScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var languageCode = Language.currentLanguageCode()
     @State private var showsReview = false
+    @State private var showsRequestSheet = false
+    @State private var serviceRequests: [PPServiceRequestItem] = []
+    @State private var requestsListener: Any? = nil
+    @State private var transitioningRequestID: String? = nil
     @AccessibilityFocusState private var reviewButtonFocused: Bool
 
     public init(store: PPServiceViewerStore, onClose: @escaping () -> Void) {
@@ -42,6 +46,22 @@ public struct PPServiceViewerScreen: View {
                 .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
                 .environment(\.locale, PPServiceViewerL10n.locale)
         }
+        .sheet(isPresented: $showsRequestSheet) {
+            if let snapshot = store.snapshot {
+                PPServiceRequestComposerSheet(
+                    serviceID: snapshot.serviceID,
+                    serviceTitle: snapshot.title,
+                    isArabic: Language.isRTL(),
+                    onSubmitted: { message in
+                        showsRequestSheet = false
+                        store.bannerMessage = message
+                    },
+                    onClose: { showsRequestSheet = false }
+                )
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, PPServiceViewerL10n.locale)
+            }
+        }
         .alert(PPServiceViewerL10n.text("service_view_default_title"),
                isPresented: Binding(
                 get: { store.bannerMessage != nil },
@@ -51,11 +71,25 @@ public struct PPServiceViewerScreen: View {
         } message: {
             Text(store.bannerMessage ?? "")
         }
-        .onAppear { store.load() }
-        .onDisappear { store.stop() }
+        .onAppear {
+            store.load()
+            startRequestsListener()
+        }
+        .onDisappear {
+            stopRequestsListener()
+            store.stop()
+        }
+        .serviceViewerOnChange(of: store.snapshot?.serviceID ?? "") { _ in
+            startRequestsListener()
+        }
         .serviceViewerOnChange(of: scenePhase) { phase in
-            if phase == .active { store.load() }
-            else if phase == .background { store.stop() }
+            if phase == .active {
+                store.load()
+                startRequestsListener()
+            } else if phase == .background {
+                stopRequestsListener()
+                store.stop()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(
             for: Notification.Name("PPLanguageDidChangeNotification"))) { _ in
@@ -166,14 +200,67 @@ public struct PPServiceViewerScreen: View {
         }
     }
 
+    private func startRequestsListener() {
+        stopRequestsListener()
+        guard store.isSignedIn, let snapshot = store.snapshot, !snapshot.serviceID.isEmpty else {
+            serviceRequests = []
+            return
+        }
+        let currentUID = ServicesManager.sharedInstance().currentAuthenticatedUserID() ?? ""
+        guard !currentUID.isEmpty else { return }
+        let asProvider = (snapshot.ownerID == currentUID)
+        requestsListener = ServicesManager.sharedInstance().listenServiceRequests(forServiceID: snapshot.serviceID, asProvider: asProvider) { rawItems, _ in
+            self.serviceRequests = rawItems.compactMap { PPServiceRequestItem(dict: $0) }
+        }
+    }
+
+    private func stopRequestsListener() {
+        if let listener = requestsListener {
+            ServicesManager.sharedInstance().stopServiceRequestsListener(listener)
+            requestsListener = nil
+        }
+    }
+
+    private func transitionRequest(_ req: PPServiceRequestItem, operation: String) {
+        guard transitioningRequestID == nil else { return }
+        transitioningRequestID = req.id
+        let isAr = Language.isRTL()
+        ServicesManager.sharedInstance().transitionServiceRequestID(req.id, operation: operation, expectedRevision: req.revision, reason: nil) { _, error in
+            transitioningRequestID = nil
+            if let error {
+                store.bannerMessage = error.localizedDescription
+            } else {
+                store.bannerMessage = isAr ? "تم تحديث حالة الطلب بنجاح" : "Request status updated"
+            }
+        }
+    }
+
     private func decision(_ snapshot: PPServiceViewerSnapshot, action: PPServiceContactAction,
                           inline: Bool) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
+        let isAr = Language.isRTL()
+        let currentUID = ServicesManager.sharedInstance().currentAuthenticatedUserID() ?? ""
+        let isProvider = !currentUID.isEmpty && snapshot.ownerID == currentUID
+        return VStack(alignment: .leading, spacing: PPSpace.base) {
             PPServiceViewerProvider(
                 snapshot: snapshot, isLoading: store.isLoadingOwner, isSignedIn: store.isSignedIn,
                 error: store.ownerError, inlineRetry: store.canRetryOwner && action != .retry,
                 onRetry: store.retryOwner
             )
+            if snapshot.isLive && store.isSignedIn && !isProvider {
+                Button {
+                    showsRequestSheet = true
+                } label: {
+                    Label(isAr ? "طلب الخدمة" : "Request Service", systemImage: "calendar.badge.plus")
+                        .font(PPAccessoryTypography.bodyBold)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                }
+                .buttonStyle(PPServiceViewerPressStyle())
+            }
+            if !serviceRequests.isEmpty {
+                serviceRequestsSection(isProvider: isProvider, isAr: isAr)
+            }
             if inline && action != .none {
                 actionBar(snapshot, action: action, inline: true)
             }
@@ -181,6 +268,109 @@ public struct PPServiceViewerScreen: View {
                 !snapshot.info.specialties.isEmpty || !snapshot.info.facts.isEmpty {
                 Divider()
                 PPServiceViewerFacts(snapshot: snapshot)
+            }
+        }
+    }
+
+    private func serviceRequestsSection(isProvider: Bool, isAr: Bool) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            Text(isAr ? "طلبات الخدمة" : "Service Requests")
+                .font(PPAccessoryTypography.headline)
+                .foregroundStyle(Color.ppTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(serviceRequests) { req in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(req.localizedStatus(isArabic: isAr))
+                            .font(PPAccessoryTypography.calloutBold)
+                            .foregroundStyle(Color.ppPrimary)
+                        Spacer()
+                        Text("#\(String(req.id.prefix(6)))")
+                            .font(PPAccessoryTypography.callout)
+                            .foregroundStyle(Color.ppTextSecondary)
+                    }
+                    if !req.petName.isEmpty {
+                        Text((isAr ? "الأليف: " : "Pet: ") + req.petName)
+                            .font(PPAccessoryTypography.callout)
+                            .foregroundStyle(Color.ppTextPrimary)
+                    }
+                    if !req.notes.isEmpty {
+                        Text(req.notes)
+                            .font(PPAccessoryTypography.callout)
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    requestActionButtons(for: req, isProvider: isProvider, isAr: isAr)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func requestActionButtons(for req: PPServiceRequestItem, isProvider: Bool, isAr: Bool) -> some View {
+        let busy = (transitioningRequestID == req.id)
+        if isProvider {
+            if req.status == "requested" {
+                HStack(spacing: 8) {
+                    Button {
+                        transitionRequest(req, operation: "accept")
+                    } label: {
+                        Text(isAr ? "قبول" : "Accept")
+                            .font(PPAccessoryTypography.calloutBold)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .disabled(busy)
+                    Button {
+                        transitionRequest(req, operation: "decline")
+                    } label: {
+                        Text(isAr ? "رفض" : "Decline")
+                            .font(PPAccessoryTypography.calloutBold)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .disabled(busy)
+                }
+            } else if req.status == "accepted" {
+                Button {
+                    transitionRequest(req, operation: "start")
+                } label: {
+                    Text(isAr ? "بدء الخدمة" : "Start Service")
+                        .font(PPAccessoryTypography.calloutBold)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .disabled(busy)
+            } else if req.status == "in_progress" {
+                Button {
+                    transitionRequest(req, operation: "complete")
+                } label: {
+                    Text(isAr ? "إكمال الخدمة" : "Complete Service")
+                        .font(PPAccessoryTypography.calloutBold)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.green, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .disabled(busy)
+            }
+        } else {
+            if req.status == "requested" || req.status == "accepted" {
+                Button {
+                    transitionRequest(req, operation: "cancel_by_customer")
+                } label: {
+                    Text(isAr ? "إلغاء الطلب" : "Cancel Request")
+                        .font(PPAccessoryTypography.calloutBold)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .disabled(busy)
             }
         }
     }
@@ -421,6 +611,116 @@ private struct PPServiceDescription: View {
                     .foregroundStyle(Color.ppAccentText)
                     .buttonStyle(PPServiceViewerPressStyle())
                 }
+            }
+        }
+    }
+}
+
+private struct PPServiceRequestItem: Identifiable {
+    let id: String
+    let status: String
+    let revision: Int
+    let petName: String
+    let notes: String
+
+    init?(dict: [String: Any]) {
+        guard let id = dict["requestId"] as? String, !id.isEmpty else { return nil }
+        self.id = id
+        self.status = (dict["status"] as? String) ?? "requested"
+        self.revision = (dict["revision"] as? NSNumber)?.intValue ?? 1
+        self.petName = (dict["petName"] as? String) ?? ""
+        self.notes = (dict["notes"] as? String) ?? ""
+    }
+
+    func localizedStatus(isArabic: Bool) -> String {
+        switch status {
+        case "requested": return isArabic ? "قيد الانتظار" : "Requested"
+        case "accepted": return isArabic ? "مقبول" : "Accepted"
+        case "declined": return isArabic ? "مرفوض" : "Declined"
+        case "in_progress": return isArabic ? "قيد التنفيذ" : "In Progress"
+        case "completed": return isArabic ? "مكتمل" : "Completed"
+        case "cancelled_by_customer": return isArabic ? "ملغى من العميل" : "Cancelled by Customer"
+        case "cancelled_by_provider": return isArabic ? "ملغى من المزود" : "Cancelled by Provider"
+        case "disputed": return isArabic ? "نزاع مفتوح" : "Disputed"
+        case "cancelled_by_admin": return isArabic ? "ملغى من الإدارة" : "Cancelled by Admin"
+        default: return status
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPServiceRequestComposerSheet: View {
+    let serviceID: String
+    let serviceTitle: String
+    let isArabic: Bool
+    let onSubmitted: (String) -> Void
+    let onClose: () -> Void
+
+    @State private var petName = ""
+    @State private var notes = ""
+    @State private var submitting = false
+    @State private var errorText: String? = nil
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    Text(serviceTitle)
+                        .font(PPAccessoryTypography.headline)
+                    TextField(isArabic ? "اسم الحيوان الأليف (اختياري)" : "Pet Name (optional)", text: $petName)
+                    TextField(isArabic ? "ملاحظات أو موعد مفضل (اختياري)" : "Notes or preferred time (optional)", text: $notes)
+                }
+                if let errorText {
+                    Section {
+                        Text(errorText)
+                            .foregroundStyle(.red)
+                            .font(PPAccessoryTypography.callout)
+                    }
+                }
+                Section {
+                    Button {
+                        submit()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if submitting {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text(isArabic ? "إرسال الطلب" : "Submit Request")
+                                    .font(PPAccessoryTypography.bodyBold)
+                            }
+                            Spacer()
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .disabled(submitting)
+                    .listRowBackground(Color.ppPrimary)
+                    .foregroundStyle(.white)
+                }
+            }
+            .navigationTitle(isArabic ? "طلب الخدمة" : "Request Service")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(isArabic ? "إلغاء" : "Cancel") { onClose() }
+                        .disabled(submitting)
+                }
+            }
+        }
+    }
+
+    private func submit() {
+        guard !submitting else { return }
+        submitting = true
+        errorText = nil
+        ServicesManager.sharedInstance().createServiceRequest(forServiceID: serviceID, petName: petName, notes: notes) { requestID, error in
+            submitting = false
+            if let error {
+                errorText = error.localizedDescription
+            } else if let requestID, !requestID.isEmpty {
+                onSubmitted(isArabic ? "تم إرسال طلب الخدمة بنجاح" : "Service request submitted")
+            } else {
+                errorText = isArabic ? "تعذر تأكيد إنشاء الطلب" : "Could not confirm request creation"
             }
         }
     }

@@ -1,3 +1,4 @@
+import FirebaseFunctions
 import Foundation
 
 @MainActor
@@ -12,6 +13,10 @@ final class PPLegacyPetAdViewerRepository: PPPetAdViewerRepository {
 
     var currentUserID: String? {
         PPPetAdViewerLegacyBridge.currentUserID()
+    }
+
+    var reportingUserID: String? {
+        PPPetAdViewerLegacyBridge.reportingUserID()
     }
 
     func makeSnapshot(for ad: PetAd) -> PPPetAdViewerSnapshot {
@@ -141,18 +146,42 @@ final class PPLegacyPetAdViewerRepository: PPPetAdViewerRepository {
         reason: PPPetAdReportReason,
         details: String?
     ) async throws -> Bool {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, Error>) in
-            PPPetAdViewerLegacyBridge.submitReport(
+        let receipt = try await submitReportReceipt(for: ad, reason: reason, details: details)
+        return receipt != .received
+    }
+
+    func submitReportReceipt(
+        for ad: PetAd,
+        reason: PPPetAdReportReason,
+        details: String?
+    ) async throws -> PPPetAdReportReceipt {
+        try await withCheckedThrowingContinuation { continuation in
+            PPPetAdViewerLegacyBridge.submitReportReceipt(
                 for: ad,
                 reason: reason.rawValue,
                 details: details
-            ) { alreadyReported, error in
+            ) { alreadyReported, status, error in
                 if let error {
-                    continuation.resume(throwing: error)
+                    continuation.resume(throwing: Self.reportError(error))
                 } else {
-                    continuation.resume(returning: alreadyReported)
+                    continuation.resume(
+                        returning: PPPetAdReportReceipt(alreadyReported: alreadyReported, status: status)
+                    )
                 }
             }
+        }
+    }
+
+    nonisolated static func reportError(_ error: Error) -> Error {
+        let value = error as NSError
+        guard value.domain == FunctionsErrorDomain,
+              let code = FunctionsErrorCode(rawValue: value.code) else { return error }
+        switch code {
+        case .unauthenticated: return PPPetAdReportFailure.signInRequired
+        case .notFound: return PPPetAdReportFailure.missing
+        case .permissionDenied, .failedPrecondition, .invalidArgument, .alreadyExists:
+            return PPPetAdReportFailure.unavailable
+        default: return PPPetAdReportFailure.unconfirmed
         }
     }
 

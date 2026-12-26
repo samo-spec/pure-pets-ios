@@ -11,6 +11,7 @@
 #import <UIKit/UIKit.h>
 
 @class ServiceModel;
+@protocol FIRListenerRegistration;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -33,8 +34,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)deleteService:(NSString *)documentID
            completion:(void (^)(NSError * _Nullable error))completion;
 
-// Real-time listener to all services
+// Real-time listener to all live public services
 - (void)listenToAllServicesWithCompletion:(void (^)(NSArray<ServiceModel *> *services, NSError * _Nullable error))completion;
+
+// Real-time listener to all services owned by a specific provider (includes disabled/blocked)
+- (id<FIRListenerRegistration>)listenToServicesForOwnerID:(NSString *)ownerID
+                                               completion:(void (^)(NSArray<ServiceModel *> *services, NSError * _Nullable error))completion;
 
 // Real-time listener to services for specific petMainKindID
 - (void)listenToServicesForPetMainKindID:(NSInteger)kindID
@@ -58,6 +63,27 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Removes all active Firestore listeners. Call on logout or when listeners are no longer needed.
 - (void)stopAllListeners;
+
+#pragma mark - Service Requests (Firecore Pipeline)
+
+- (nullable NSString *)currentAuthenticatedUserID;
+
+- (void)createServiceRequestForServiceID:(NSString *)serviceID
+                                 petName:(nullable NSString *)petName
+                                   notes:(nullable NSString *)notes
+                              completion:(void (^)(NSString * _Nullable requestID, NSError * _Nullable error))completion;
+
+- (void)transitionServiceRequestID:(NSString *)requestID
+                         operation:(NSString *)operation
+                  expectedRevision:(NSInteger)expectedRevision
+                            reason:(nullable NSString *)reason
+                        completion:(void (^)(NSDictionary<NSString *, id> * _Nullable result, NSError * _Nullable error))completion;
+
+- (nullable id)listenServiceRequestsForServiceID:(NSString *)serviceID
+                                      asProvider:(BOOL)asProvider
+                                      completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> *requests, NSError * _Nullable error))completion;
+
+- (void)stopServiceRequestsListener:(nullable id)listener;
 @end
 
 NS_ASSUME_NONNULL_END

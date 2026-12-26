@@ -177,6 +177,8 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(chat(about:));
 - (void)reportItem:(PPUniversalCellViewModel *)viewModel
     NS_SWIFT_NAME(report(item:));
++ (void)presentReportForItem:(PPUniversalCellViewModel *)viewModel
+                       from:(nullable UIViewController *)presenter;
 - (void)toggleSaveForLaterForItem:(PPUniversalCellViewModel *)viewModel
     NS_SWIFT_NAME(toggleSaveForLater(for:));
 

@@ -11,6 +11,7 @@ import AVKit
 import Combine
 import FirebaseAuth
 import FirebaseFirestore
+import FirebaseFunctions
 import FirebaseStorage
 import PurePetsMessagingCore
 import PurePetsMessagingUI
@@ -128,6 +129,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private var actionRelay: PPMessagingActionRelay?
     private var hostingController: UIHostingController<MessagingScreenVC>?
     private var chatThread: ChatThreadModel?
+    private var configuredThreadUID: String?
+    private weak var activeReport: PPMessagingReportSession?
     private var launchPetAdContext: PetAd?
     private var launchAccessoryContext: PetAccessory?
     private var preparedSupportInquiryKey: String?
@@ -217,12 +220,17 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         onMain { [weak self] in
             guard let self = self else { return }
             self.stopConversationActivityObservation()
+            if let report = self.activeReport, !report.matches(thread) {
+                report.invalidate()
+                self.activeReport = nil
+            }
             if self.chatThread?.id != thread.id {
                 if self.chatThread != nil { self.screenState.resetMessageDrafts() }
                 self.pendingMessageRetries.removeAll()
                 self.retryingMessageIDs.removeAll()
             }
             self.chatThread = thread
+            self.configuredThreadUID = Auth.auth().currentUser?.uid
             self.launchPetAdContext = petAdContext
             self.launchAccessoryContext = accessoryContext
             let isSupport = ChatThreadModel.isSupportThread(thread)
@@ -1311,8 +1319,13 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                     messageID: nil
                 )
             },
-            onReport: thread.isReportedByMe ? nil : { [weak self] in
-                self?.presentReportConfirmation()
+            onReport: thread.isReportedByMe || thread.supportThread || ChatThreadModel.isSupportThread(thread)
+                ? nil : { [weak self, threadID = thread.id, uid = Auth.auth().currentUser?.uid] in
+                guard let sheet = self?.presentedViewController, !sheet.isBeingDismissed else { return }
+                sheet.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [weak self] in
+                    guard self?.chatThread?.id == threadID, Auth.auth().currentUser?.uid == uid else { return }
+                    self?.presentReportConfirmation()
+                }
             },
             onBlock: ChatThreadModel.isSupportThread(thread) ? nil : { [weak self] in
                 self?.presentBlockConfirmation()
@@ -1472,57 +1485,74 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     }
 
     private func presentReportConfirmation() {
-        guard let thread = chatThread else { return }
-        if thread.isReportedByMe {
+        guard presentedViewController == nil, viewIfLoaded?.window != nil else { return }
+        guard let thread = chatThread, !thread.id.isEmpty,
+              !thread.supportThread, !ChatThreadModel.isSupportThread(thread),
+              let uid = Auth.auth().currentUser?.uid, !uid.isEmpty,
+              configuredThreadUID == nil || configuredThreadUID == uid else {
+            PPHUD.showInfo(ppLocalized("chat.report.unavailable"))
+            return
+        }
+        if thread.isReportedByMe || thread.reportedBy.contains(uid) {
+            thread.isReportedByMe = true
+            screenState.isReported = true
             PPHUD.showInfo(ppLocalized("chat.report.already"))
             return
         }
 
-        PPAlertHelper.showDestructiveTextField(
-            in: self,
-            title: ppLocalized("chat.report.title"),
-            subtitle: ppLocalized("chat.report.message"),
-            placeholder: ppLocalized("chat.report.reason.placeholder"),
-            initialText: nil,
-            confirmText: ppLocalized("chat.report.confirm"),
-            cancelText: ppLocalized("chat.cancel"),
-            icon: UIImage(systemName: "exclamationmark.bubble.fill")
-        ) { [weak self] reason, didConfirm in
-            guard didConfirm else { return }
-            self?.submitReport(thread: thread, reason: reason ?? "")
+        view.endEditing(true)
+        let report = PPMessagingReportSession(threadID: thread.id, uid: uid)
+        let sheet = PPMessagingReportSheet(
+            report: report,
+            conversationName: screenState.conversationName
+        ) { [weak self, weak report] reason in
+            guard let self, let report else { return }
+            self.submitReport(report, reason: reason)
         }
+        .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+        .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        let controller = UIHostingController(rootView: sheet)
+        controller.modalPresentationStyle = .pageSheet
+        controller.view.backgroundColor = .ppBackground
+        controller.sheetPresentationController?.detents = [.large()]
+        report.controller = controller
+        activeReport = report
+        present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
-    private func submitReport(thread: ChatThreadModel, reason: String) {
-        guard !thread.isReportedByMe else {
-            PPHUD.showInfo(ppLocalized("chat.report.already"))
+    private func submitReport(_ report: PPMessagingReportSession, reason: String) {
+        guard activeReport === report, report.canEdit,
+              !reason.isEmpty, reason.utf16.count <= PPMessagingReportSession.limit else { return }
+        guard let thread = chatThread, report.matches(thread) else {
+            report.invalidate()
             return
         }
-
-        PPHUD.showLoading()
-        ChManager.shared().reportThread(
-            thread,
-            reason: reason
-        ) { [weak self] error in
-            self?.onMain {
-                guard let self else { return }
-                PPHUD.dismiss()
-                if error != nil {
-                    PPHUD.showError(self.ppLocalized("SomethingWentWrong"))
+        report.phase = .sending
+        ChManager.shared().reportThread(thread, reason: reason, reporterUID: report.uid) {
+            [weak self, weak report] duplicate, error in
+            self?.onMain { [weak self, weak report] in
+                guard let self, let report, self.activeReport === report, report.phase == .sending else { return }
+                guard let current = self.chatThread, report.matches(current) else {
+                    report.invalidate()
+                    return
+                }
+                if let error = error as NSError? {
+                    let code = error.domain == FunctionsErrorDomain ? FunctionsErrorCode(rawValue: error.code) : nil
+                    switch code {
+                    case .permissionDenied, .unauthenticated, .failedPrecondition, .notFound, .alreadyExists:
+                        report.phase = .unavailable
+                    default:
+                        report.phase = .retry
+                    }
                     return
                 }
 
-                thread.isReportedByMe = true
-                let currentUserID = UserManager.shared().currentUser?.id ?? ""
-                if !currentUserID.isEmpty {
-                    var reportedBy = thread.reportedBy
-                    if !reportedBy.contains(currentUserID) {
-                        reportedBy.append(currentUserID)
-                    }
-                    thread.reportedBy = reportedBy
+                current.isReportedByMe = true
+                if !current.reportedBy.contains(report.uid) {
+                    current.reportedBy.append(report.uid)
                 }
                 self.screenState.isReported = true
-                PPHUD.showSuccess(self.ppLocalized("chat.report.success"))
+                report.phase = duplicate ? .duplicate : .received
             }
         }
     }
@@ -3840,6 +3870,366 @@ private enum PPMessagingSupportContextFormatter {
     }
 }
 
+// MARK: - Conversation Report
+
+@MainActor
+private final class PPMessagingReportSession: ObservableObject {
+    enum Phase { case draft, sending, retry, received, duplicate, unavailable }
+
+    static let limit = 600
+    let threadID: String
+    let uid: String
+    weak var controller: UIViewController?
+    private var authHandle: AuthStateDidChangeListenerHandle?
+    @Published var phase: Phase = .draft {
+        didSet { controller?.isModalInPresentation = phase == .sending }
+    }
+
+    var canEdit: Bool { phase == .draft || phase == .retry }
+
+    init(threadID: String, uid: String) {
+        self.threadID = threadID
+        self.uid = uid
+        authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            guard user?.uid != uid else { return }
+            DispatchQueue.main.async { [weak self] in self?.invalidate() }
+        }
+    }
+
+    deinit {
+        if let authHandle { Auth.auth().removeStateDidChangeListener(authHandle) }
+    }
+
+    func matches(_ thread: ChatThreadModel) -> Bool {
+        controller?.isBeingDismissed == false && thread.id == threadID && Auth.auth().currentUser?.uid == uid &&
+            !thread.supportThread && !ChatThreadModel.isSupportThread(thread)
+    }
+
+    func invalidate() {
+        let presented = controller
+        controller = nil
+        presented?.dismiss(animated: false)
+    }
+}
+
+@MainActor
+private struct PPMessagingReportSheet: View {
+    private enum Reason: String, CaseIterable {
+        case spam = "chat.report.reason.spam"
+        case fraud = "chat.report.reason.fraud"
+        case harassment = "chat.report.reason.harassment"
+        case other = "chat.report.reason.other"
+    }
+
+    private enum Focus: Hashable { case details, error, receipt }
+
+    @ObservedObject var report: PPMessagingReportSession
+    let conversationName: String
+    let onSubmit: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var editorHeight: CGFloat = 72
+    @State private var selected: Reason?
+    @State private var details = ""
+    @FocusState private var editing: Bool
+    @AccessibilityFocusState private var focus: Focus?
+
+    init(report: PPMessagingReportSession, conversationName: String, onSubmit: @escaping (String) -> Void) {
+        self.report = report
+        self.conversationName = conversationName
+        self.onSubmit = onSubmit
+    }
+
+    // The callable accepts one text field. Count exactly what will be sent,
+    // including the localized reason and its separator, without cutting a draft.
+    private var reason: String {
+        let title = selected.map { localized($0.rawValue) } ?? ""
+        let note = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [title, note].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private var isTooLong: Bool { reason.utf16.count > PPMessagingReportSession.limit }
+    private var sending: Bool { report.phase == .sending }
+    private var finished: Bool { !report.canEdit && !sending }
+    private var inlineAction: Bool {
+        dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+    }
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: PPSpace.md) {
+                    header
+                    if finished {
+                        outcome.id(Focus.receipt)
+                    } else {
+                        question
+                        reasons
+                        detailsField.id(Focus.details)
+                        scope
+                        if report.phase == .retry {
+                            Text(localized("chat.report.failed"))
+                                .font(.ppBeirutiSemiBold(size: 16, relativeTo: .body))
+                                .foregroundStyle(Color.ppAccentText)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityFocused($focus, equals: .error)
+                                .id(Focus.error)
+                        }
+                    }
+                    if inlineAction { primaryAction }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(PPSpace.base)
+            }
+            .onChange(of: editing) { focused in
+                if focused { scroll.scrollTo(Focus.details, anchor: .center) }
+            }
+            .onChange(of: report.phase) { phase in
+                if phase == .sending {
+                    UIAccessibility.post(notification: .announcement, argument: localized("chat.report.sending"))
+                } else {
+                    let destination: Focus = phase == .retry ? .error : .receipt
+                    scroll.scrollTo(destination, anchor: .center)
+                    focus = destination
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if editing || !inlineAction {
+                HStack(spacing: PPSpace.md) {
+                    if editing {
+                        if inlineAction { Spacer() }
+                        Button {
+                            editing = false
+                        } label: {
+                            Image(systemName: "keyboard.chevron.compact.down")
+                                .font(.system(size: 20, weight: .medium))
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel(localized("chat.report.hideKeyboard"))
+                    }
+                    if !inlineAction { primaryAction }
+                }
+                .padding(.horizontal, PPSpace.base)
+                .padding(.vertical, editing ? PPSpace.xs : PPSpace.md)
+                .background(Color.ppSurface)
+                .overlay(alignment: .top) { Divider() }
+            }
+        }
+        .foregroundStyle(PPMessagingPalette.primaryText)
+        .background(Color.ppBackground.ignoresSafeArea())
+        .tint(Color.ppAccentText)
+        .interactiveDismissDisabled(sending || (!finished && !details.isEmpty))
+        .transaction { if reduceMotion { $0.disablesAnimations = true } }
+        .accessibilityIdentifier("pp.messaging.report")
+    }
+
+    private var header: some View {
+        HStack(spacing: PPSpace.md) {
+            if !finished {
+                Button {
+                    guard !sending else { return }
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.ppAccentText)
+                        .frame(width: 44, height: 44)
+                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.medium))
+                }
+                .disabled(sending)
+                .accessibilityLabel(localized("chat.cancel"))
+            }
+            VStack(spacing: PPSpace.xxs) {
+                Text(localized("chat.report.sheet.title"))
+                    .font(.ppBeirutiBold(size: 18, relativeTo: .headline))
+                if !conversationName.isEmpty {
+                    Text(verbatim: conversationName)
+                        .font(.ppBeirutiMedium(size: 15, relativeTo: .subheadline))
+                        .foregroundStyle(PPMessagingPalette.secondaryText)
+                        .environment(\.layoutDirection, PurePetsMessageTextDirection.resolve(conversationName, fallback: layoutDirection))
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if !finished && !dynamicTypeSize.isAccessibilitySize {
+                Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var question: some View {
+        HStack(spacing: PPSpace.md) {
+            Text(localized("chat.report.sheet.question"))
+                .font(.ppBeirutiBold(size: 28, relativeTo: .title))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Image(systemName: "bubble.left").accessibilityHidden(true)
+        }
+        .padding(.top, PPSpace.sm)
+    }
+
+    private var reasons: some View {
+        VStack(spacing: 0) {
+            ForEach(Reason.allCases, id: \.self) { item in
+                if item != .spam { Divider() }
+                let checked = selected == item
+                Button {
+                    guard report.canEdit else { return }
+                    editing = false
+                    selected = item
+                } label: {
+                    HStack(spacing: PPSpace.md) {
+                        Text(localized(item.rawValue))
+                            .font(checked ? .ppBeirutiBold(size: 18, relativeTo: .body)
+                                          : .ppBeirutiMedium(size: 18, relativeTo: .body))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: checked ? "checkmark" : "circle")
+                            .font(.system(size: 17, weight: checked ? .bold : .medium))
+                            .frame(width: 22)
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(checked ? Color.ppAccentText : PPMessagingPalette.primaryText)
+                    .padding(.vertical, PPSpace.sm)
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(checked ? .isSelected : [])
+                .accessibilityIdentifier(item.rawValue)
+            }
+        }
+        .padding(.horizontal, PPSpace.base)
+        .padding(.vertical, PPSpace.xs)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .disabled(sending)
+    }
+
+    private var detailsField: some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            Text(localized("chat.report.details"))
+                .font(.ppBeirutiSemiBold(size: 15, relativeTo: .subheadline))
+                .foregroundStyle(PPMessagingPalette.secondaryText)
+                .accessibilityHidden(true)
+            detailsEditor
+                .font(.ppBeirutiRegular(size: 18, relativeTo: .body))
+                .environment(\.layoutDirection, PurePetsMessageTextDirection.resolve(details, fallback: layoutDirection))
+                .focused($editing)
+                .frame(height: editorHeight)
+                .disabled(sending)
+                .accessibilityLabel(localized("chat.report.details"))
+                .accessibilityIdentifier("pp.messaging.report.details")
+            Text(ppMessagingFormat(localized("chat.report.counter"),
+                                   reason.utf16.count.formatted(.number.locale(locale)),
+                                   PPMessagingReportSession.limit.formatted(.number.locale(locale))))
+                .font(.ppBeirutiMedium(size: 14, relativeTo: .footnote))
+                .foregroundStyle(isTooLong ? Color.ppAccentText : PPMessagingPalette.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            if isTooLong {
+                Text(localized("chat.report.overLimit"))
+                    .font(.ppBeirutiSemiBold(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppAccentText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, PPSpace.base)
+        .padding(.vertical, PPSpace.md)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .overlay {
+            if editing || isTooLong {
+                RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                    .strokeBorder(Color.ppAccentText, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detailsEditor: some View {
+        if #available(iOS 16.0, *) {
+            TextEditor(text: $details).scrollContentBackground(.hidden)
+        } else {
+            TextEditor(text: $details)
+        }
+    }
+
+    private var scope: some View {
+        Text(localized("chat.report.scope"))
+            .font(.ppBeirutiMedium(size: 16, relativeTo: .subheadline))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, PPSpace.md)
+            .padding(.horizontal, PPSpace.base)
+            .background(Color.ppSurfaceOverlay)
+            .overlay(alignment: .leading) { Color.ppAccentText.frame(width: 3) }
+            .clipShape(RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+    }
+
+    private var outcome: some View {
+        let unavailable = report.phase == .unavailable
+        let duplicate = report.phase == .duplicate
+        return VStack(alignment: .leading, spacing: PPSpace.md) {
+            Image(systemName: unavailable ? "exclamationmark.bubble" : "checkmark.circle")
+                .font(.title)
+                .foregroundStyle(Color.ppAccentText)
+                .accessibilityHidden(true)
+            Text(localized(unavailable ? "chat.report.unavailable" :
+                            duplicate ? "chat.report.already" : "chat.report.received"))
+                .font(.ppBeirutiBold(size: 26, relativeTo: .title2))
+            if !unavailable {
+                Text(localized(duplicate ? "chat.report.duplicate.detail" : "chat.report.received.detail"))
+                    .font(.ppBeirutiRegular(size: 18, relativeTo: .body))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(PPSpace.lg)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityFocused($focus, equals: .receipt)
+    }
+
+    private var primaryAction: some View {
+        let enabled = finished || (report.canEdit && selected != nil && !isTooLong)
+        let key = finished ? "Done" : sending ? "chat.report.sending" :
+            report.phase == .retry ? "Retry" : "chat.report.send"
+        return Button {
+            guard enabled else { return }
+            editing = false
+            if finished { dismiss() } else { onSubmit(reason) }
+        } label: {
+            HStack(spacing: PPSpace.sm) {
+                if sending && !reduceMotion {
+                    ProgressView().tint(.white).accessibilityHidden(true)
+                }
+                Text(localized(key))
+                    .font(.ppBeirutiBold(size: 18, relativeTo: .headline))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(enabled || sending ? Color.white : PPMessagingPalette.secondaryText)
+            .padding(PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(enabled || sending ? Color.ppPrimary : Color.ppSurfaceOverlay,
+                        in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityIdentifier("pp.messaging.report.action")
+    }
+
+    private func localized(_ key: String) -> String {
+        Language.get(key, alter: key) ?? NSLocalizedString(key, comment: "")
+    }
+}
+
 // MARK: - Conversation Actions Sheet
 
 private struct PPMessagingConversationActionsSheet: View {
@@ -4024,6 +4414,7 @@ private struct PPMessagingConversationActionsSheet: View {
                 accessibilityValue: isReported
                     ? localized("chat.action.completed")
                     : nil,
+                dismissBeforeAction: false,
                 action: onReport
             )
 
@@ -4086,6 +4477,7 @@ private struct PPMessagingConversationActionsSheet: View {
         disabledSystemName: String = "lock.fill",
         showsUnavailableReason: Bool = true,
         accessibilityValue: String? = nil,
+        dismissBeforeAction: Bool = true,
         action: (() -> Void)?
     ) -> some View {
         let isEnabled = action != nil
@@ -4095,6 +4487,11 @@ private struct PPMessagingConversationActionsSheet: View {
 
         return Button(role: role) {
             guard let action else { return }
+            if !dismissBeforeAction {
+                // Report presents another sheet in the UIKit dismissal completion.
+                action()
+                return
+            }
             dismiss()
             DispatchQueue.main.asyncAfter(
                 deadline: .now() + (reduceMotion ? 0.05 : 0.22),
@@ -4604,10 +5001,12 @@ struct PPMessagingHeader: View {
 
     private var reportActionButton: some View {
         Button { relay.request(.report) } label: {
-            Label(localized("chat.report"), systemImage: "shield")
+            Label(localized(state.isReported ? "chat.reported" : "chat.report"),
+                  systemImage: state.isReported ? "checkmark.shield.fill" : "shield")
                 .font(.ppBeirutiSemiBold(size: 14, relativeTo: .subheadline))
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .disabled(state.isReported)
         .background(
             PPMessagingPalette.controlSurface,
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)

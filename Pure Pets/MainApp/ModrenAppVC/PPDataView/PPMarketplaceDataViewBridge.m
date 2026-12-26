@@ -1,5 +1,6 @@
 #import "PPMarketplaceDataViewBridge.h"
 #import "PPAccessoryViewerLegacyBridge.h"
+#import "PPPetAdViewerLegacyBridge.h"
 
 #import <FirebaseAuth/FirebaseAuth.h>
 #import <FirebaseFirestore/FirebaseFirestore.h>
@@ -141,12 +142,6 @@ static NSString *PPMarketplaceTrimmedString(id value)
 @property (nonatomic, copy, nullable) NSString *lastOpenItemId;
 
 - (BOOL)pp_shouldUseBrandAccent;
-- (void)pp_submitReportForContentID:(NSString *)contentID
-                        contentType:(NSString *)contentType
-                         collection:(NSString *)collection
-                            ownerID:(NSString *)ownerID
-                         reporterID:(NSString *)reporterID
-                             reason:(NSString *)reason;
 
 @end
 
@@ -1912,6 +1907,12 @@ static NSString *PPMarketplaceTrimmedString(id value)
 
 - (void)PPUniversalCell_tapReport:(PPUniversalCellViewModel *)universalModel
 {
+    [PPMarketplaceDataViewBridge presentReportForItem:universalModel from:[self pp_resolvedPresenter]];
+}
+
++ (void)presentReportForItem:(PPUniversalCellViewModel *)universalModel
+                       from:(UIViewController * _Nullable)presenter
+{
     FIRUser *authenticatedUser = [FIRAuth auth].currentUser;
     if (authenticatedUser.uid.length == 0) {
         [UserManager showPromptOnTopController];
@@ -1920,131 +1921,45 @@ static NSString *PPMarketplaceTrimmedString(id value)
 
     NSString *contentID = @"";
     NSString *ownerID = @"";
-    NSString *collection = @"";
     NSString *contentType = @"";
     if ([universalModel.ModelObject isKindOfClass:PetAd.class]) {
         PetAd *ad = (PetAd *)universalModel.ModelObject;
         contentID = PPMarketplaceTrimmedString(ad.adID);
         ownerID = PPMarketplaceTrimmedString(ad.ownerID);
-        collection = kPetAdsCollection;
         contentType = @"pet_ad";
     } else if ([universalModel.ModelObject isKindOfClass:PetAccessory.class]) {
         PetAccessory *accessory = (PetAccessory *)universalModel.ModelObject;
         contentID = PPMarketplaceTrimmedString(accessory.accessoryID);
         ownerID = PPMarketplaceTrimmedString(accessory.ownerID);
-        collection = @"petAccessories";
         contentType = @"pet_accessory";
     } else if ([universalModel.ModelObject isKindOfClass:ServiceModel.class]) {
         ServiceModel *service = (ServiceModel *)universalModel.ModelObject;
         contentID = PPMarketplaceTrimmedString(service.serviceID);
         ownerID = PPMarketplaceTrimmedString(service.serviceOwnerID);
-        collection = @"serviceOffers";
         contentType = @"service_offer";
     } else {
         [PPHUD showError:kLang(@"report_submit_failed_message")];
         return;
     }
     NSString *reporterID = PPMarketplaceTrimmedString(authenticatedUser.uid);
-    if (contentID.length == 0 || reporterID.length == 0 ||
+    if (contentID.length == 0 || ![reporterID isEqualToString:[PPPetAdViewerLegacyBridge reportingUserID]] ||
         (ownerID.length > 0 && [ownerID isEqualToString:reporterID])) {
         [PPHUD showError:kLang(@"report_submit_failed_message")];
         return;
     }
 
-    UIViewController *presenter = [self pp_resolvedPresenter];
     if (!presenter || presenter.viewIfLoaded.window == nil ||
-        presenter.isBeingDismissed ||
+        presenter.isBeingDismissed || presenter.presentedViewController ||
         [presenter isKindOfClass:UIAlertController.class]) {
         [PPHUD showError:kLang(@"report_submit_failed_message")];
         return;
     }
-    UIAlertController *sheet = [UIAlertController
-        alertControllerWithTitle:kLang(@"report_alert_title")
-                         message:kLang(@"report_alert_message")
-                  preferredStyle:UIAlertControllerStyleActionSheet];
-    NSDictionary<NSString *, NSString *> *reasonTitles = @{
-        @"inappropriate_content": kLang(@"report_reason_inappropriate") ?: @"",
-        @"scam_fraud": kLang(@"report_reason_fraud") ?: @"",
-        @"wrong_category": kLang(@"report_reason_wrong_category") ?: @"",
-        @"spam": kLang(@"report_reason_spam") ?: @"",
-        @"other": kLang(@"report_reason_other") ?: @""
-    };
-    NSArray<NSString *> *orderedReasons = @[
-        @"inappropriate_content", @"scam_fraud", @"wrong_category",
-        @"spam", @"other"
-    ];
-    __weak typeof(self) weakSelf = self;
-    for (NSString *reason in orderedReasons) {
-        [sheet addAction:[UIAlertAction
-            actionWithTitle:reasonTitles[reason]
-                      style:UIAlertActionStyleDefault
-                    handler:^(__unused UIAlertAction *action) {
-            __strong typeof(weakSelf) self = weakSelf;
-            [self pp_submitReportForContentID:contentID
-                                   contentType:contentType
-                                    collection:collection
-                                       ownerID:ownerID
-                                    reporterID:reporterID
-                                        reason:reason];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"cancel")
-                                               style:UIAlertActionStyleCancel
-                                             handler:nil]];
-    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
-        sheet.popoverPresentationController.sourceView = presenter.view;
-        sheet.popoverPresentationController.sourceRect = CGRectMake(
-            CGRectGetMidX(presenter.view.bounds),
-            CGRectGetMidY(presenter.view.bounds),
-            1,
-            1
-        );
-        sheet.popoverPresentationController.permittedArrowDirections = 0;
-    }
-    [presenter presentViewController:sheet animated:YES completion:nil];
-}
-
-- (void)pp_submitReportForContentID:(NSString *)contentID
-                        contentType:(NSString *)contentType
-                         collection:(NSString *)collection
-                            ownerID:(NSString *)ownerID
-                         reporterID:(NSString *)reporterID
-                             reason:(NSString *)reason
-{
-    // These client values remain useful for the local action-sheet guard, but
-    // report ownership and target metadata are deliberately derived again by
-    // the server before any moderation case is written.
-    (void)collection;
-    (void)ownerID;
-    (void)reporterID;
-    if (contentID.length == 0 || contentType.length == 0 || reason.length == 0) {
-        [PPHUD showError:kLang(@"report_submit_failed_message")];
-        return;
-    }
-
-    NSDictionary *reportData = @{
-        @"contentID": contentID,
-        @"contentType": contentType,
-        @"reason": reason,
-        @"platform": @"ios"
-    };
-    [PPHUD showLoading:kLang(@"Loading")];
-    FIRHTTPSCallable *callable =
-        [[FIRFunctions functionsForRegion:@"us-central1"]
-         HTTPSCallableWithName:@"submitContentReport"];
-    callable.timeoutInterval = 30.0;
-    [callable callWithObject:reportData
-                  completion:^(__unused FIRHTTPSCallableResult * _Nullable result,
-                               NSError * _Nullable error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [PPHUD dismiss];
-            if (error) {
-                [PPHUD showError:kLang(@"report_submit_failed_message")];
-                return;
-            }
-            [PPHUD showSuccess:kLang(@"reported_successfully")];
-        });
-    }];
+    [PPListingReportPresenter presentFrom:presenter
+                               listingID:contentID
+                             contentType:contentType
+                                   title:PPMarketplaceTrimmedString(universalModel.title)
+                                imageURL:universalModel.imageURL
+                              reporterID:reporterID];
 }
 
 - (void)PPUniversalCell_tapSaveForLater:(PPUniversalCellViewModel *)universalModel
