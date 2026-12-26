@@ -93,6 +93,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable id)listenCustomerHistory:(NSInteger)limit requestID:(nullable NSString *)requestID completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> *, NSError * _Nullable))completion
     NS_SWIFT_NAME(listenCustomerHistory(_:requestID:completion:));
 
+/// Same customer-scoped read, including cache-to-server transitions for the combined history.
+- (nullable id)listenCustomerHistoryWithMetadata:(NSInteger)limit
+                                       snapshot:(void (^)(NSArray<NSDictionary<NSString *, id> *> *requests, BOOL fromCache, NSError * _Nullable error))snapshot
+    NS_SWIFT_NAME(listenCustomerHistoryWithMetadata(_:snapshot:));
+
 - (void)transitionServiceRequestID:(NSString *)requestID
                          operation:(NSString *)operation
                   expectedRevision:(NSInteger)expectedRevision

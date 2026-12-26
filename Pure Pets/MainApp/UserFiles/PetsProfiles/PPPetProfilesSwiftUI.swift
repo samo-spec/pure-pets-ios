@@ -302,17 +302,20 @@ final class PPPetProfilesListStore: ObservableObject {
     @Published private(set) var isLoading = true
     @Published private(set) var hasError = false
     @Published private(set) var images: [String: UIImage] = [:]
+    @Published private(set) var loadingImageKeys: Set<String> = []
 
     func update(
         pets: [PPPetProfile],
         isLoading: Bool,
         hasError: Bool,
-        images: [String: UIImage]
+        images: [String: UIImage],
+        loadingImageKeys: Set<String> = []
     ) {
         self.pets = pets
         self.isLoading = isLoading
         self.hasError = hasError
         self.images = images
+        self.loadingImageKeys = loadingImageKeys
     }
 }
 
@@ -457,6 +460,7 @@ private struct PPPetIndexActions: View {
 private struct PPPetIndexTab: View {
     let pet: PPPetProfile
     let image: UIImage?
+    let isImageLoading: Bool
     let layout: PPPetIndexLayout
     let selected: Bool
     let actions: PPPetIndexActions
@@ -485,6 +489,8 @@ private struct PPPetIndexTab: View {
             Color.ppSecondarySurface
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
+            } else if isImageLoading {
+                PPPeekabooPet()
             } else {
                 Image(systemName: placeholder)
                     .font(.system(size: layout.portrait * 0.47, weight: .regular))
@@ -1188,6 +1194,7 @@ struct PPPetProfilesListScreen: View {
             PPPetIndexTab(
                 pet: pet,
                 image: store.images[pet.ppStableIdentifier],
+                isImageLoading: store.loadingImageKeys.contains(pet.ppStableIdentifier),
                 layout: layout,
                 selected: pet.ppIndexID == selection,
                 actions: actions(for: pet),

@@ -26,7 +26,7 @@ struct PPServiceViewerTopBar: View {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 44, height: 44)
-                    .background(onPhoto ? Color.ppSurface : Color.clear, in: Circle())
+                    .background(onPhoto ? Color.ppSurface : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(PPServiceViewerL10n.text("Back"))
@@ -45,7 +45,7 @@ struct PPServiceViewerTopBar: View {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 18, weight: .medium))
                     .frame(width: 44, height: 44)
-                    .background(onPhoto ? Color.ppSurface : Color.clear, in: Circle())
+                    .background(onPhoto ? Color.ppSurface : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(PPServiceViewerL10n.text("Share"))

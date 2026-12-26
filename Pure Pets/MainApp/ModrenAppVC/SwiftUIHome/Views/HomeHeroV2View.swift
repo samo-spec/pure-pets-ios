@@ -1269,7 +1269,7 @@ private struct HomeCompanionPortrait: View {
                     .scaleEffect(1.05)
             }
             HomeRemoteImage(urlString: urlString, placeholder: nil, contentMode: .scaleAspectFill,
-                            displaySize: CGSize(width: side, height: side))
+                            displaySize: CGSize(width: side, height: side), isPetPortrait: true)
                 .frame(width: side, height: side)
                 .frame(width: side, height: portraitHeight, alignment: .top)
                 .clipShape(mask)

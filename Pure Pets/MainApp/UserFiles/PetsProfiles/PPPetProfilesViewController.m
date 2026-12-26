@@ -72,7 +72,7 @@ static NSURLSession *PPPetProfilesImageSession(void)
 }
 
 static NSURLSessionDataTask *PPPetProfilesLoadImage(NSString *URLString,
-                                                     void (^completion)(UIImage *image))
+                                                     void (^completion)(UIImage * _Nullable image))
 {
     if (URLString.length == 0 || !completion) {
         return nil;
@@ -91,12 +91,18 @@ static NSURLSessionDataTask *PPPetProfilesLoadImage(NSString *URLString,
 
     NSURLSessionDataTask *task = [PPPetProfilesImageSession() dataTaskWithURL:URL
                                                            completionHandler:^(NSData *data,
-                                                                               __unused NSURLResponse *response,
-                                                                               __unused NSError *error) {
-        if (data.length == 0) return;
-        UIImage *image = [UIImage imageWithData:data];
-        if (!image) return;
-        [PPPetProfilesImageCache() setObject:image forKey:URLString cost:(NSUInteger)data.length];
+                                                                               NSURLResponse *response,
+                                                                               NSError *error) {
+        BOOL success = !error && data.length > 0;
+        if ([response isKindOfClass:NSHTTPURLResponse.class]) {
+            NSInteger status = ((NSHTTPURLResponse *)response).statusCode;
+            success = success && status >= 200 && status < 300;
+        }
+        UIImage *image = success ? [UIImage imageWithData:data] : nil;
+        if (image) {
+            [PPPetProfilesImageCache() setObject:image forKey:URLString cost:(NSUInteger)data.length];
+        }
+        // A failed download or decode must also end the pending portrait state.
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(image);
         });
@@ -578,7 +584,7 @@ static UIButton *PPPetProfilesActionButton(NSString *title, NSString *systemImag
         __weak typeof(self) weakSelf = self;
         self.imageTask = PPPetProfilesLoadImage(requestedURL, ^(UIImage *image) {
             __strong typeof(weakSelf) self = weakSelf;
-            if (!self || ![self.representedImageURL isEqualToString:requestedURL]) return;
+            if (!self || !image || ![self.representedImageURL isEqualToString:requestedURL]) return;
             [UIView transitionWithView:self.petImageView
                               duration:UIAccessibilityIsReduceMotionEnabled() ? 0.0 : 0.22
                                options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
@@ -999,6 +1005,7 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
 @property (nonatomic, strong) PPPetProfilesSwiftUIHostingController *swiftUIHost;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, UIImage *> *swiftUIImageMap;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSURLSessionDataTask *> *swiftUIImageTasks;
+@property (nonatomic) NSUInteger portraitGeneration;
 @property (nonatomic, assign) BOOL previousNavigationBarHidden;
 @end
 
@@ -1156,6 +1163,8 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
 
 - (void)pp_updateSwiftUIImages
 {
+    // A cancelled task may still finish after a refresh starts the same URL again.
+    NSUInteger generation = ++self.portraitGeneration;
     for (NSURLSessionDataTask *task in self.swiftUIImageTasks.allValues) {
         [task cancel];
     }
@@ -1171,7 +1180,8 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
         __weak typeof(self) weakSelf = self;
         NSURLSessionDataTask *task = PPPetProfilesLoadImage(requestedURL, ^(UIImage *image) {
             __strong typeof(weakSelf) self = weakSelf;
-            if (!self) return;
+            if (!self || generation != self.portraitGeneration) return;
+            [self.swiftUIImageTasks removeObjectForKey:key];
             PPPetProfile *currentPet = nil;
             for (PPPetProfile *candidate in self.pets) {
                 if ([[self pp_swiftImageKeyForPet:candidate] isEqualToString:key]) {
@@ -1179,8 +1189,9 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
                     break;
                 }
             }
-            if (!currentPet || ![currentPet.imageURL isEqualToString:requestedURL]) return;
-            self.swiftUIImageMap[key] = image;
+            if (image && [currentPet.imageURL isEqualToString:requestedURL]) {
+                self.swiftUIImageMap[key] = image;
+            }
             [self pp_updateSwiftUIHost];
         });
         if (task) self.swiftUIImageTasks[key] = task;
@@ -1195,7 +1206,8 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
     [self.swiftUIHost updatePets:self.pets ?: @[]
                         isLoading:self.isLoading
                          hasError:(self.loadError != nil)
-                           images:self.swiftUIImageMap ?: @{}];
+                           images:self.swiftUIImageMap ?: @{}
+                 loadingImageKeys:self.swiftUIImageTasks.allKeys ?: @[]];
 }
 
 - (void)pp_configureNavigation
@@ -1733,7 +1745,7 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
                 __weak typeof(self) weakSelf = self;
                 self.heroImageTask = PPPetProfilesLoadImage(requestedURL, ^(UIImage *image) {
                     __strong typeof(weakSelf) self = weakSelf;
-                    if (!self || ![self.heroRepresentedImageURL isEqualToString:requestedURL]) return;
+                    if (!self || !image || ![self.heroRepresentedImageURL isEqualToString:requestedURL]) return;
                     [UIView transitionWithView:self.heroImageView
                                       duration:UIAccessibilityIsReduceMotionEnabled() ? 0.0 : 0.28
                                        options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
@@ -1914,19 +1926,8 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
             if (![ownerUID isEqualToString:[PPPetProfileManager sharedManager].resolvedUID]) return;
             [self pp_editPet:pet];
         }];
-    __weak PPPetPassportFolioHostingController *weakFolio = folio;
+    // The folio's viewWillAppear owns any missing portrait and subsequent URL changes.
     [self.navigationController pushViewController:folio animated:YES];
-
-    // The list may still be loading this portrait. Its existing bounded image
-    // cache and loader provide the folio image without changing image URLs.
-    if (!image && pet.imageURL.length > 0) {
-        NSString *requestedURL = [pet.imageURL copy];
-        PPPetProfilesLoadImage(requestedURL, ^(UIImage *loadedImage) {
-            if (![ownerUID isEqualToString:[PPPetProfileManager sharedManager].resolvedUID]) return;
-            if (![pet.imageURL isEqualToString:requestedURL]) return;
-            [weakFolio updatePortrait:loadedImage];
-        });
-    }
 }
 
 - (void)pp_deletePet:(PPPetProfile *)pet

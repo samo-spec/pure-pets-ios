@@ -480,9 +480,11 @@ struct PPStickerPickerSheet: View {
     ) -> some View {
         VStack(spacing: PPSpace.md) {
             if showsProgress {
-                ProgressView()
-                    .tint(Color.ppStickerAccent)
-                    .scaleEffect(1.08)
+                PPPeekabooMedia(kind: .sticker)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 88, maxHeight: 88)
+                    .layoutPriority(-1)
+                    .accessibilityHidden(true)
             } else {
                 Image(systemName: icon)
                     .font(.system(size: 32.0, weight: .semibold))
@@ -575,8 +577,7 @@ private struct PPStickerPickerItem: View {
                     contentMode: .fit,
                     showsRetryAction: false
                 ) {
-                    ProgressView()
-                        .tint(Color.ppStickerAccent)
+                    PPPeekabooMedia(kind: .sticker)
                 } failurePlaceholder: {
                     Image(systemName: "photo")
                         .font(.system(size: 20.0, weight: .semibold))
@@ -927,8 +928,11 @@ struct PPMessageStickerStage: View {
     private var emptyContent: some View {
         VStack(spacing: 14) {
             if store.phase == .loading || store.phase == .idle {
-                ProgressView().tint(Color.ppPrimary)
-                    .scaleEffect(1.08)
+                PPPeekabooMedia(kind: .sticker)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 104, maxHeight: 104)
+                    .layoutPriority(-1)
+                    .accessibilityHidden(true)
             } else {
                 Image(systemName: emptyIcon)
                     .font(.system(size: 34, weight: .regular))
@@ -1107,7 +1111,7 @@ struct PPMessageStickerStage: View {
             contentMode: .fit,
             showsRetryAction: retryable
         ) {
-            ProgressView().tint(Color.ppPrimary)
+            PPPeekabooMedia(kind: .sticker)
         } failurePlaceholder: {
             Image(systemName: "photo")
                 .font(.system(size: 20, weight: .regular))
@@ -1211,7 +1215,7 @@ private struct PPStickerGalleryCell: View {
                             contentMode: .fit,
                             showsRetryAction: false
                         ) {
-                            ProgressView().tint(Color.ppPrimary)
+                            PPPeekabooMedia(kind: .sticker)
                         } failurePlaceholder: {
                             Image(systemName: "photo")
                                 .font(.system(size: 20, weight: .regular))

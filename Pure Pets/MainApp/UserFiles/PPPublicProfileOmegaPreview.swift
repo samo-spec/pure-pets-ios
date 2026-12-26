@@ -1239,7 +1239,7 @@ private struct PPPublicUserProfileView: View {
                     contentMode: .fill,
                     showsRetryAction: false
                 ) {
-                    avatarPlaceholder(size: size)
+                    PPPeekabooAvatar(name: profile.displayName)
                 } failurePlaceholder: {
                     avatarPlaceholder(size: size)
                 }

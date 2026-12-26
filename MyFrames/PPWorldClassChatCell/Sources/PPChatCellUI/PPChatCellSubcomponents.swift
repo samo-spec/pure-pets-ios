@@ -3,6 +3,17 @@ import SwiftUI
 import UIKit
 import PPChatCellCore
 
+private enum AvatarLoadingArtworkKey: EnvironmentKey {
+    static var defaultValue: AnyView? { nil }
+}
+
+public extension EnvironmentValues {
+    var ppChatAvatarLoadingArtwork: AnyView? {
+        get { self[AvatarLoadingArtworkKey.self] }
+        set { self[AvatarLoadingArtworkKey.self] = newValue }
+    }
+}
+
 struct PPChatAvatarView: View {
     let thread: PPChatThreadSnapshot
     let isUnread: Bool
@@ -10,6 +21,7 @@ struct PPChatAvatarView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.ppChatAvatarLoadingArtwork) private var loadingArtwork
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @StateObject private var loader: PPAvatarImageLoader
 
@@ -72,12 +84,13 @@ struct PPChatAvatarView: View {
                 .scaledToFill()
 
         case .loading:
-            fallback
-                .overlay {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.secondary)
+            if let loadingArtwork {
+                loadingArtwork
+            } else {
+                fallback.overlay {
+                    ProgressView().controlSize(.small).tint(.secondary)
                 }
+            }
 
         case .empty, .failure:
             fallback

@@ -5429,10 +5429,13 @@ private struct PPMessagingAvatar: View {
                     AsyncImage(url: url) { phase in
                         if let image = phase.image {
                             image.resizable().scaledToFill()
+                        } else if case .empty = phase {
+                            PPPeekabooAvatar(name: name)
                         } else {
                             avatarFallback
                         }
                     }
+                    .id(url)
                 } else {
                     avatarFallback
                 }
@@ -6120,6 +6123,7 @@ private struct PPMessagingRemoteImage: View {
     let localImage: UIImage?
     let url: URL?
     let contentMode: ContentMode
+    var loadingKind: PPPeekabooMedia.Kind? = nil
 
     var body: some View {
         Group {
@@ -6135,14 +6139,22 @@ private struct PPMessagingRemoteImage: View {
                     case .failure:
                         placeholder(systemName: "photo.badge.exclamationmark")
                     case .empty:
-                        ZStack {
-                            placeholder(systemName: "photo")
-                            ProgressView().tint(PPMessagingPalette.secondaryText)
+                        if let loadingKind {
+                            PPPeekabooMedia(kind: loadingKind)
+                                .aspectRatio(loadingKind == .photo ? 1.5 : 1, contentMode: .fit)
+                                .frame(maxWidth: loadingKind == .photo ? 420 : 176)
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        } else {
+                            ZStack {
+                                placeholder(systemName: "photo")
+                                ProgressView().tint(PPMessagingPalette.secondaryText)
+                            }
                         }
                     @unknown default:
                         placeholder(systemName: "photo")
                     }
                 }
+                .id(url)
             } else {
                 placeholder(systemName: "photo")
             }
@@ -6429,7 +6441,8 @@ struct PPMessagingMediaViewer: View {
                 PPMessagingRemoteImage(
                     localImage: message.localImage,
                     url: message.mediaURL,
-                    contentMode: .fit
+                    contentMode: .fit,
+                    loadingKind: message.kind == "sticker" ? .sticker : .photo
                 )
                 .padding(.horizontal, 10)
                 .padding(.vertical, 54)

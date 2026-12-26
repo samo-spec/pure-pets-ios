@@ -16,6 +16,7 @@
 #import "UIImageView+YYWebImage.h"
 #import "PPRootTabBarController.h"
 #import "PPFirebaseSessionBridge.h"
+#import <Pure_Pets-Swift.h>
 
 
 #import "PPProfileTextFieldCell.h"
@@ -140,6 +141,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 @property (nonatomic, assign) BOOL didLoadPetCount;
 @property (nonatomic, strong) UIButton *profileSaveAction;
 @property (nonatomic, strong) RoundedImageViewWithShadow *avatarIMV;
+@property (nonatomic, weak) PPPeekabooAvatarView *loadingAvatar;
 @property (nonatomic, strong) UIButton *addPhotoBtn;
 @property (nonatomic, strong, nullable) UIImage *pendingAvatarImage;
 @property (nonatomic, strong) NSMutableSet<NSString *> *animatedCellKeys;
@@ -860,6 +862,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)pp_refreshAvatarImageView
 {
+    [self.loadingAvatar removeFromSuperview];
     [self.avatarIMV.imageView cancelCurrentImageRequest];
     if (self.pendingAvatarImage) {
         self.avatarIMV.imageView.image = self.pendingAvatarImage;
@@ -868,12 +871,21 @@ static CGFloat PPProfileBottomBarClearance(void) {
     NSURL *avatarURL = PPCurrentUser.UserImageUrl;
     if (avatarURL.absoluteString.length > 0) {
         UIImage *placeholder = [PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:72];
+        // Keep the temporary artwork out of the image read by the photo action sheet.
+        PPPeekabooAvatarView *loading = [[PPPeekabooAvatarView alloc] initWithName:PPCurrentUser.UserName];
+        loading.frame = self.avatarIMV.imageView.bounds;
+        loading.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self.avatarIMV.imageView addSubview:loading];
+        self.loadingAvatar = loading;
         [self.avatarIMV.imageView setImageWithURL:avatarURL
                                     placeholder:placeholder
                                         options:(UIAccessibilityIsReduceMotionEnabled() ? 0 : YYWebImageOptionSetImageWithFadeAnimation)
                                        progress:nil
                                       transform:nil
-                                     completion:nil];
+                                     completion:^(UIImage *image, NSURL *url, YYWebImageFromType from,
+                                                  YYWebImageStage stage, NSError *error) {
+            if (stage != YYWebImageStageProgress) [loading removeFromSuperview];
+        }];
     } else {
         self.avatarIMV.imageView.image =
             [PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:72];
@@ -2409,6 +2421,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
                       duration:0.3
                        options:UIViewAnimationOptionTransitionCrossDissolve
                     animations:^{
+        [self.loadingAvatar removeFromSuperview];
         [self.avatarIMV.imageView cancelCurrentImageRequest];
         self.pendingAvatarImage = image;
         self.avatarIMV.imageView.image = image;

@@ -407,17 +407,20 @@ struct PPUserAvatarView: View {
 
             // Inner image or fallback
             Group {
-                if let url = url, !url.absoluteString.isEmpty {
+                if isLoggedIn, let url, !url.absoluteString.isEmpty {
                     AsyncImage(url: url) { phase in
                         switch phase {
                         case .success(let image):
                             image
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
+                        case .empty:
+                            PPPeekabooAvatar(name: name)
                         default:
                             fallbackInitialsView
                         }
                     }
+                    .id(url)
                 } else {
                     fallbackInitialsView
                 }
@@ -1164,10 +1167,13 @@ private struct PPUserMenuIdentityHeader: View {
                 AsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFill()
+                    } else if case .empty = phase {
+                        PPPeekabooAvatar(name: accountTitle)
                     } else {
                         portraitFallback
                     }
                 }
+                .id(url)
             } else {
                 portraitFallback
             }
@@ -1318,10 +1324,13 @@ private struct PPProfileOverviewAvatar: View {
                         AsyncImage(url: url) { phase in
                             if case .success(let image) = phase {
                                 image.resizable().scaledToFill()
+                            } else if case .empty = phase {
+                                PPPeekabooAvatar(name: displayName)
                             } else {
                                 fallback
                             }
                         }
+                        .id(url)
                     } else {
                         fallback
                     }

@@ -1162,7 +1162,8 @@ struct HomeCompanionIdentity: View {
                                     placeholder: UIImage(systemName: "pawprint.fill"),
                                     contentMode: .scaleAspectFill,
                                     cacheKey: candidate.id,
-                                    displaySize: CGSize(width: 52, height: 52)
+                                    displaySize: CGSize(width: 52, height: 52),
+                                    isPetPortrait: true
                                 )
                             } else {
                                 Image(systemName: "pawprint.fill")
@@ -1281,7 +1282,8 @@ struct HomeCompanionIdentity: View {
                         HomeRemoteImage(urlString: url,
                                         placeholder: isOffHeroCompact ? nil : UIImage(systemName: "pawprint.fill"),
                                         contentMode: .scaleAspectFill, cacheKey: pet.id,
-                                        displaySize: CGSize(width: portraitSide, height: portraitSide))
+                                        displaySize: CGSize(width: portraitSide, height: portraitSide),
+                                        isPetPortrait: true)
                     } else {
                         Image(systemName: pet == nil ? "plus" : "pawprint.fill")
                             .font(.title2.weight(.medium))
@@ -1365,7 +1367,8 @@ struct HomeCompanionTag: View {
                 if let pet, let url = pet.imageURL, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     HomeRemoteImage(urlString: url, placeholder: UIImage(systemName: "pawprint.fill"),
                                     contentMode: .scaleAspectFill, cacheKey: pet.id,
-                                    displaySize: CGSize(width: side, height: side))
+                                    displaySize: CGSize(width: side, height: side),
+                                    isPetPortrait: true)
                 } else {
                     Image(systemName: "pawprint.fill")
                         .font(.system(size: side * 0.42, weight: .medium))
@@ -1670,7 +1673,8 @@ private struct HomePetIdentityPill: View {
                 placeholder: UIImage(named: "petcare_placeholder"),
                 contentMode: .scaleAspectFill,
                 cacheKey: pet.id,
-                displaySize: CGSize(width: portraitSize, height: portraitSize)
+                displaySize: CGSize(width: portraitSize, height: portraitSize),
+                isPetPortrait: true
             )
         } else {
             HomeGeneratedPetAvatar(
@@ -1993,7 +1997,8 @@ struct HomeMyPetProfileCard: View {
                 placeholder: UIImage(named: "petcare_placeholder"),
                 contentMode: .scaleAspectFill,
                 cacheKey: pet.id,
-                displaySize: CGSize(width: 68, height: 68)
+                displaySize: CGSize(width: 68, height: 68),
+                isPetPortrait: true
             )
         } else if let pet = defaultPet {
             HomeGeneratedPetAvatar(
@@ -2974,7 +2979,7 @@ struct HomeFeaturedPetCard: View {
                 }
             }
         ) {
-            Color.clear
+            PPPeekabooPet()
         } failurePlaceholder: {
             Color.clear
         }
@@ -6487,6 +6492,7 @@ struct HomeRemoteImage: View {
     let contentMode: UIView.ContentMode
     var cacheKey: String? = nil
     var displaySize: CGSize? = nil
+    var isPetPortrait = false
 
     var body: some View {
         AppRemoteImage(
@@ -6496,7 +6502,11 @@ struct HomeRemoteImage: View {
             contentMode: swiftUIContentMode,
             fadeDuration: 0
         ) {
-            placeholderView
+            if isPetPortrait {
+                PPPeekabooPet()
+            } else {
+                placeholderView
+            }
         } failurePlaceholder: {
             placeholderView
         }
@@ -6893,7 +6903,6 @@ struct PureLensCardV2: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.homeVerticalScrollActive) private var scrollActive
     @State private var hasAcquiredFocus = false
-    @State private var scanBeamProgress: CGFloat = 0
 
     var body: some View {
         let eyebrow = Language.get("pure_lens_account_section", alter: nil) ?? ""
@@ -6911,9 +6920,8 @@ struct PureLensCardV2: View {
                 title: title,
                 purpose: purpose,
                 openCamera: openCamera,
-                motionReady: motionReady,
-                hasAcquiredFocus: scrollActive || hasAcquiredFocus,
-                scanBeamProgress: scrollActive ? 1 : scanBeamProgress
+                motionReady: motionReady && !scrollActive && scenePhase == .active,
+                hasAcquiredFocus: hasAcquiredFocus || reduceMotion || scrollActive || scenePhase != .active
             )
         }
         .buttonStyle(HomeLensPressStyle())
@@ -6938,15 +6946,14 @@ struct PureLensCardV2: View {
         if !motionAlreadyPlayed {
             onMotionSettled()
         }
-        if motionAlreadyPlayed || reduceMotion || scrollActive || scenePhase != .active {
+        if reduceMotion || motionAlreadyPlayed || scrollActive || scenePhase != .active {
             settleFocus()
             return
         }
         guard !hasAcquiredFocus else { return }
-        scanBeamProgress = 0
-        withAnimation(.easeOut(duration: 0.28)) {
+        // The one-time focus settle never delays the camera action.
+        withAnimation(.easeOut(duration: 0.44)) {
             hasAcquiredFocus = true
-            scanBeamProgress = 1
         }
     }
 
@@ -6955,16 +6962,13 @@ struct PureLensCardV2: View {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             hasAcquiredFocus = true
-            scanBeamProgress = 1
         }
     }
 }
 
-/// Original Pure Lens brand palette, scoped to the Home camera entry.
+/// Colors stay local to the Home launcher.
 private enum HomeLensPalette {
     static let accent = Color.ppPrimary
-    static let pressed = Color.ppPrimary
-    // White optical paper: the contour strokes carry the brand, not the fill.
     static let lightSurface = Color.white
     static let darkSurface = Color.ppSurfaceElevated
 }
@@ -6977,137 +6981,126 @@ private struct HomeLensCardLabel: View {
     let openCamera: String
     let motionReady: Bool
     let hasAcquiredFocus: Bool
-    let scanBeamProgress: CGFloat
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
     @Environment(\.homePureLensIsPressed) private var isPressed
-    @ScaledMetric(relativeTo: .body) private var minimumCopyWidth: CGFloat = 142
+    @ScaledMetric(relativeTo: .body) private var minimumCopyWidth: CGFloat = 132
 
     private var isDark: Bool { scheme == .dark }
     private var activePressFeedback: Bool { isPressed && motionReady && !reduceMotion }
+    private var actionInk: Color {
+        if contrast == .increased || (isDark && (isPressed || reduceTransparency)) {
+            return .ppTextPrimary
+        }
+        return isPressed ? .ppPrimaryDarker : .ppAccentText
+    }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 4, style: .continuous)
-        VStack(alignment: .leading, spacing: PPSpace.md) {
+        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 6, style: .continuous)
+        Group {
             if typeSize.isAccessibilitySize {
-                titleBlock
+                copyAndAction
+                    .padding(PPSpace.lg)
+            } else if typeSize >= .xxLarge {
+                compactCard
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: PPSpace.md) {
-                        titleBlock
-                            .frame(minWidth: minimumCopyWidth, maxWidth: .infinity, alignment: .leading)
-                        aperture(diameter: widthClass == .regular ? 146 : 108)
+                    HomeLensSplitLayout(minimumCopyWidth: minimumCopyWidth + PPSpace.lg + PPSpace.md) {
+                        copyAndAction
+                            .padding(.leading, PPSpace.lg)
+                            .padding(.trailing, PPSpace.md)
+                            .padding(.vertical, PPSpace.base)
+                        HomeLensPortrait(focused: hasAcquiredFocus, pressed: activePressFeedback)
                     }
-                    VStack(alignment: .leading, spacing: PPSpace.sm) {
-                        HStack(alignment: .center, spacing: PPSpace.sm) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                opticalEyebrow
-                                heading
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            aperture(diameter: 58)
-                        }
-                        explanation
-                    }
+                    compactCard
                 }
             }
-
-            Rectangle()
-                .fill(Color.ppTextSecondary.opacity(contrast == .increased ? 0.5 : 0.12))
-                .frame(height: 1 / 2.0)
-                .accessibilityHidden(true)
-
-            cameraFooter
         }
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, widthClass == .regular ? PPSpace.xxl : PPSpace.lg)
-        .padding(.vertical, PPSpace.md)
         .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
+        .clipShape(shape)
         .background { cardBackground(shape: shape) }
         .overlay { cardBorderOverlay(shape: shape).allowsHitTesting(false) }
-        .scaleEffect(activePressFeedback ? 0.986 : 1.0)
-        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isPressed)
         .contentShape(shape)
+        .scaleEffect(activePressFeedback ? 0.986 : 1)
+    }
+
+    private var copyAndAction: some View {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            titleBlock
+            cameraAction
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Give the action the full row when the side-by-side treatment would crowd the text.
+    private var compactCard: some View {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            HStack(alignment: .top, spacing: PPSpace.md) {
+                titleBlock
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HomeLensPortrait(focused: hasAcquiredFocus, pressed: activePressFeedback, compact: true)
+                    .frame(width: 80, height: 80)
+            }
+            cameraAction
+        }
+        .padding(PPSpace.base)
     }
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: PPSpace.xs) {
-            opticalEyebrow
-            heading
-            explanation
-        }
-    }
+            HStack(spacing: 5) {
+                Image(systemName: "viewfinder")
+                    .font(.system(size: 16, weight: .semibold))
+                Text(verbatim: eyebrow)
+                    .font(HomeFont.bold(13.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText)
+            .accessibilityHidden(true)
 
-    private var opticalEyebrow: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "viewfinder")
-                .font(.system(size: 11, weight: .semibold))
-                .accessibilityHidden(true)
-            Text(verbatim: eyebrow)
-                .font(HomeFont.bold(11))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
-        .accessibilityHidden(true)
-    }
-
-    private var heading: some View {
-        Text(verbatim: title)
-            .font(HomeFont.title1())
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: title)
+                    .font(HomeFont.black(34))
+                    .fixedSize()
+                Text(verbatim: title)
+                    .font(HomeFont.black(26))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             .foregroundStyle(Color.ppTextPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
 
-    private var explanation: some View {
-        Text(verbatim: purpose)
-            .font(HomeFont.callout())
-            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func aperture(diameter: CGFloat) -> some View {
-        HomeLensRangefinder(
-            diameter: diameter,
-            motionReady: motionReady,
-            hasAcquiredFocus: hasAcquiredFocus,
-            scanBeamProgress: scanBeamProgress
-        )
-    }
-
-    private var cameraFooter: some View {
-        HStack(spacing: PPSpace.sm) {
-            Image(systemName: "camera.viewfinder")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
-                .frame(width: 36, height: 36)
-                .background {
-                    RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                        .fill(reduceTransparency || contrast == .increased
-                              ? Color.ppSecondarySurface
-                              : HomeLensPalette.accent.opacity(isDark ? 0.19 : 0.075))
-                }
-            Text(verbatim: openCamera)
-                .font(HomeFont.bold(14))
-                .underline(showButtonShapes)
-                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
+            Text(verbatim: purpose)
+                .font(HomeFont.medium(16))
+                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.forward")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
-                .frame(width: 28, height: 32)
         }
-        .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
+    }
+
+    /// A visual cue inside the single native button, including its pressed state.
+    private var cameraAction: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "camera")
+                .font(.system(size: 18, weight: .semibold))
+            Text(verbatim: openCamera)
+                .font(HomeFont.bold(16))
+                .underline(showButtonShapes)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(actionInk)
+        .padding(.horizontal, PPSpace.md)
+        .padding(.vertical, 7)
+        .frame(minHeight: 34)
         .background {
-            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                .fill(HomeLensPalette.pressed.opacity(activePressFeedback ? 0.07 : 0))
+            Capsule().fill(contrast == .increased || reduceTransparency
+                ? Color.ppSecondarySurface
+                : HomeLensPalette.accent.opacity(isPressed ? 0.16 : 0.09))
         }
+        .scaleEffect(activePressFeedback ? 0.965 : 1)
     }
 
     @ViewBuilder
@@ -7119,125 +7112,160 @@ private struct HomeLensCardLabel: View {
                 shape.fill(isDark ? HomeLensPalette.darkSurface : HomeLensPalette.lightSurface)
             }
         }
-        .shadow(color: Color.black.opacity(isDark ? 0.19 : 0.035),
-                radius: 9, x: 0, y: 4)
+        .shadow(color: Color.black.opacity(isDark ? 0.19 : 0.035), radius: 9, x: 0, y: 4)
     }
 
     private func cardBorderOverlay(shape: RoundedRectangle) -> some View {
         shape.strokeBorder(
-            isPressed || contrast == .increased
-                ? (contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent.opacity(0.15))
-                : HomeLensPalette.accent.opacity(0.045),
-            lineWidth: contrast == .increased ? 1.5 : 0.5
+            contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent.opacity(isPressed ? 0.45 : 0),
+            lineWidth: isPressed ? 2 : (contrast == .increased ? 1.5 : 0.5)
         )
     }
 }
 
-/// Symmetric optical rings stay within the artwork's own footprint in either language.
+/// The copy sets the card height. The portrait fills the trailing edge without
+/// changing the measured height of a scrolling Home row.
 @available(iOS 16.0, *)
-private struct HomeLensOpticalBackground: View {
-    let motionReady: Bool
+private struct HomeLensSplitLayout: Layout {
+    let minimumCopyWidth: CGFloat
+    private static let portraitFraction: CGFloat = 0.41
 
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let ink = scheme == .dark ? Color.white : HomeLensPalette.accent
-        ZStack {
-            ForEach(0..<3, id: \.self) { index in
-                HomeLensOpticalContour(phase: 0, index: index)
-                    .stroke(ink.opacity(index == 0 ? 0.19 : 0.10),
-                            style: StrokeStyle(lineWidth: index == 0 ? 1.0 : 0.75, lineCap: .round))
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    private func portraitWidth(in width: CGFloat) -> CGFloat {
+        min(width * Self.portraitFraction, 224)
     }
 
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        // ViewThatFits requests the ideal width before committing to the split.
+        let minimumWidth = (minimumCopyWidth / (1 - Self.portraitFraction)).rounded(.up)
+        let proposedWidth = proposal.width ?? minimumWidth
+        let width = proposedWidth.isFinite ? max(minimumWidth, proposedWidth) : minimumWidth
+        let copyWidth = width - portraitWidth(in: width)
+        let copy = subviews[0].sizeThatFits(ProposedViewSize(width: copyWidth, height: nil))
+        return CGSize(width: width, height: max(172, copy.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let artWidth = portraitWidth(in: bounds.width)
+        let copyWidth = bounds.width - artWidth
+        // Layout mirrors these logical positions in Arabic.
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: copyWidth, height: nil)
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.minX + copyWidth, y: bounds.minY),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: artWidth, height: bounds.height)
+        )
+    }
 }
 
-private struct HomeLensOpticalContour: Shape {
-    var phase: CGFloat
-    let index: Int
-
-    var animatableData: CGFloat {
-        get { phase }
-        set { phase = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let angle = Double(phase) * 2 * Double.pi - Double(index) * 0.65
-        let breathing = CGFloat(sin(angle) - sin(-Double(index) * 0.65)) * 0.012
-        let inset = min(rect.width, rect.height) * (0.028 + CGFloat(index) * 0.036 + breathing)
-        return Path(ellipseIn: rect.insetBy(dx: inset, dy: inset))
-    }
-}
-
-/// The source falcon becomes the subject of a circular camera aperture, not a boxed thumbnail.
 @available(iOS 16.0, *)
-private struct HomeLensRangefinder: View {
-    let diameter: CGFloat
-    let motionReady: Bool
-    let hasAcquiredFocus: Bool
-    let scanBeamProgress: CGFloat
+private struct HomeLensPortrait: View {
+    let focused: Bool
+    let pressed: Bool
+    var compact = false
 
-    @Environment(\.homePureLensIsPressed) private var isPressed
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var activePressFeedback: Bool { isPressed && motionReady && !reduceMotion }
-
     var body: some View {
-        let aperture = Circle()
-        let ringSpace: CGFloat = diameter >= 80 ? 12 : 7
-        let portrait = diameter - ringSpace * 2
-        ZStack {
-            if !reduceTransparency && contrast != .increased {
-                HomeLensOpticalBackground(motionReady: motionReady)
-            }
+        GeometryReader { proxy in
+            let size = proxy.size
+            let rtl = direction == .rightToLeft
+            // A small overscan leaves the outside edge covered through the press.
+            let bleed = compact ? 0 : size.width * 0.073
+            let width = size.width + bleed
+            let slide: CGFloat = compact ? 0 : (pressed ? -5 : (focused ? 0 : 6))
 
             Image(decorative: "homeLensFalcon")
                 .resizable()
                 .scaledToFill()
-                .scaleEffect(activePressFeedback ? 1.045 : 1)
-                .frame(width: portrait, height: portrait)
-                .clipShape(aperture)
+                .frame(width: width, height: size.height, alignment: .top)
+                .offset(y: -max(0, width - size.height) * 0.31)
+                .scaleEffect(pressed ? 1.097 : (focused ? 1.035 : 1.085),
+                             anchor: UnitPoint(x: 0.5, y: 0.33))
                 .overlay {
-                    aperture.strokeBorder(Color.white.opacity(0.85), lineWidth: 1.2)
+                    HomeLensFocusBrackets()
+                        .stroke(Color.white, style: StrokeStyle(
+                            lineWidth: contrast == .increased ? 2.5 : 2,
+                            lineCap: .round, lineJoin: .round
+                        ))
+                        .frame(width: width * 0.57, height: size.height * 0.47)
+                        .shadow(color: .black.opacity(0.48), radius: 2, y: 1)
+                        .scaleEffect(pressed ? 0.864 : (focused ? 1 : 1.145))
+                        .opacity(contrast == .increased || pressed ? 1 : (focused ? 0.88 : 0.30))
+                        .offset(y: -size.height * 0.10)
                 }
-                .overlay {
-                    if diameter >= 80 {
-                        aperture
-                            .trim(from: 0.06, to: 0.24)
-                            .stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                            .rotationEffect(.degrees(reduceMotion ? 0 : Double(scanBeamProgress) * 28))
-                            .padding(5)
-                        aperture
-                            .trim(from: 0.56, to: 0.74)
-                            .stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                            .rotationEffect(.degrees(reduceMotion ? 0 : Double(scanBeamProgress) * 28))
-                            .padding(5)
-                    }
-                }
-                .scaleEffect(reduceMotion ? 1 : (activePressFeedback ? 0.94 : (hasAcquiredFocus ? 1 : 1.035)))
-
-            aperture
-                .trim(from: 0.78, to: 0.93)
-                .stroke(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent,
-                        style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                .padding(2)
+                .clipShape(HomeLensPortraitEdge(isRTL: rtl, compact: compact))
+                .offset(x: (rtl ? -1 : 1) * (slide + bleed / 2))
+                .frame(width: size.width, height: size.height)
+                .environment(\.layoutDirection, .leftToRight)
         }
-        .frame(width: diameter, height: diameter)
-        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isPressed)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 }
 
+/// Curve only the edge next to the copy. The photo itself never flips.
+private struct HomeLensPortraitEdge: Shape {
+    let isRTL: Bool
+    let compact: Bool
+
+    func path(in rect: CGRect) -> Path {
+        if compact { return Path(ellipseIn: rect) }
+        let edge = isRTL ? rect.maxX : rect.minX
+        let outside = isRTL ? rect.minX : rect.maxX
+        let inset = rect.width * (isRTL ? -0.27 : 0.27)
+        let end = edge + inset
+        let control = edge + inset * 0.45
+        let rise = rect.height * 0.276
+        var path = Path()
+        path.move(to: CGPoint(x: outside, y: rect.minY))
+        path.addLine(to: CGPoint(x: end, y: rect.minY))
+        path.addCurve(to: CGPoint(x: edge, y: rect.midY),
+                      control1: CGPoint(x: control, y: rect.minY),
+                      control2: CGPoint(x: edge, y: rect.midY - rise))
+        path.addCurve(to: CGPoint(x: end, y: rect.maxY),
+                      control1: CGPoint(x: edge, y: rect.midY + rise),
+                      control2: CGPoint(x: control, y: rect.maxY))
+        path.addLine(to: CGPoint(x: outside, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct HomeLensFocusBrackets: Shape {
+    func path(in rect: CGRect) -> Path {
+        let length = min(15, min(rect.width, rect.height) * 0.22)
+        let radius = length * 0.46
+        var path = Path()
+        for x in [rect.minX, rect.maxX] {
+            for y in [rect.minY, rect.maxY] {
+                let dx: CGFloat = x == rect.minX ? 1 : -1
+                let dy: CGFloat = y == rect.minY ? 1 : -1
+                path.move(to: CGPoint(x: x + dx * length, y: y))
+                path.addLine(to: CGPoint(x: x + dx * radius, y: y))
+                path.addQuadCurve(to: CGPoint(x: x, y: y + dy * radius),
+                                  control: CGPoint(x: x, y: y))
+                path.addLine(to: CGPoint(x: x, y: y + dy * length))
+            }
+        }
+        return path
+    }
+}
+
 private struct HomeLensPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .environment(\.homePureLensIsPressed, configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.81),
+                       value: configuration.isPressed)
     }
 }
 

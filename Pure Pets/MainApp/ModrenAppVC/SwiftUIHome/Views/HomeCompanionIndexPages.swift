@@ -311,7 +311,8 @@ struct HomeCompanionIndexPages: View {
                         placeholder: nil,
                         contentMode: .scaleAspectFill,
                         cacheKey: page.id,
-                        displaySize: CGSize(width: cardSide, height: cardSide)
+                        displaySize: CGSize(width: cardSide, height: cardSide),
+                        isPetPortrait: true
                     )
                 } else {
                     ZStack {

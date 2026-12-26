@@ -121,6 +121,7 @@ final class PPPetProfileEditorStore: ObservableObject {
     @Published private(set) var vaccinations: [PPPetVaccinationRow]
     @Published var selectedImage: UIImage?
     @Published var remoteImage: UIImage?
+    @Published var isRemoteImageLoading = false
     @Published private(set) var isSaving: Bool
     @Published private(set) var saveSucceeded: Bool
 
@@ -278,6 +279,10 @@ private struct PPPetIdentityHeader: View {
                             Image(uiImage: image)
                                 .resizable()
                                 .scaledToFill()
+                                .frame(width: 106, height: 106)
+                                .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
+                        } else if store.isRemoteImageLoading {
+                            PPPeekabooPet()
                                 .frame(width: 106, height: 106)
                                 .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
                         } else {
@@ -1367,6 +1372,8 @@ private struct PPPetEditorPortrait: View {
                     Group {
                         if let image = store.selectedImage ?? store.remoteImage {
                             Image(uiImage: image).resizable().scaledToFill()
+                        } else if store.isRemoteImageLoading {
+                            PPPeekabooPet()
                         } else {
                             ZStack {
                                 Color.ppSoftRose
@@ -4195,6 +4202,7 @@ private enum PPPetPassportShareCardRenderer {
 
 final class PPPetPassportPresentationStore: ObservableObject {
     @Published var image: UIImage?
+    @Published var isLoadingPortrait = false
     @Published var refreshEpoch = 0
 
     init(image: UIImage?) { self.image = image }
@@ -4316,10 +4324,11 @@ struct PPPetPassportFolioScreen: View {
         .onChange(of: presentation.refreshEpoch) { _ in
             passport.reload(force: true)
             journal.reload(force: true)
-            if page == .share { refreshShareCard() }
+            if page == .share { refreshShareCard(portrait: presentation.image) }
         }
-        .onReceive(presentation.$image) { _ in
-            if page == .share { refreshShareCard() }
+        .onReceive(presentation.$image) { portrait in
+            // @Published emits before the stored value changes. Use the incoming real photo.
+            if page == .share { refreshShareCard(portrait: portrait) }
         }
         .onChange(of: passport.sessionValid) { valid in
             if !valid {
@@ -4357,7 +4366,7 @@ struct PPPetPassportFolioScreen: View {
                         Label(PPPetLang("passport_profile_edit"), systemImage: "pencil")
                     }
                     Button {
-                        refreshShareCard()
+                        refreshShareCard(portrait: presentation.image)
                         navigate(to: .share)
                     } label: {
                         Label(PPPetLang("passport_folio_share_preview"), systemImage: "square.and.arrow.up")
@@ -4704,6 +4713,10 @@ struct PPPetPassportFolioScreen: View {
                     .resizable()
                     .scaledToFill()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if presentation.isLoadingPortrait {
+                PPPeekabooPet()
+                    .clipShape(Circle())
+                    .padding(10)
             } else {
                 Image(systemName: "pawprint.fill")
                     .font(.system(size: 38, weight: .medium))
@@ -4831,7 +4844,7 @@ struct PPPetPassportFolioScreen: View {
                     Image(systemName: "photo")
                         .foregroundStyle(Color.ppTextSecondary)
                         .accessibilityHidden(true)
-                    Text(PPPetLang(presentation.image == nil ? "passport_folio_no_photo" : "passport_folio_portrait"))
+                    Text(sharePortraitStatus)
                         .font(PPPetProfileFont.medium())
                         .foregroundStyle(Color.ppTextSecondary)
                 }
@@ -4959,25 +4972,30 @@ struct PPPetPassportFolioScreen: View {
     private func presentShareSheet() {
         guard passport.sessionValid, hasName,
               Auth.auth().currentUser?.uid == passportOwnerUID else { return }
-        if shareCard == nil { refreshShareCard() }
+        if shareCard == nil { refreshShareCard(portrait: presentation.image) }
         guard let currentShareCard = shareCard else { return }
         shareItems = [currentShareCard]
         sharePresented = true
     }
 
+    private var sharePortraitStatus: String {
+        if presentation.isLoadingPortrait { return PPPetLang("Loading") }
+        return PPPetLang(presentation.image == nil ? "passport_folio_no_photo" : "passport_folio_portrait")
+    }
+
     private var shareAccessibilityText: String {
         var lines = [bidiIsolate(petName)]
-        if presentation.image == nil { lines.append(PPPetLang("passport_folio_no_photo")) }
+        if presentation.image == nil { lines.append(sharePortraitStatus) }
         if let species { lines.append(PPPetLang("passport_species") + ": " + bidiIsolate(species)) }
         if let breed { lines.append(PPPetLang("pet_folio_breed") + ": " + bidiIsolate(breed)) }
         lines.append(PPPetLang("passport_owner_reported"))
         return lines.joined(separator: ", ")
     }
 
-    private func refreshShareCard() {
+    private func refreshShareCard(portrait: UIImage?) {
         guard hasName, passport.sessionValid else { shareCard = nil; return }
         shareCard = PPPetPassportShareCardRenderer.render(name: petName, species: species,
-                                                          breed: breed, portrait: presentation.image)
+                                                          breed: breed, portrait: portrait)
     }
 }
 
@@ -5037,12 +5055,16 @@ public final class PPPetPassportFolioHostingController: UIViewController {
         if currentURL != representedImageURL {
             representedImageURL = currentURL
             presentation.image = nil
+            presentation.isLoadingPortrait = !currentURL.isEmpty
             if !currentURL.isEmpty {
                 PPImageLoaderManager.shared().fetchImage(withURL: currentURL) { [weak self] loaded in
                     DispatchQueue.main.async {
-                        guard let self, self.representedImageURL == currentURL,
-                              Auth.auth().currentUser?.uid == self.ownerUID,
-                              let loaded else { return }
+                        guard let self, self.representedImageURL == currentURL else { return }
+                        guard self.pet.imageURL == currentURL, Auth.auth().currentUser?.uid == self.ownerUID,
+                              let loaded else {
+                            self.presentation.isLoadingPortrait = false
+                            return
+                        }
                         self.updatePortrait(loaded)
                     }
                 }
@@ -5059,6 +5081,7 @@ public final class PPPetPassportFolioHostingController: UIViewController {
 
     @objc(updatePortrait:)
     public func updatePortrait(_ image: UIImage) {
+        presentation.isLoadingPortrait = false
         presentation.image = image
     }
 

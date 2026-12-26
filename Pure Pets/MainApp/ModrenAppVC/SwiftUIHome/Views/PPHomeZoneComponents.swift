@@ -525,7 +525,8 @@ struct PPHomeMarketingStage: View {
                     displaySize: CGSize(
                         width: 900,
                         height: PPHomeZoneMetrics.stageMediaHeight * 2
-                    )
+                    ),
+                    isPetPortrait: page.kind == .pet
                 )
             } else if let localImage = page.localImage {
                 Image(uiImage: localImage)

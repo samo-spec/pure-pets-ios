@@ -13,6 +13,7 @@ struct StickerMessageView: View {
         .font(.system(size: stickerSize))
         .minimumScaleFactor(0.6)
     }
+    .id(payload.assetURL)
     .frame(width: stickerSize, height: stickerSize)
     .scaleEffect(
       payload.isAnimated && !reduceMotion && !hasPresented ? 0.96 : 1

@@ -45,7 +45,7 @@ public struct PPRootAvatarView: View {
             contentMode: .fill,
             showsRetryAction: false
         ) {
-            avatarPlaceholder(size: avatarSize)
+            PPPeekabooAvatar(name: sessionState.effectiveDisplayName)
         } failurePlaceholder: {
             avatarPlaceholder(size: avatarSize)
         }

@@ -76,6 +76,8 @@ private struct PPChatCellHost: View {
             animationsEnabled: true,
             entranceEnabled: false
         )
+        .environment(\.ppChatAvatarLoadingArtwork,
+                     thread.avatarURL?.scheme == "purepets" ? nil : AnyView(PPPeekabooAvatar(name: thread.displayName)))
     }
 }
 

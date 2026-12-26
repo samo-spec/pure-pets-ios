@@ -677,10 +677,19 @@ struct MessagingScreenVC: View {
                     isUnsending: state.unsendingMessageIDs.contains(message.id),
                     onEdit: editAction(for: message)
                 )
+                .environment(\.ppMediaLoadingArtwork, loadingArtwork(for: model.payload))
             }
         }
         .environment(\.layoutDirection, .leftToRight)
         .padding(.bottom, spacing)
+        }
+    }
+
+    private func loadingArtwork(for payload: MessagePayload) -> AnyView? {
+        switch payload {
+        case .image: return AnyView(PPPeekabooMedia(kind: .photo))
+        case .sticker: return AnyView(PPPeekabooMedia(kind: .sticker))
+        default: return nil
         }
     }
 
@@ -1040,12 +1049,17 @@ private struct MessagingEditSheet: View {
                     Group {
                         if let photo = original.localImage {
                             Image(uiImage: photo).resizable().scaledToFill()
-                        } else {
-                            AsyncImage(url: original.thumbnailURL ?? original.mediaURL) { image in
-                                image.resizable().scaledToFill()
-                            } placeholder: {
-                                Image(systemName: "photo")
+                        } else if let url = original.thumbnailURL ?? original.mediaURL {
+                            AsyncImage(url: url) { phase in
+                                switch phase {
+                                case .success(let image): image.resizable().scaledToFill()
+                                case .empty: PPPeekabooMedia(kind: .photo)
+                                default: Image(systemName: "photo")
+                                }
                             }
+                            .id(url)
+                        } else {
+                            Image(systemName: "photo")
                         }
                     }
                     .frame(width: 52, height: 52)

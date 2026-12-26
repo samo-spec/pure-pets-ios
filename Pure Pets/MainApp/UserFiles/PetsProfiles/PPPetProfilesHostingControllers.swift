@@ -105,6 +105,17 @@ public final class PPPetProfilesSwiftUIHostingController: UIViewController {
         hasError: Bool,
         images: NSDictionary
     ) {
+        update(pets: pets, isLoading: isLoading, hasError: hasError, images: images, loadingImageKeys: [])
+    }
+
+    @objc(updatePets:isLoading:hasError:images:loadingImageKeys:)
+    public func update(
+        pets: NSArray,
+        isLoading: Bool,
+        hasError: Bool,
+        images: NSDictionary,
+        loadingImageKeys: [String]
+    ) {
         let swiftPets = pets.compactMap { $0 as? PPPetProfile }
         var swiftImages: [String: UIImage] = [:]
         for (key, value) in images {
@@ -118,7 +129,8 @@ public final class PPPetProfilesSwiftUIHostingController: UIViewController {
                 pets: swiftPets,
                 isLoading: isLoading,
                 hasError: hasError,
-                images: swiftImages
+                images: swiftImages,
+                loadingImageKeys: Set(loadingImageKeys)
             )
         }
         if Thread.isMainThread {
@@ -275,6 +287,11 @@ public final class PPPetProfileEditorSwiftUIHostingController: UIViewController 
     @objc(setPassportFields:error:)
     public func setPassportFields(_ fields: [String: String], error: Bool) {
         store.receivePassport(fields, error: error)
+    }
+
+    @objc(setRemoteImageLoading:)
+    public func setRemoteImageLoading(_ isLoading: Bool) {
+        store.isRemoteImageLoading = isLoading
     }
 
     @objc(updateName:breed:age:isDefault:vaccinations:selectedImage:remoteImage:isSaving:saveSucceeded:)

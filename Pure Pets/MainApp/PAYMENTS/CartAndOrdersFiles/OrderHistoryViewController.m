@@ -180,6 +180,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 @property (nonatomic, strong, nullable) FIRDocumentSnapshot *lastDocument;
 @property (nonatomic, strong, nullable) id<FIRListenerRegistration> ordersListener;
 @property (nonatomic, copy, nullable) NSString *ordersListenerUserID;
+@property (nonatomic, assign) NSUInteger ordersListenerGeneration;
 @property (nonatomic, strong, nullable) FIRAuthStateDidChangeListenerHandle authStateListenerHandle;
 
 @property (nonatomic, copy) NSString *selectedStatusFilterKey;
@@ -1430,6 +1431,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
             if (!self) return;
 
             NSString *nextUserID = PPOrderHistoryTrimmedString(user.uid);
+            if (![nextUserID isEqualToString:self.currentUserID]) return;
             NSString *listeningUserID = PPOrderHistoryTrimmedString(self.ordersListenerUserID);
             if ([nextUserID isEqualToString:listeningUserID]) return;
 
@@ -1461,6 +1463,13 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     }
 
     PPOrderHistorySnapshotDescriptor *snapshot = [PPOrderHistorySnapshotDescriptor new];
+    snapshot.customerUID = [self currentUserID];
+    // An appearance or image callback can race the auth observer clearing the old list.
+    if (self.ordersListenerUserID && ![self.ordersListenerUserID isEqualToString:snapshot.customerUID]) {
+        snapshot.isInitialLoading = YES;
+        [self.orderHistorySurfaceController applySnapshot:snapshot];
+        return;
+    }
     NSMutableArray<PPOrderHistoryItemDescriptor *> *items = [NSMutableArray arrayWithCapacity:self.orders.count];
 
     for (PPOrder *order in self.orders ?: @[]) {
@@ -1475,7 +1484,9 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         item.statusKey = [self customerStatusKeyForOrder:order] ?: @"";
         item.filterKey = [self canonicalStatusFilterKeyForOrder:order] ?: kOrderHistoryFilterPending;
         item.statusTitle = [self displayTitleForOrder:order] ?: @"";
+        item.createdAt = order.createdAt;
         item.dateText = [self formattedDate:order.createdAt] ?: @"";
+        item.productTitle = [self firstProductTitleForOrder:order];
         item.primaryDescription = [self primaryDescriptionForOrder:order] ?: @"";
         item.amountText = [self formattedAmountForOrder:order] ?: @"";
         item.reviewSummary = [order reviewSummaryWithFormatter:^NSString *(double value) {
@@ -1724,13 +1735,18 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     }
 
     __weak typeof(self) weakSelf = self;
+    NSUInteger generation = self.ordersListenerGeneration;
+    FIRDocumentSnapshot *cursor = self.lastDocument;
     [query getDocumentsWithCompletion:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || generation != strongSelf.ordersListenerGeneration ||
+                cursor != strongSelf.lastDocument || ![userID isEqualToString:strongSelf.currentUserID]) return;
             NSLog(@"PPBackend > ORDERS_HISTORY : Pagination getDocuments response | count=%lu | isFromCache=%d | error=%@",
                   (unsigned long)snapshot.documents.count,
                   snapshot.metadata.isFromCache,
                   error.localizedDescription ?: @"none");
-            [weakSelf handleOrdersSnapshot:snapshot error:error reset:reset];
+            [strongSelf handleOrdersSnapshot:snapshot error:error reset:reset];
         });
     }];
 }
@@ -1746,6 +1762,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
     [self stopOrdersRealtimeListener];
     self.ordersListenerUserID = safeUserID;
+    NSUInteger generation = self.ordersListenerGeneration;
     NSLog(@"PPBackend > ORDERS_HISTORY : Realtime listener starting | userID=%@ | pageSize=%ld | collection=Orders",
           safeUserID,
           (long)self.pageSize);
@@ -1756,7 +1773,9 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
-            if (![strongSelf.ordersListenerUserID isEqualToString:safeUserID]) return;
+            if (generation != strongSelf.ordersListenerGeneration ||
+                ![strongSelf.ordersListenerUserID isEqualToString:safeUserID] ||
+                ![strongSelf.currentUserID isEqualToString:safeUserID]) return;
             NSLog(@"PPBackend > ORDERS_HISTORY : Realtime snapshot received | count=%lu | isFromCache=%d | hasPendingWrites=%d | error=%@",
                   (unsigned long)snapshot.documents.count,
                   snapshot.metadata.isFromCache,
@@ -1769,6 +1788,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
 - (void)stopOrdersRealtimeListener
 {
+    self.ordersListenerGeneration += 1;
     if (self.ordersListener) {
         NSLog(@"PPBackend > ORDERS_HISTORY : Realtime listener stopped for userID=%@", self.ordersListenerUserID ?: @"unknown");
     }
@@ -1931,6 +1951,19 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
             }];
             action.state = [self.selectedStatusFilterKey isEqualToString:key] ? UIMenuElementStateOn : UIMenuElementStateOff;
             [actions addObject:action];
+        }
+        // The pre-iOS 17 UIKit fallback keeps its order table and can open the same customer history.
+        if (!self.orderHistorySurfaceController && [FIRAuth auth].currentUser &&
+            ![FIRAuth auth].currentUser.isAnonymous) {
+            UIAction *requests = [UIAction actionWithTitle:kLang(@"svc_requests")
+                                                     image:[UIImage systemImageNamed:@"pawprint"]
+                                                identifier:nil
+                                                   handler:^(__kindof UIAction *action) {
+                __strong typeof(weakSelf) owner = weakSelf;
+                if (!owner) return;
+                [PPServiceRequestHistoryRouter presentFrom:owner requestID:nil actorUID:owner.currentUserID];
+            }];
+            [actions addObject:requests];
         }
         self.searchView.btn1.menu = [UIMenu menuWithTitle:@"" children:actions];
         self.searchView.btn1.showsMenuAsPrimaryAction = YES;
@@ -2383,8 +2416,15 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     [self contactSupportTapped];
 }
 
+- (void)orderHistorySurfaceDidOpenServiceRequest:(NSString *)requestID actorUID:(NSString *)actorUID
+{
+    if (!self.viewIfLoaded.window || requestID.length == 0 || ![actorUID isEqualToString:self.currentUserID]) return;
+    [PPServiceRequestHistoryRouter presentFrom:self requestID:requestID actorUID:actorUID];
+}
+
 - (void)orderHistorySurfaceDidOpenOrder:(NSString *)orderID
 {
+    if (![self.ordersListenerUserID isEqualToString:self.currentUserID]) return;
     NSString *safeOrderID = PPOrderHistoryTrimmedString(orderID);
     if (safeOrderID.length == 0) return;
 
@@ -2444,6 +2484,16 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     if ([customerStatusKey isEqualToString:@"partial_delivery"]) {
         return order.hasOpenParcels ? kOrderHistoryFilterShipped : kOrderHistoryFilterFailed;
     }
+    // The customer projection resolves stale parent status and split parcels.
+    // A closed order must never occupy the active tracker because of an older delivery field.
+    if ([customerStatusKey isEqualToString:@"completed"] ||
+        [customerStatusKey isEqualToString:@"delivered"]) return kOrderHistoryFilterDelivered;
+    if ([customerStatusKey isEqualToString:@"delivery_cancelled"]) return kOrderHistoryFilterCancelled;
+    if ([customerStatusKey isEqualToString:@"returned_to_store"] ||
+        [customerStatusKey isEqualToString:@"delivery_failed"]) return kOrderHistoryFilterFailed;
+    if ([customerStatusKey isEqualToString:@"on_the_way"]) return kOrderHistoryFilterShipped;
+    if ([customerStatusKey isEqualToString:@"ready_for_delivery"] ||
+        [customerStatusKey isEqualToString:@"delivery_partner_assigned"]) return kOrderHistoryFilterProcessing;
     if ([customerStatusKey isEqualToString:@"unknown"]) {
         return kOrderHistoryFilterUnknown;
     }
@@ -2712,7 +2762,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     return count;
 }
 
-- (NSString *)primaryDescriptionForOrder:(PPOrder *)order
+- (NSString *)firstProductTitleForOrder:(PPOrder *)order
 {
     NSString *firstItemName = @"";
     for (id item in order.items ?: @[]) {
@@ -2724,6 +2774,12 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         }
     }
 
+    return firstItemName;
+}
+
+- (NSString *)primaryDescriptionForOrder:(PPOrder *)order
+{
+    NSString *firstItemName = [self firstProductTitleForOrder:order];
     NSInteger quantity = [self totalQuantityForOrder:order];
     if (firstItemName.length > 0 && quantity > 0) {
         return [NSString stringWithFormat:@"%@ • %@: %ld", firstItemName, kLang(@"QuantityLabel"), (long)quantity];

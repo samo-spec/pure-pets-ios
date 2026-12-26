@@ -529,7 +529,7 @@ struct HomeHeroView: View {
             remoteImageURL: asset.remoteImageURL,
             usesCategoryArtworkTreatment: asset.usesCategoryArtworkTreatment,
             loadsFromFirebase: asset.loadsFromFirebase,
-            stabilizesCentralArtworkScale: page.kind == .pet,
+            isPetPortrait: page.kind == .pet,
             compact: compact,
             isActive: true
         )
@@ -868,7 +868,7 @@ private struct HomeHeroPageMotionModifier: ViewModifier {
         let remoteImageURL: String?
         let usesCategoryArtworkTreatment: Bool
         let loadsFromFirebase: Bool
-        let stabilizesCentralArtworkScale: Bool
+        let isPetPortrait: Bool
         let compact: Bool
         let isActive: Bool
         
@@ -886,7 +886,7 @@ private struct HomeHeroPageMotionModifier: ViewModifier {
                 centralArtworkStage
                     .scaleEffect(
                         presented
-                            ? (stabilizesCentralArtworkScale ? 1 : 1.02)
+                            ? (isPetPortrait ? 1 : 1.02)
                             : 0.96
                     )
                     .offset(y: presented ? 2 : 8)
@@ -996,7 +996,8 @@ private struct HomeHeroPageMotionModifier: ViewModifier {
                     urlString: remoteImageURL,
                     placeholder: localImage,
                     contentMode: .scaleToFill,
-                    displaySize: CGSize(width: profileArtworkSize, height: profileArtworkSize)
+                    displaySize: CGSize(width: profileArtworkSize, height: profileArtworkSize),
+                    isPetPortrait: isPetPortrait
                 )
                 .frame(width: profileArtworkSize, height: profileArtworkSize)
                 .clipShape(Circle())

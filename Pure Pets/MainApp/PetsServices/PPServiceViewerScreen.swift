@@ -584,9 +584,11 @@ private struct PPServiceDescription: View {
     }
 }
 
-private struct PPServiceRequestItem: Identifiable {
+// One request projection for the service viewer, focused history and Orders.
+struct PPServiceRequestItem: Identifiable {
     let id: String
     let title: String
+    let category: String
     let business: String
     let customer: String
     let outcome: String
@@ -602,6 +604,7 @@ private struct PPServiceRequestItem: Identifiable {
         guard let id = dict["requestId"] as? String, !id.isEmpty else { return nil }
         self.id = id
         title = dict["serviceTitle"] as? String ?? ""
+        category = dict["serviceCategory"] as? String ?? ""
         business = dict["providerName"] as? String ?? ""
         customer = dict["customerName"] as? String ?? ""
         outcome = [dict["resolutionNote"], dict["disputeReason"], dict["statusReason"]]
@@ -611,10 +614,25 @@ private struct PPServiceRequestItem: Identifiable {
         let amount = (dict["quotedPrice"] as? NSNumber)?.doubleValue ?? 0
         price = amount.isFinite && amount > 0
             ? amount.formatted(.currency(code: dict["currency"] as? String ?? "QAR").locale(PPServiceViewerL10n.locale)) : ""
-        self.status = (dict["status"] as? String) ?? "requested"
+        self.status = (dict["status"] as? String) ?? "unknown"
         self.revision = (dict["revision"] as? NSNumber)?.intValue ?? 1
         self.petName = (dict["petName"] as? String) ?? ""
         self.notes = (dict["notes"] as? String) ?? ""
+    }
+
+    var historyStatus: String {
+        Self.historyStatusTitle(status)
+    }
+
+    static func historyStatusTitle(_ status: String) -> String {
+        // Other svc_* keys are actions or price messages, not lifecycle states.
+        switch status {
+        case "requested", "accepted", "in_progress", "completed", "declined", "disputed",
+             "cancelled_by_customer", "cancelled_by_provider", "cancelled_by_admin":
+            return PPServiceViewerL10n.text("svc_" + status)
+        default:
+            return PPServiceViewerL10n.text("Unknown")
+        }
     }
 
     func actions(provider: Bool) -> [String] {
@@ -727,7 +745,7 @@ private struct PPRequestStatus: View {
     private var label: String {
         guard let status else { return PPServiceViewerL10n.text("service_request_sent") }
         if receipt && status == "requested" { return PPServiceViewerL10n.text("svc_received") }
-        return PPServiceViewerL10n.text("svc_" + status, fallback: PPServiceViewerL10n.text("svc_detail"))
+        return PPServiceRequestItem.historyStatusTitle(status)
     }
 
     var body: some View {
@@ -1035,7 +1053,7 @@ struct PPCustomerRequestsEntry: View {
 @objc(PPServiceRequestHistoryRouter)
 @MainActor public final class PPServiceRequestHistoryRouter: NSObject {
     @objc(presentFrom:requestID:actorUID:)
-    public static func present(from presenter: UIViewController, requestID: String, actorUID: String) {
+    public static func present(from presenter: UIViewController, requestID: String?, actorUID: String) {
         guard let user = Auth.auth().currentUser, !user.isAnonymous, user.uid == actorUID,
               presenter.presentedViewController == nil else { return }
         let history = PPCustomerRequestHistory(focusID: requestID, expectedActor: actorUID)
@@ -1211,54 +1229,110 @@ private struct PPServiceRequestComposerSheet: View {
     let onSubmitted: (String) -> Void
     let onClose: () -> Void
 
-    private struct Submission {
-        let commandID: String
-        let petID: String
-        let preferred: NSNumber?
-        let petName: String
-        let notes: String
+    private struct Quote {
+        let id: String
+        let title: String
+        let business: String
+        let price: String
     }
+
+    private enum PriceState {
+        case idle, checking
+        case ready(Quote)
+        case retry(String)
+        case stopped(message: String, restricted: Bool)
+    }
+
+    private enum PetChoice: Hashable {
+        case none, manual, saved(String)
+    }
+
+    @State private var priceState: PriceState = .idle
     @State private var pets: [PPPetProfile] = []
-    @State private var selectedPet = ""
+    @State private var loadingPets = false
+    @State private var petLoadFailed = false
+    @State private var petChoice: PetChoice = .none
+    @State private var petName = ""
     @State private var wantsTime = false
     @State private var preferred = Date().addingTimeInterval(3600)
-    @State private var lastSubmission: Submission?
-    @State private var petName = ""
     @State private var notes = ""
-    @State private var quoteID = ""
-    @State private var quotedBusiness = ""
-    @State private var quotedTitle = ""
-    @State private var quotedPrice = ""
-    @State private var checking = false
+    @State private var showsNotes = false
     @State private var submitting = false
-    @State private var accessDenied = false
-    @State private var errorText: String?
+    @State private var submissionError: String?
+    @State private var errorRevision = 0
     @AccessibilityFocusState private var errorFocused: Bool
     @AccessibilityFocusState private var quoteFocused: Bool
     @FocusState private var editing: Field?
     @ScaledMetric(relativeTo: .body) private var notesHeight: CGFloat = 92
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
-    @State private var errorRevision = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private enum Field: Hashable { case name, notes }
 
-    private var inlineAction: Bool {
-        typeSize.isAccessibilitySize || verticalSize == .compact || editing != nil
+    private var quote: Quote? {
+        if case .ready(let value) = priceState { return value }
+        return nil
     }
 
+    private var stopped: Bool {
+        if case .stopped = priceState { return true }
+        return false
+    }
+
+    private var hasDetails: Bool {
+        petChoice != .none || !notes.isEmpty || wantsTime
+    }
+
+    private var showsDetails: Bool {
+        switch priceState {
+        case .ready, .retry: return true
+        case .checking: return errorRevision > 0 || hasDetails || showsNotes
+        case .stopped: return hasDetails
+        case .idle: return false
+        }
+    }
+
+    private var inlineAction: Bool {
+        typeSize >= .xxLarge || verticalSize == .compact || editing != nil
+    }
+
+    private var issueText: String? {
+        switch priceState {
+        case .retry(let message), .stopped(let message, _): return message
+        default: return submissionError
+        }
+    }
+
+    // Start with the service and its availability. A successful check or
+    // recoverable failure opens the editor without replacing the sheet.
     var body: some View {
+        if #available(iOS 16.0, *) {
+            let compact = !showsDetails && !reduceMotion && typeSize <= .large && verticalSize != .compact
+            requestContent
+                .presentationDetents(compact ? [.height(500), .large] : [.large])
+                .presentationDragIndicator(.visible)
+        } else {
+            requestContent
+        }
+    }
+
+    private var requestContent: some View {
         NavigationView {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: PPSpace.base) {
+                    VStack(alignment: .leading, spacing: PPSpace.lg) {
                         serviceSummary
-                        if !accessDenied || !petName.isEmpty || !notes.isEmpty || !selectedPet.isEmpty || wantsTime {
-                            careDetails.disabled(submitting || accessDenied)
+                        if case .stopped(let message, let restricted) = priceState {
+                            unavailable(message, restricted: restricted)
                         }
-                        if !quoteID.isEmpty, let errorText {
-                            issue(errorText)
+                        if showsDetails {
+                            careDetails
+                                .disabled(submitting || stopped)
+                                .onAppear {
+                                    if pets.isEmpty && !petLoadFailed { loadPets() }
+                                }
                         }
-                        if inlineAction && !quoteID.isEmpty { sendButton }
+                        if inlineAction { decisionArea }
                     }
                     .frame(maxWidth: 640, alignment: .leading)
                     .frame(maxWidth: .infinity)
@@ -1266,29 +1340,29 @@ private struct PPServiceRequestComposerSheet: View {
                     .padding(.vertical, PPSpace.base)
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !inlineAction && !quoteID.isEmpty {
-                        sendButton
+                    if !inlineAction {
+                        decisionArea
                             .frame(maxWidth: 640)
-                            .padding(.horizontal, PPSpace.screenMargin).padding(.vertical, PPSpace.md)
+                            .padding(.horizontal, PPSpace.screenMargin)
+                            .padding(.vertical, PPSpace.md)
                             .frame(maxWidth: .infinity)
                             .background(Color.ppSurface.ignoresSafeArea(edges: .bottom))
                             .overlay(alignment: .top) { Divider() }
                     }
                 }
                 .serviceViewerOnChange(of: errorRevision) { _ in
-                    guard let errorText else { return }
+                    guard let message = issueText else { return }
                     guard editing == nil else {
-                        UIAccessibility.post(notification: .announcement, argument: errorText)
+                        UIAccessibility.post(notification: .announcement, argument: message)
                         return
                     }
-                    proxy.scrollTo("request-issue", anchor: .center)
+                    if inlineAction || stopped { proxy.scrollTo("request-issue", anchor: .center) }
                     errorFocused = true
                 }
-                .serviceViewerOnChange(of: quoteID) { id in
-                    if !id.isEmpty && editing == nil {
-                        proxy.scrollTo("request-service", anchor: .top)
-                        if errorRevision > 0 { quoteFocused = true }
-                    }
+                .serviceViewerOnChange(of: quote?.id) { id in
+                    guard id != nil, editing == nil, errorRevision > 0, submissionError == nil else { return }
+                    if inlineAction { proxy.scrollTo("request-decision", anchor: .bottom) }
+                    quoteFocused = true
                 }
             }
             .background(Color.ppBackground.ignoresSafeArea())
@@ -1302,10 +1376,12 @@ private struct PPServiceRequestComposerSheet: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(action: onClose) {
-                        Text(PPServiceViewerL10n.text(accessDenied ? "Close" : "Cancel")).font(PPAccessoryTypography.bodyBold)
+                    if !stopped {
+                        Button(action: onClose) {
+                            Text(PPServiceViewerL10n.text("Cancel")).font(PPAccessoryTypography.bodyBold)
+                        }
+                        .disabled(submitting)
                     }
-                    .disabled(submitting)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -1317,62 +1393,33 @@ private struct PPServiceRequestComposerSheet: View {
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(submitting)
         .onAppear {
-            if quoteID.isEmpty && !checking { preview() }
-            UserManager.shared().fetchPetProfilesForCurrentUser { people, _ in
-                DispatchQueue.main.async {
-                    guard Auth.auth().currentUser?.uid == target.ownerUID else { return }
-                    pets = (people ?? []).filter { !$0.petID.isEmpty }
-                }
-            }
+            if case .idle = priceState { preview() }
         }
     }
 
     private var serviceSummary: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            HStack(spacing: PPSpace.md) {
-                if !typeSize.isAccessibilitySize { serviceArtwork }
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    let title = quotedTitle.isEmpty ? target.title : quotedTitle
-                    if !target.typeText.isEmpty && target.typeText != title {
-                        Text(target.typeText)
-                            .font(PPAccessoryTypography.calloutBold)
-                            .foregroundStyle(Color.ppAccentText)
-                    }
-                    Text(title)
-                        .font(PPAccessoryTypography.title)
-                        .accessibilityAddTraits(.isHeader)
+        let title = quote?.title ?? target.title
+        return HStack(spacing: PPSpace.md) {
+            if !typeSize.isAccessibilitySize { serviceArtwork }
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                if !target.typeText.isEmpty && target.typeText != title {
+                    Text(target.typeText)
+                        .font(PPAccessoryTypography.calloutBold)
+                        .foregroundStyle(Color.ppAccentText)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Divider()
-            if checking || (quoteID.isEmpty && errorText == nil) {
-                HStack(spacing: PPSpace.md) {
-                    ProgressView().tint(Color.ppPrimary).accessibilityHidden(true)
-                    Text(PPServiceViewerL10n.text("svc_checking"))
-                        .font(PPAccessoryTypography.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(minHeight: 48)
-                .accessibilityElement(children: .combine)
-            } else if !quoteID.isEmpty {
-                quoteSummary
-            } else if let errorText {
-                issue(errorText)
-                if !accessDenied {
-                    Button(action: preview) {
-                        actionLabel("svc_retry_quote", symbol: "arrow.clockwise")
-                    }
-                    .buttonStyle(PPServiceViewerPressStyle())
-                    .accessibilityHint(PPServiceViewerL10n.text("svc_retry_quote_hint"))
-                    .accessibilityIdentifier("service.request.retryPrice")
+                Text(title).font(PPAccessoryTypography.title).accessibilityAddTraits(.isHeader)
+                if let quote {
+                    Text(quote.business.isEmpty ? PPServiceViewerL10n.text("svc_provider") : quote.business)
+                        .font(PPAccessoryTypography.subheadline)
+                        .foregroundStyle(Color.ppTextSecondary)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(PPSpace.base)
         .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
-        .id("request-service")
+        .accessibilityElement(children: .combine)
     }
 
     private var serviceArtwork: some View {
@@ -1400,21 +1447,83 @@ private struct PPServiceRequestComposerSheet: View {
         .accessibilityHidden(true)
     }
 
-    private var quoteSummary: some View {
+    private func unavailable(_ message: String, restricted: Bool) -> some View {
+        VStack(spacing: PPSpace.md) {
+            Image(systemName: restricted ? "lock.fill" : "calendar.badge.minus")
+                .font(.title2.weight(.medium))
+                .foregroundStyle(Color.ppAccentText)
+                .frame(width: 52, height: 52)
+                .background(Color.ppSoftRose, in: Circle())
+                .accessibilityHidden(true)
+            Text(PPServiceViewerL10n.text(restricted ? "svc_request_restricted" : "svc_booking_closed"))
+                .font(PPAccessoryTypography.title)
+            Text(message)
+                .font(PPAccessoryTypography.body)
+                .foregroundStyle(Color.ppTextSecondary)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, PPSpace.md)
+        .padding(.vertical, PPSpace.xl)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityFocused($errorFocused)
+        .accessibilityIdentifier("service.request.unavailable")
+        .id("request-issue")
+    }
+
+    private var decisionArea: some View {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            switch priceState {
+            case .idle, .checking:
+                HStack(spacing: PPSpace.md) {
+                    ProgressView().tint(Color.ppPrimary).accessibilityHidden(true)
+                    Text(PPServiceViewerL10n.text("svc_checking"))
+                        .font(PPAccessoryTypography.bodyBold)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("service.request.checking")
+            case .stopped:
+                Button(action: onClose) {
+                    actionLabel("svc_return_to_service", symbol: "arrow.backward")
+                }
+                .buttonStyle(PPServiceViewerPressStyle())
+                .accessibilityIdentifier("service.request.return")
+            case .retry(let message):
+                issue(message)
+                Button { preview() } label: {
+                    actionLabel("svc_retry_quote", symbol: "arrow.clockwise")
+                }
+                .buttonStyle(PPServiceViewerPressStyle())
+                .accessibilityHint(PPServiceViewerL10n.text("svc_retry_quote_hint"))
+                .accessibilityIdentifier("service.request.retryPrice")
+            case .ready(let quote):
+                quoteSummary(quote)
+                if let submissionError { issue(submissionError) }
+                Button(action: submit) {
+                    actionLabel(submitting ? "service_request_sending" : "service_request_submit", symbol: "paperplane.fill")
+                }
+                .buttonStyle(PPServiceViewerPressStyle())
+                .disabled(submitting || missingPet)
+                .accessibilityIdentifier("service.request.send")
+            }
+        }
+        .id("request-decision")
+    }
+
+    private func quoteSummary(_ quote: Quote) -> some View {
         let label = Text(PPServiceViewerL10n.text("svc_price"))
             .font(PPAccessoryTypography.bodyBold)
-        let amount = Text(quotedPrice)
+        let amount = Text(quote.price)
             .font(PPAccessoryTypography.title)
             .foregroundStyle(Color.ppAccentText)
         let stackedPrice = VStack(alignment: .leading, spacing: PPSpace.xs) {
             label
             amount
         }
-        return VStack(alignment: .leading, spacing: PPSpace.sm) {
-            Label(quotedBusiness.isEmpty ? PPServiceViewerL10n.text("svc_provider") : quotedBusiness,
-                  systemImage: "building.2")
-                .font(PPAccessoryTypography.subheadline)
-                .foregroundStyle(Color.ppTextSecondary)
+        return VStack(alignment: .leading, spacing: PPSpace.xs) {
             if #available(iOS 16.0, *), typeSize < .xxLarge {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
@@ -1427,7 +1536,11 @@ private struct PPServiceRequestComposerSheet: View {
             } else {
                 stackedPrice
             }
+            Text(PPServiceViewerL10n.text("svc_ask"))
+                .font(PPAccessoryTypography.callout)
+                .foregroundStyle(Color.ppTextSecondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
         .accessibilityFocused($quoteFocused)
@@ -1436,7 +1549,7 @@ private struct PPServiceRequestComposerSheet: View {
 
     private func issue(_ message: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
-            Image(systemName: accessDenied ? "lock.fill" : "exclamationmark.circle.fill")
+            Image(systemName: "info.circle")
                 .foregroundStyle(Color.ppAccentText)
                 .accessibilityHidden(true)
             Text(message).font(PPAccessoryTypography.body).fixedSize(horizontal: false, vertical: true)
@@ -1448,16 +1561,30 @@ private struct PPServiceRequestComposerSheet: View {
     }
 
     private var careDetails: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            petSection
-            Divider()
-            timeSection
-            Divider()
-            instructionsSection
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
+                Text(PPServiceViewerL10n.text("svc_detail")).font(PPAccessoryTypography.bodyBold)
+                Spacer(minLength: 0)
+                Text(PPServiceViewerL10n.text("svc_details_optional"))
+                    .font(PPAccessoryTypography.callout)
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, PPSpace.xs)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                petSection
+                Divider()
+                timeSection
+                Divider()
+                instructionsSection
+            }
+            .tint(Color.ppPrimary)
+            .padding(.horizontal, PPSpace.base)
+            .padding(.vertical, PPSpace.sm)
+            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
         }
-        .tint(Color.ppPrimary)
-        .padding(PPSpace.base)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
     }
 
     private func fieldTitle(_ key: String, symbol: String) -> some View {
@@ -1472,42 +1599,100 @@ private struct PPServiceRequestComposerSheet: View {
         }
     }
 
-    private func optionalTitle(_ key: String, symbol: String) -> some View {
-        let title = fieldTitle(key, symbol: symbol)
-        let optional = Text(PPServiceViewerL10n.text("svc_optional"))
-            .font(PPAccessoryTypography.callout)
-            .foregroundStyle(Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+    private func choiceRow(_ key: String, symbol: String, value: String, indicator: String) -> some View {
+        let label = fieldTitle(key, symbol: symbol).foregroundStyle(Color.ppTextPrimary)
+        let choice = HStack(spacing: PPSpace.sm) {
+            Text(value).font(PPAccessoryTypography.bodyBold)
+            Image(systemName: indicator).font(.subheadline.weight(.medium)).accessibilityHidden(true)
+        }
+        .foregroundStyle(Color.ppAccentText)
         return Group {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    title
-                    optional
+            if #available(iOS 16.0, *), typeSize < .xxLarge {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: PPSpace.sm) {
+                        label
+                        Spacer(minLength: 0)
+                        choice
+                    }
+                    VStack(alignment: .leading, spacing: PPSpace.xs) {
+                        label
+                        choice
+                    }
                 }
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
-                    title
-                    Spacer(minLength: 0)
-                    optional
+                VStack(alignment: .leading, spacing: PPSpace.xs) {
+                    label
+                    choice
                 }
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var selectedPet: String {
+        if case .saved(let id) = petChoice { return id }
+        return ""
+    }
+
+    private var missingPet: Bool {
+        !selectedPet.isEmpty && !pets.contains { $0.petID == selectedPet }
+    }
+
+    private var petLabel: String {
+        switch petChoice {
+        case .none: return PPServiceViewerL10n.text(loadingPets ? "Loading" : "svc_select_pet")
+        case .manual: return PPServiceViewerL10n.text("svc_manual")
+        case .saved(let id):
+            return pets.first { $0.petID == id }?.name ?? PPServiceViewerL10n.text("svc_pet_missing")
+        }
     }
 
     private var petSection: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
-            optionalTitle("svc_pet", symbol: "pawprint.fill")
-            if !pets.isEmpty {
-                petMenu
+            Menu {
+                Picker(PPServiceViewerL10n.text("svc_choose_pet"), selection: $petChoice) {
+                    Text(PPServiceViewerL10n.text("svc_no_pet")).tag(PetChoice.none)
+                    if missingPet {
+                        Text(PPServiceViewerL10n.text("svc_pet_missing")).tag(petChoice).disabled(true)
+                    }
+                    ForEach(pets, id: \.petID) { pet in
+                        Text(pet.name).tag(PetChoice.saved(pet.petID))
+                    }
+                    Text(PPServiceViewerL10n.text("svc_manual")).tag(PetChoice.manual)
+                }
+                .pickerStyle(.inline)
+                if petLoadFailed {
+                    Button(PPServiceViewerL10n.text("svc_reload_pets"), action: loadPets)
+                }
+            } label: {
+                choiceRow("svc_pet", symbol: "pawprint.fill", value: petLabel, indicator: "chevron.up.chevron.down")
             }
-            if selectedPet.isEmpty {
+            .accessibilityLabel(PPServiceViewerL10n.text("svc_choose_pet"))
+            .accessibilityValue(petChoice == .none ? PPServiceViewerL10n.text("svc_no_pet") : petLabel)
+            .accessibilityIdentifier("service.request.petChoice")
+            .serviceViewerOnChange(of: petChoice) { choice in
+                editing = choice == .manual ? .name : nil
+                submissionError = nil
+            }
+            if missingPet {
+                Text(PPServiceViewerL10n.text("svc_pet_unavailable"))
+                    .font(PPAccessoryTypography.subheadline)
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if petChoice == .manual {
                 TextField(PPServiceViewerL10n.text("service_request_pet"), text: $petName,
                           prompt: Text(PPServiceViewerL10n.text("svc_pet_name_prompt"))
                             .foregroundColor(Color.ppTextSecondary))
                     .focused($editing, equals: .name)
-                    .submitLabel(.next).onSubmit { editing = .notes }
+                    .submitLabel(.next)
+                    .onSubmit {
+                        showsNotes = true
+                        editing = .notes
+                    }
                     .padding(.horizontal, PPSpace.md)
                     .padding(.vertical, PPSpace.sm)
                     .frame(minHeight: 48)
@@ -1516,32 +1701,7 @@ private struct PPServiceRequestComposerSheet: View {
                     .accessibilityIdentifier("service.request.petName")
             }
         }
-    }
-
-    private var petMenu: some View {
-        let pet = pets.first { $0.petID == selectedPet }
-        return Menu {
-            Picker(PPServiceViewerL10n.text("svc_choose_pet"), selection: $selectedPet) {
-                Text(PPServiceViewerL10n.text("svc_manual")).tag("")
-                ForEach(pets, id: \.petID) { pet in Text(pet.name).tag(pet.petID) }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            HStack(spacing: PPSpace.sm) {
-                Text(pet?.name ?? PPServiceViewerL10n.text("svc_saved_pet"))
-                    .font(PPAccessoryTypography.bodyBold)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.up.chevron.down").font(.subheadline.weight(.medium))
-            }
-            .foregroundStyle(Color.ppAccentText)
-            .padding(.horizontal, PPSpace.md)
-            .padding(.vertical, PPSpace.sm)
-            .frame(minHeight: 48)
-            .background(Color.ppSurfaceOverlay, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
-        }
-        .accessibilityLabel(PPServiceViewerL10n.text("svc_choose_pet"))
-        .accessibilityValue(pet?.name ?? PPServiceViewerL10n.text("svc_manual"))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: petChoice)
     }
 
     private var timeSection: some View {
@@ -1558,6 +1718,9 @@ private struct PPServiceRequestComposerSheet: View {
                     .accessibilityLabel(PPServiceViewerL10n.text("svc_time"))
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: wantsTime)
+        .serviceViewerOnChange(of: wantsTime) { _ in submissionError = nil }
+        .serviceViewerOnChange(of: preferred) { _ in submissionError = nil }
     }
 
     private func fieldBackground(_ field: Field) -> some View {
@@ -1578,7 +1741,34 @@ private struct PPServiceRequestComposerSheet: View {
 
     private var instructionsSection: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
-            optionalTitle("svc_notes", symbol: "note.text")
+            Button {
+                if showsNotes {
+                    editing = nil
+                }
+                showsNotes.toggle()
+            } label: {
+                choiceRow("svc_notes", symbol: "note.text",
+                          value: PPServiceViewerL10n.text(showsNotes ? "Done" : (notes.isEmpty ? "Add" : "svc_edit_notes")),
+                          indicator: showsNotes ? "chevron.up" : "chevron.down")
+            }
+            .buttonStyle(PPServiceViewerPressStyle())
+            .accessibilityIdentifier("service.request.toggleNotes")
+            if showsNotes {
+                noteField
+                    .onAppear { if !stopped && !submitting { editing = .notes } }
+            } else if !notes.isEmpty {
+                Text(notes)
+                    .lineLimit(stopped ? nil : 2)
+                    .font(PPAccessoryTypography.body)
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: showsNotes)
+    }
+
+    private var noteField: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
             ZStack(alignment: .topLeading) {
                 notesEditor
                     .font(PPAccessoryTypography.body)
@@ -1587,7 +1777,7 @@ private struct PPServiceRequestComposerSheet: View {
                     .accessibilityLabel(PPServiceViewerL10n.text("svc_notes"))
                     .accessibilityHint(PPServiceViewerL10n.text("svc_notes_prompt"))
                     .accessibilityIdentifier("service.request.notes")
-                if notes.isEmpty && editing != .notes {
+                if notes.isEmpty {
                     Text(PPServiceViewerL10n.text("svc_notes_prompt"))
                         .font(PPAccessoryTypography.body)
                         .foregroundStyle(Color.ppTextSecondary)
@@ -1630,91 +1820,119 @@ private struct PPServiceRequestComposerSheet: View {
         .contentShape(Rectangle())
     }
 
-    private var sendButton: some View {
-        VStack(spacing: PPSpace.sm) {
-            Text(PPServiceViewerL10n.text("svc_ask"))
-                .font(PPAccessoryTypography.callout).foregroundStyle(Color.ppTextSecondary)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Button(action: submit) {
-                actionLabel(submitting ? "service_request_sending" : "service_request_submit", symbol: "paperplane.fill")
+    private func loadPets() {
+        guard !loadingPets, !stopped,
+              ServicesManager.sharedInstance().currentAuthenticatedUserID() == target.ownerUID else { return }
+        loadingPets = true
+        petLoadFailed = false
+        UserManager.shared().fetchPetProfilesForCurrentUser { profiles, error in
+            DispatchQueue.main.async {
+                loadingPets = false
+                guard ServicesManager.sharedInstance().currentAuthenticatedUserID() == target.ownerUID else { return }
+                petLoadFailed = error != nil
+                guard error == nil else { return }
+                pets = (profiles ?? []).filter {
+                    !$0.petID.isEmpty && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
             }
-            .buttonStyle(PPServiceViewerPressStyle())
-            .disabled(submitting || checking || accessDenied || quoteID.isEmpty)
-            .accessibilityIdentifier("service.request.send")
         }
     }
 
     private func preview() {
-        guard !checking, !submitting, !accessDenied else { return }
-        editing = nil
+        switch priceState {
+        case .idle, .retry: break
+        case .checking, .ready, .stopped: return
+        }
+        guard !submitting else { return }
         let manager = ServicesManager.sharedInstance()
         guard manager.currentAuthenticatedUserID() == target.ownerUID else {
-            showError(PPServiceViewerL10n.text("service_request_account_changed"))
+            stopBooking(PPServiceViewerL10n.text("service_request_account_changed"), restricted: true)
             return
         }
-        checking = true
+        editing = nil
+        priceState = .checking
         errorFocused = false
-        errorText = nil
-        quoteID = ""
-        quotedTitle = ""
-        quotedBusiness = ""
-        quotedPrice = ""
+        quoteFocused = false
         manager.previewCareRequest(target.id, provider: target.providerUID) { data, error in
-            checking = false
             guard manager.currentAuthenticatedUserID() == target.ownerUID else {
-                showError(PPServiceViewerL10n.text("service_request_account_changed"))
+                stopBooking(PPServiceViewerL10n.text("service_request_account_changed"), restricted: true)
                 return
             }
-            if let error, handleAccessDenial(error) { return }
-            guard error == nil, let data, let id = data["quoteID"] as? String, !id.isEmpty,
+            if let error {
+                let issue = error as NSError
+                if issue.domain == "ServicesManager" {
+                    switch issue.code {
+                    case FunctionsErrorCode.permissionDenied.rawValue:
+                        stopBooking(PPServiceViewerL10n.text("svc_booking_denied"), restricted: true)
+                        return
+                    case FunctionsErrorCode.failedPrecondition.rawValue, FunctionsErrorCode.notFound.rawValue,
+                         FunctionsErrorCode.aborted.rawValue, FunctionsErrorCode.invalidArgument.rawValue:
+                        stopBooking(error.localizedDescription)
+                        return
+                    default: break
+                    }
+                }
+                requirePriceCheck(error.localizedDescription)
+                return
+            }
+            guard let data, let id = data["quoteID"] as? String, !id.isEmpty,
                   let price = data["quotedPrice"] as? NSNumber, CFGetTypeID(price) != CFBooleanGetTypeID(),
                   price.doubleValue.isFinite, price.doubleValue >= 0,
-                  let currency = data["currency"] as? String, !currency.isEmpty else {
-                showError(error?.localizedDescription ?? PPServiceViewerL10n.text("svc_quote_unavailable"))
+                  let currency = data["currency"] as? String, !currency.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                requirePriceCheck(PPServiceViewerL10n.text("svc_quote_unavailable"))
                 return
             }
-            quotedTitle = data["serviceTitle"] as? String ?? ""
-            quotedBusiness = data["providerName"] as? String ?? ""
-            quotedPrice = price.doubleValue > 0
+            let title = (data["serviceTitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let amount = price.doubleValue > 0
                 ? price.doubleValue.formatted(.currency(code: currency).locale(PPServiceViewerL10n.locale))
                 : PPServiceViewerL10n.text("svc_unknown")
-            quoteID = id
+            priceState = .ready(Quote(id: id, title: title.isEmpty ? target.title : title,
+                                      business: data["providerName"] as? String ?? "", price: amount))
+            if submissionError != nil { errorRevision += 1 }
         }
+    }
+
+    private func stopBooking(_ message: String, restricted: Bool = false) {
+        editing = nil
+        errorFocused = false
+        showsNotes = false
+        priceState = .stopped(message: message, restricted: restricted)
+        errorRevision += 1
+    }
+
+    private func requirePriceCheck(_ message: String) {
+        errorFocused = false
+        priceState = .retry(message)
+        errorRevision += 1
     }
 
     private func showError(_ message: String) {
         errorFocused = false
-        errorText = message
+        submissionError = message
         errorRevision += 1
     }
 
-    // A role or restriction may change after the sheet opens. A permission
-    // rejection cannot be repaired by rechecking the price or resending.
-    private func handleAccessDenial(_ error: Error) -> Bool {
-        let issue = error as NSError
-        guard issue.domain == "ServicesManager", issue.code == FunctionsErrorCode.permissionDenied.rawValue else {
-            return false
-        }
-        editing = nil
-        accessDenied = true
-        quoteID = ""
-        quotedTitle = ""
-        quotedBusiness = ""
-        quotedPrice = ""
-        showError(PPServiceViewerL10n.text("svc_booking_denied"))
-        return true
-    }
-
     private func submit() {
-        guard !submitting, !checking, !accessDenied, !quoteID.isEmpty else { return }
+        guard !submitting, let quote else { return }
         editing = nil
         errorFocused = false
         let manager = ServicesManager.sharedInstance()
         guard manager.currentAuthenticatedUserID() == target.ownerUID else {
-            showError(PPServiceViewerL10n.text("service_request_account_changed"))
+            stopBooking(PPServiceViewerL10n.text("service_request_account_changed"), restricted: true)
             return
         }
-        let pet = pets.first { $0.petID == selectedPet }?.name ?? petName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pet: String
+        switch petChoice {
+        case .none: pet = ""
+        case .manual: pet = petName.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .saved(let id):
+            guard let profile = pets.first(where: { $0.petID == id }) else {
+                showError(PPServiceViewerL10n.text("svc_pet_unavailable"))
+                return
+            }
+            pet = profile.name
+        }
+        let quoteID = quote.id
         let time = wantsTime ? NSNumber(value: Int64(preferred.timeIntervalSince1970 / 60) * 60_000) : nil
         let message = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         guard pet.utf16.count <= 120, message.utf16.count <= 1000 else {
@@ -1731,43 +1949,66 @@ private struct PPServiceRequestComposerSheet: View {
         }
         let key = "pp.pendingCare." + Data(SHA256.hash(data: bytes)).base64EncodedString()
         let pendingID = UserDefaults.standard.string(forKey: key)
-        let attempt: Submission
-        if let lastSubmission, lastSubmission.petName == pet, lastSubmission.notes == message, lastSubmission.petID == selectedPet, lastSubmission.preferred == time {
-            attempt = lastSubmission
-        } else {
-            guard pendingID != nil || (time?.doubleValue ?? Double.greatestFiniteMagnitude) > Date().timeIntervalSince1970 * 1000 else {
-                showError(PPServiceViewerL10n.text("svc_future"))
+        // A delayed replay may already have a server receipt. Only reject
+        // a past time locally for a new command.
+        if pendingID == nil, let time, time.doubleValue <= Date().timeIntervalSince1970 * 1000 {
+            showError(PPServiceViewerL10n.text("svc_future"))
+            return
+        }
+        let attempt = Submission(commandID: pendingID ?? UUID().uuidString, petID: selectedPet,
+                                 preferred: time, petName: pet, notes: message)
+        submitting = true
+        submissionError = nil
+        UserDefaults.standard.set(attempt.commandID, forKey: key)
+        manager.submitCareRequest(target.id, provider: target.providerUID, petID: attempt.petID,
+                                  name: attempt.petName, notes: attempt.notes, preferredMs: attempt.preferred,
+                                  quoteID: quoteID, commandID: attempt.commandID) { requestID, error in
+            submitting = false
+            guard manager.currentAuthenticatedUserID() == target.ownerUID else {
+                stopBooking(PPServiceViewerL10n.text("service_request_account_changed"), restricted: true)
                 return
             }
-            attempt = Submission(commandID: pendingID ?? UUID().uuidString, petID: selectedPet, preferred: time, petName: pet, notes: message)
-            lastSubmission = attempt
-        }
-        submitting = true
-        errorText = nil
-        UserDefaults.standard.set(attempt.commandID, forKey: key)
-        manager.submitCareRequest(target.id, provider: target.providerUID, petID: attempt.petID, name: attempt.petName, notes: attempt.notes, preferredMs: attempt.preferred, quoteID: quoteID,
-                                     commandID: attempt.commandID) { requestID, error in
-            submitting = false
-            if let error {
-                if handleAccessDenial(error) { return }
-                let issue = error as NSError
-                if issue.domain == "ServicesManager" && issue.code == FunctionsErrorCode.aborted.rawValue {
-                    lastSubmission = nil
-                    quoteID = ""
-                    quotedTitle = ""
-                    quotedBusiness = ""
-                    quotedPrice = ""
-                    if UserDefaults.standard.string(forKey: key) == attempt.commandID {
-                        UserDefaults.standard.removeObject(forKey: key)
-                    }
-                    showError(PPServiceViewerL10n.text("svc_quote_changed"))
-                } else {
-                    showError(error.localizedDescription)
-                }
-            } else if let requestID, !requestID.isEmpty {
+            func clearAttempt() {
                 if UserDefaults.standard.string(forKey: key) == attempt.commandID {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
+            }
+            if let error {
+                let issue = error as NSError
+                guard issue.domain == "ServicesManager" else {
+                    showError(error.localizedDescription)
+                    return
+                }
+                switch issue.code {
+                case FunctionsErrorCode.permissionDenied.rawValue:
+                    stopBooking(PPServiceViewerL10n.text("svc_booking_denied"), restricted: true)
+                case FunctionsErrorCode.aborted.rawValue:
+                    clearAttempt()
+                    requirePriceCheck(PPServiceViewerL10n.text("svc_quote_changed"))
+                case FunctionsErrorCode.notFound.rawValue:
+                    clearAttempt()
+                    stopBooking(PPServiceViewerL10n.text("svc_offer_unavailable"))
+                case FunctionsErrorCode.failedPrecondition.rawValue:
+                    clearAttempt()
+                    if attempt.petID.isEmpty {
+                        stopBooking(PPServiceViewerL10n.text("svc_offer_unavailable"))
+                    } else {
+                        // Creation checks the pet after the offer. Recheck the
+                        // offer separately before asking to change the pet.
+                        submissionError = PPServiceViewerL10n.text("svc_pet_unavailable")
+                        requirePriceCheck(PPServiceViewerL10n.text("svc_quote_changed"))
+                        loadPets()
+                        preview()
+                    }
+                case FunctionsErrorCode.invalidArgument.rawValue:
+                    clearAttempt()
+                    showError(attempt.preferred == nil ? error.localizedDescription : PPServiceViewerL10n.text("svc_future"))
+                default:
+                    // Keep the command ID on an ambiguous transport failure.
+                    showError(error.localizedDescription)
+                }
+            } else if let requestID, !requestID.isEmpty {
+                clearAttempt()
                 onSubmitted(requestID)
             } else {
                 showError(PPServiceViewerL10n.text("service_request_failed"))

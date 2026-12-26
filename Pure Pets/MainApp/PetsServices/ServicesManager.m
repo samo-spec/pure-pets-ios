@@ -555,7 +555,8 @@ static BOOL PPServiceRequestNeedsCredentialRetry(NSError *error) {
     return PPServiceRequestIsFunctionsError(error) && error.code == FIRFunctionsErrorCodeUnauthenticated;
 }
 
-static NSError *PPServiceRequestPublicError(NSError *error, BOOL preview) {
+static NSError *PPServiceRequestPublicError(NSError *error, NSString *operation) {
+    BOOL preview = [operation isEqual:@"preview"];
     // A transport-level 401 can occur before the callable receives the token.
     // Only a failed local refresh should be described as a session refresh failure.
     if (PPServiceRequestNeedsCredentialRetry(error)) {
@@ -566,8 +567,25 @@ static NSError *PPServiceRequestPublicError(NSError *error, BOOL preview) {
         return [error.domain isEqualToString:@"ServicesManager"] ? error :
             [PPFirebaseSessionBridge publicErrorForError:error fallbackKey:@"service_request_failed"];
     }
+    // Preview validates only the offer and provider. A pet cannot cause a
+    // preview rejection. Preserve the code so the sheet can stop retrying.
+    if (preview && PPServiceRequestIsFunctionsError(error)) {
+        switch (error.code) {
+            case FIRFunctionsErrorCodeFailedPrecondition:
+            case FIRFunctionsErrorCodeNotFound:
+                return PPServiceWriteError(error.code, @"svc_offer_unavailable");
+            case FIRFunctionsErrorCodeAborted:
+                return PPServiceWriteError(error.code, @"svc_provider_changed");
+            case FIRFunctionsErrorCodeInvalidArgument:
+                return PPServiceWriteError(error.code, @"svc_offer_invalid");
+        }
+    }
+    if ([operation isEqual:@"create"] && PPServiceRequestIsFunctionsError(error) &&
+        error.code == FIRFunctionsErrorCodeNotFound) {
+        return PPServiceWriteError(error.code, @"svc_offer_unavailable");
+    }
     if (PPServiceRequestIsFunctionsError(error) && error.code == FIRFunctionsErrorCodeAborted) {
-        return PPServiceWriteError(error.code, preview ? @"svc_quote_changed" : @"svc_stale");
+        return PPServiceWriteError(error.code, @"svc_stale");
     }
     if (PPServiceRequestIsFunctionsError(error) &&
         (error.code == FIRFunctionsErrorCodeFailedPrecondition || error.code == FIRFunctionsErrorCodeInvalidArgument)) {
@@ -599,10 +617,11 @@ static NSError *PPServiceRequestPublicError(NSError *error, BOOL preview) {
                             // The server deduplicates by commandID. Retry the identical request.
                             [self sendServiceRequestEnvelope:envelope uid:uid refreshCredentials:YES completion:completion];
                         } else if (error) {
-                            completion(nil, PPServiceRequestPublicError(error, [envelope[@"operation"] isEqual:@"preview"]));
+                            completion(nil, PPServiceRequestPublicError(error, envelope[@"operation"]));
                         } else {
                             NSDictionary *data = [result.data isKindOfClass:NSDictionary.class] ? result.data : nil;
-                            completion(data, data ? nil : PPServiceWriteError(-42, @"service_request_failed"));
+                            NSString *key = [envelope[@"operation"] isEqual:@"preview"] ? @"svc_quote_unavailable" : @"service_request_failed";
+                            completion(data, data ? nil : PPServiceWriteError(-42, key));
                         }
                     });
                 }];
@@ -654,13 +673,18 @@ static NSError *PPServiceRequestPublicError(NSError *error, BOOL preview) {
         completion(nil, PPServiceWriteError(-41, @"service_request_sign_in"));
         return;
     }
+    NSString *offerID = [serviceID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!offerID.length || !providerUID.length) {
+        completion(nil, PPServiceWriteError(FIRFunctionsErrorCodeInvalidArgument, @"svc_offer_invalid"));
+        return;
+    }
     NSDictionary *envelope = @{@"operation":@"preview", @"commandID":NSUUID.UUID.UUIDString,
-        @"payload":@{@"serviceId":serviceID, @"expectedProviderUid":providerUID}};
+        @"payload":@{@"serviceId":offerID, @"expectedProviderUid":providerUID}};
     [self sendServiceRequestEnvelope:envelope uid:uid refreshCredentials:NO completion:^(NSDictionary *data, NSError *error) {
-        BOOL matches = [data[@"ok"] isEqual:@YES] && [data[@"serviceId"] isEqual:serviceID] &&
+        BOOL matches = [data[@"ok"] isEqual:@YES] && [data[@"serviceId"] isEqual:offerID] &&
             [data[@"providerUid"] isEqual:providerUID] && [data[@"quoteID"] isKindOfClass:NSString.class] &&
-            [data[@"quoteID"] length] > 0;
-        completion(matches ? data : nil, error ?: (matches ? nil : PPServiceWriteError(-42, @"svc_recheck")));
+            [[data[@"quoteID"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] length] > 0;
+        completion(matches ? data : nil, error ?: (matches ? nil : PPServiceWriteError(-42, @"svc_quote_unavailable")));
     }];
 }
 
@@ -725,22 +749,34 @@ static NSError *PPServiceRequestPublicError(NSError *error, BOOL preview) {
 }
 
 - (nullable id)listenCustomerHistory:(NSInteger)limit requestID:(nullable NSString *)requestID completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> *, NSError *))completion {
-    return [self requestsForOffer:nil requestID:requestID provider:NO limit:MAX(1,limit) change:completion];
+    return [self requestsForOffer:nil requestID:requestID provider:NO limit:MAX(1,limit) includeMetadata:NO
+                           change:^(NSArray *rows, BOOL fromCache, NSError *error) {
+        if (completion) completion(rows, error);
+    }];
+}
+
+- (nullable id)listenCustomerHistoryWithMetadata:(NSInteger)limit
+                                       snapshot:(void (^)(NSArray<NSDictionary<NSString *, id> *> *, BOOL, NSError *))snapshot {
+    return [self requestsForOffer:nil requestID:nil provider:NO limit:MAX(1,limit) includeMetadata:YES change:snapshot];
 }
 
 - (nullable id)listenServiceRequestsForServiceID:(NSString *)serviceID
                                       asProvider:(BOOL)asProvider
                                       completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> *requests, NSError * _Nullable error))completion {
     if (!serviceID.length) return nil;
-    return [self requestsForOffer:serviceID requestID:nil provider:asProvider limit:0 change:completion];
+    return [self requestsForOffer:serviceID requestID:nil provider:asProvider limit:0 includeMetadata:NO
+                           change:^(NSArray *rows, BOOL fromCache, NSError *error) {
+        if (completion) completion(rows, error);
+    }];
 }
 
 - (nullable id)requestsForOffer:(nullable NSString *)serviceID requestID:(nullable NSString *)requestID provider:(BOOL)asProvider limit:(NSInteger)limit
-                         change:(void (^)(NSArray<NSDictionary<NSString *, id> *> *, NSError *))completion {
+                includeMetadata:(BOOL)includeMetadata
+                         change:(void (^)(NSArray<NSDictionary<NSString *, id> *> *, BOOL, NSError *))completion {
     NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
     if (uid.length == 0 || FIRAuth.auth.currentUser.isAnonymous) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(@[], nil);
+            if (completion) completion(@[], NO, nil);
         });
         return nil;
     }
@@ -750,10 +786,12 @@ static NSError *PPServiceRequestPublicError(NSError *error, BOOL preview) {
     if (requestID.length) query = [[query queryWhereField:@"requestId" isEqualTo:requestID] queryLimitedTo:1];
     else query = [query queryOrderedByField:@"updatedAt" descending:YES];
     if (!requestID.length && limit > 0) query = [query queryLimitedTo:limit];
-    return [query addSnapshotListener:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
+    return [query addSnapshotListenerWithIncludeMetadataChanges:includeMetadata listener:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
         if (error) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(@[], PPServiceWriteError(error.code, @"svc_unavailable"));
+                if (completion && [uid isEqualToString:FIRAuth.auth.currentUser.uid]) {
+                    completion(@[], NO, PPServiceWriteError(error.code, @"svc_unavailable"));
+                }
             });
             return;
         }
@@ -774,13 +812,14 @@ static NSError *PPServiceRequestPublicError(NSError *error, BOOL preview) {
                 @"requestId": [d[@"requestId"] isKindOfClass:NSString.class] ? d[@"requestId"] : doc.documentID,
                 @"serviceId": docServiceID,
                 @"serviceTitle": [d[@"serviceTitle"] isKindOfClass:NSString.class] ? d[@"serviceTitle"] : @"",
+                @"serviceCategory": [d[@"serviceCategory"] isKindOfClass:NSString.class] ? d[@"serviceCategory"] : @"",
                 @"customerUid": [d[@"customerUid"] isKindOfClass:NSString.class] ? d[@"customerUid"] : @"",
                 @"customerName": [d[@"customerName"] isKindOfClass:NSString.class] ? d[@"customerName"] : @"",
                 @"providerUid": [d[@"providerUid"] isKindOfClass:NSString.class] ? d[@"providerUid"] : @"",
                 @"providerName": [d[@"providerName"] isKindOfClass:NSString.class] ? d[@"providerName"] : @"",
                 @"petName": [d[@"petName"] isKindOfClass:NSString.class] ? d[@"petName"] : @"",
                 @"notes": [d[@"notes"] isKindOfClass:NSString.class] ? d[@"notes"] : @"",
-                @"status": [d[@"status"] isKindOfClass:NSString.class] ? d[@"status"] : @"requested",
+                @"status": [d[@"status"] isKindOfClass:NSString.class] ? d[@"status"] : @"unknown",
                 @"revision": [d[@"revision"] isKindOfClass:NSNumber.class] ? d[@"revision"] : @1,
                 @"statusReason": [d[@"statusReason"] isKindOfClass:NSString.class] ? d[@"statusReason"] : @"",
                 @"disputeReason": [d[@"disputeReason"] isKindOfClass:NSString.class] ? d[@"disputeReason"] : @"",
@@ -796,7 +835,9 @@ static NSError *PPServiceRequestPublicError(NSError *error, BOOL preview) {
             return [(NSNumber *)b[@"updatedAtMs"] compare:(NSNumber *)a[@"updatedAtMs"]];
         }];
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion && [uid isEqualToString:FIRAuth.auth.currentUser.uid]) completion(items.copy, nil);
+            if (completion && [uid isEqualToString:FIRAuth.auth.currentUser.uid]) {
+                completion(items.copy, snapshot.metadata.isFromCache, nil);
+            }
         });
     }];
 }

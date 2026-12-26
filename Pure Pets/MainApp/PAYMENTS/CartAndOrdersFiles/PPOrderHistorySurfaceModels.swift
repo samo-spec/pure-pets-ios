@@ -67,6 +67,8 @@ final class PPOrderHistoryItemDescriptor: NSObject {
     var statusKey = ""
     var filterKey = "pending"
     var statusTitle = ""
+    var createdAt: Date?
+    var productTitle = ""
     var dateText = ""
     var primaryDescription = ""
     var amountText = ""
@@ -80,6 +82,7 @@ final class PPOrderHistoryItemDescriptor: NSObject {
 
 @objcMembers
 final class PPOrderHistorySnapshotDescriptor: NSObject {
+    var customerUID = ""
     var items: [PPOrderHistoryItemDescriptor] = []
     var filters: [PPOrderHistoryFilterDescriptor] = []
     var totalCount = 0
@@ -102,6 +105,8 @@ protocol PPOrderHistorySurfaceControllerDelegate: AnyObject {
     func orderHistorySurfaceDidRequestLoadMore()
     func orderHistorySurfaceDidRequestSupport()
     func orderHistorySurfaceDidOpenOrder(_ orderID: String)
+    @objc(orderHistorySurfaceDidOpenServiceRequest:actorUID:)
+    func orderHistorySurfaceDidOpenServiceRequest(_ requestID: String, actorUID: String)
 }
 
 struct PPOrderHistoryItem: Identifiable, Hashable {
@@ -110,6 +115,8 @@ struct PPOrderHistoryItem: Identifiable, Hashable {
     let statusKey: String
     let filterKey: String
     let statusTitle: String
+    let createdAt: Date?
+    let productTitle: String
     let dateText: String
     let primaryDescription: String
     let amountText: String
@@ -126,6 +133,8 @@ struct PPOrderHistoryItem: Identifiable, Hashable {
         statusKey = descriptor.statusKey
         filterKey = descriptor.filterKey
         statusTitle = descriptor.statusTitle
+        createdAt = descriptor.createdAt
+        productTitle = descriptor.productTitle
         dateText = descriptor.dateText
         primaryDescription = descriptor.primaryDescription
         amountText = descriptor.amountText
@@ -151,6 +160,7 @@ struct PPOrderHistoryFilter: Identifiable, Hashable {
 }
 
 struct PPOrderHistorySnapshot {
+    var customerUID = ""
     var items: [PPOrderHistoryItem] = []
     var filters: [PPOrderHistoryFilter] = []
     var totalCount = 0
@@ -168,6 +178,7 @@ struct PPOrderHistorySnapshot {
     init() {}
 
     init(_ descriptor: PPOrderHistorySnapshotDescriptor) {
+        customerUID = descriptor.customerUID
         items = descriptor.items.map(PPOrderHistoryItem.init)
         filters = descriptor.filters.map(PPOrderHistoryFilter.init)
         totalCount = descriptor.totalCount
@@ -184,47 +195,169 @@ struct PPOrderHistorySnapshot {
     }
 }
 
+enum PPOrderHistoryScope: CaseIterable {
+    case all, products, services
+
+    var title: String {
+        switch self {
+        case .all: return PPOrderHistoryText("All")
+        case .products: return PPOrderHistoryText("order_history_products")
+        case .services: return PPOrderHistoryText("order_history_services")
+        }
+    }
+}
+
+struct PPOrderServiceHistory {
+    var items: [PPServiceRequestItem] = []
+    var isLoading = true
+    var isCached = false
+    var hasMore = false
+    var errorMessage: String?
+}
+
+extension PPServiceRequestItem {
+    var historySymbol: String {
+        // Stored offer categories include identifiers and the original localized Pro template names.
+        // A legacy request without a category never borrows a user's avatar or a guessed title match.
+        switch category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "grooming", "grooming & bath", "cat grooming", "حلاقة وعناية", "عناية وتنظيف", "حلاقة وعناية متكاملة":
+            return "scissors"
+        case "medicated care", "استحمام طبي وعناية":
+            return "drop"
+        default:
+            return "pawprint"
+        }
+    }
+
+    var trackingStep: Int? {
+        switch status {
+        case "requested": return 0
+        case "accepted": return 1
+        case "in_progress": return 2
+        default: return nil
+        }
+    }
+}
+
+enum PPOrderHistoryEntry: Identifiable {
+    case product(PPOrderHistoryItem)
+    case service(PPServiceRequestItem)
+
+    var id: String {
+        switch self {
+        case .product(let item): return "product:" + item.id
+        case .service(let request): return "service:" + request.id
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case .product(let item): return item.createdAt ?? .distantPast
+        case .service(let request): return request.updated ?? .distantPast
+        }
+    }
+}
+
+struct PPOrderHistoryResults {
+    let allCount: Int
+    let productCount: Int
+    let serviceCount: Int
+    let tracking: [PPOrderHistoryEntry]
+    let remaining: [PPOrderHistoryEntry]
+
+    func count(for scope: PPOrderHistoryScope) -> Int {
+        switch scope {
+        case .all: return allCount
+        case .products: return productCount
+        case .services: return serviceCount
+        }
+    }
+
+    init(products: [PPOrderHistoryItem], services: [PPServiceRequestItem],
+         search: String, scope: PPOrderHistoryScope, status: String) {
+        let query = Self.normalized(search.trimmingCharacters(in: .whitespacesAndNewlines))
+        var orders = query.isEmpty ? products : products.filter { item in
+            Self.normalized(item.searchIndex).contains(query)
+        }
+        var requests = query.isEmpty ? services : services.filter { item in
+            [item.id, item.title, item.category, item.petName, item.business, item.historyStatus]
+                .contains { Self.normalized($0).contains(query) }
+        }
+        // All clears a type-specific filter, but keeps the current search text.
+        allCount = orders.count + requests.count
+        if status != "all" {
+            if scope == .products { orders.removeAll { $0.filterKey != status } }
+            if scope == .services { requests.removeAll { $0.status != status } }
+        }
+        productCount = orders.count
+        serviceCount = requests.count
+
+        // Both owners deliver newest first. Promote only the first matching active
+        // item from each list, then interleave the rest without parsing display dates.
+        if scope == .services { orders.removeAll() }
+        if scope == .products { requests.removeAll() }
+        var featured: [PPOrderHistoryEntry] = []
+        if let index = requests.firstIndex(where: { $0.trackingStep != nil || $0.status == "disputed" }) {
+            featured.append(.service(requests.remove(at: index)))
+        }
+        if let index = orders.firstIndex(where: { $0.isActive }) {
+            featured.append(.product(orders.remove(at: index)))
+        }
+        tracking = featured
+        let other = orders.map(PPOrderHistoryEntry.product) + requests.map(PPOrderHistoryEntry.service)
+        remaining = other.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
+    }
+
+    private static func normalized(_ value: String) -> String {
+        let folded = value.folding(
+            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+            locale: PPOrderHistoryLocale
+        )
+        // The Arabic keyboard and Latin order reference must find the same receipt.
+        return folded.reduce(into: "") { result, character in
+            if let digit = character.wholeNumberValue, digit < 10 {
+                result.append(String(digit))
+            } else {
+                result.append(character)
+            }
+        }
+    }
+}
+
 @MainActor
 final class PPOrderHistorySurfaceStore: ObservableObject {
     @Published private(set) var snapshot = PPOrderHistorySnapshot()
-    @Published var selectedFilterID = "all"
+    @Published var services = PPOrderServiceHistory()
+    @Published private(set) var scope: PPOrderHistoryScope = .all
+    @Published private(set) var selectedFilterID = "all"
     @Published var searchText = ""
 
     weak var delegate: PPOrderHistorySurfaceControllerDelegate?
-    private var lastLoadMoreCount: Int?
+    var loadServices: ((_ more: Bool) -> Void)?
 
-    var visibleItems: [PPOrderHistoryItem] {
-        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedQuery = normalized(trimmed)
-
-        return snapshot.items.filter { item in
-            let matchesFilter = selectedFilterID == "all" ||
-                item.filterKey == selectedFilterID
-            guard matchesFilter else { return false }
-            guard !normalizedQuery.isEmpty else { return true }
-            return normalized(item.searchIndex).contains(normalizedQuery)
-        }
+    var results: PPOrderHistoryResults {
+        PPOrderHistoryResults(products: snapshot.items, services: services.items,
+                              search: searchText, scope: scope, status: selectedFilterID)
     }
 
     var hasActiveQuery: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-            selectedFilterID != "all"
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedFilterID != "all"
     }
 
     func apply(_ descriptor: PPOrderHistorySnapshotDescriptor) {
-        let previousCount = snapshot.items.count
-        snapshot = PPOrderHistorySnapshot(descriptor)
-        if !snapshot.filters.contains(where: { $0.id == selectedFilterID }) {
+        if snapshot.customerUID != descriptor.customerUID {
+            services = PPOrderServiceHistory()
+            scope = .all
             selectedFilterID = "all"
+            searchText = ""
         }
-        if snapshot.items.count != previousCount || !snapshot.isLoadingMore {
-            lastLoadMoreCount = nil
-        }
+        snapshot = PPOrderHistorySnapshot(descriptor)
     }
 
-    func selectFilter(_ identifier: String) {
-        guard selectedFilterID != identifier else { return }
-        selectedFilterID = identifier
+    func select(_ newScope: PPOrderHistoryScope, status: String = "all") {
+        guard scope != newScope || selectedFilterID != status else { return }
+        scope = newScope
+        selectedFilterID = status
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -234,15 +367,29 @@ final class PPOrderHistorySurfaceStore: ObservableObject {
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
-    func open(_ item: PPOrderHistoryItem) {
+    func open(_ entry: PPOrderHistoryEntry) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        delegate?.orderHistorySurfaceDidOpenOrder(item.id)
+        switch entry {
+        case .product(let item):
+            delegate?.orderHistorySurfaceDidOpenOrder(item.id)
+        case .service(let request):
+            guard services.items.contains(where: { $0.id == request.id }) else { return }
+            delegate?.orderHistorySurfaceDidOpenServiceRequest(request.id, actorUID: snapshot.customerUID)
+        }
     }
 
     func requestRefresh() {
-        guard !snapshot.isInitialLoading else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        delegate?.orderHistorySurfaceDidRequestRefresh()
+        if scope != .services && !snapshot.isInitialLoading {
+            delegate?.orderHistorySurfaceDidRequestRefresh()
+        }
+        if scope != .products && !services.isLoading { loadServices?(false) }
+    }
+
+    func requestMoreProducts() {
+        guard scope != .services, snapshot.hasMore, !snapshot.isInitialLoading,
+              !snapshot.isLoadingMore, snapshot.errorMessage == nil else { return }
+        delegate?.orderHistorySurfaceDidRequestLoadMore()
     }
 
     func requestSupport() {
@@ -252,24 +399,5 @@ final class PPOrderHistorySurfaceStore: ObservableObject {
 
     func requestBack() {
         delegate?.orderHistorySurfaceDidRequestBack()
-    }
-
-    func requestMoreIfNeeded(for item: PPOrderHistoryItem) {
-        guard item.id == visibleItems.last?.id,
-              snapshot.hasMore,
-              !snapshot.isInitialLoading,
-              !snapshot.isLoadingMore,
-              lastLoadMoreCount != snapshot.items.count
-        else { return }
-        lastLoadMoreCount = snapshot.items.count
-        delegate?.orderHistorySurfaceDidRequestLoadMore()
-    }
-
-    private func normalized(_ value: String) -> String {
-        value.folding(
-            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-            locale: .current
-        )
-        .lowercased()
     }
 }

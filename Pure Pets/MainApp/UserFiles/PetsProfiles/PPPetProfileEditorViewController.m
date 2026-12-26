@@ -54,15 +54,6 @@ static void PPEditorLoadImage(UIImageView *iv, NSString *url, UIImage *ph) {
                                             complation:nil];
 }
 
-static void PPEditorLoadImageValue(NSString *urlString, void (^completion)(UIImage *image)) {
-    if (urlString.length == 0 || !completion) return;
-    [[PPImageLoaderManager shared] fetchImageWithURL:urlString completion:^(UIImage * _Nullable image) {
-        if (image && completion) {
-            completion(image);
-        }
-    }];
-}
-
 // ─── Constants (matches ProfileVC.m exactly) ──────────────
 
 static const CGFloat kPPEditorCellHorizontalInset = 20.0;
@@ -316,8 +307,6 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
     self.swiftUIDefault = self.pet.isDefaultPet;
     self.swiftUISaveSucceeded = NO;
 
-    [self pp_loadSwiftUIRemoteImage];
-
     __weak typeof(self) weakSelf = self;
     self.swiftUIHost = [[PPPetProfileEditorSwiftUIHostingController alloc]
         initWithName:self.swiftUIName ?: @""
@@ -348,6 +337,7 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
         }
         onRetry:^{ [weakSelf pp_loadOwnerPassport]; }
         onDestination:^(NSString *destination) { [weakSelf pp_openPassportDestination:destination]; }];
+    [self pp_loadSwiftUIRemoteImage];
     [self.swiftUIHost setActualBreedPicker:^{ [weakSelf pp_presentBreedPicker]; }];
     [self.swiftUIHost setPassportContextWithOwnerUID:self.ownerUID ?: @"" petID:self.pet.petID ?: @""];
     [self pp_loadOwnerPassport];
@@ -448,15 +438,18 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
     NSString *urlString = self.pet.imageURL ?: @"";
     if (urlString.length == 0) return;
 
+    [self.swiftUIHost setRemoteImageLoading:YES];
     __weak typeof(self) weakSelf = self;
-    PPEditorLoadImageValue(urlString, ^(UIImage *image) {
+    [[PPImageLoaderManager shared] fetchImageWithURL:urlString completion:^(UIImage * _Nullable image) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
-            if (!self || ![self.pet.imageURL isEqualToString:urlString] || !image) return;
+            if (!self) return;
+            [self.swiftUIHost setRemoteImageLoading:NO];
+            if (!image || ![self.pet.imageURL isEqualToString:urlString] || !PPEditorMatchesOwner(self.ownerUID)) return;
             self.swiftUIRemoteImage = image;
             [self pp_updateSwiftUIEditorHost];
         });
-    });
+    }];
 }
 
 - (void)pp_updateSwiftUIEditorHost {
