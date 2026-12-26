@@ -7449,3 +7449,16 @@
 "report_listing_reviewed_detail" = "تمت مراجعة بلاغك السابق. لم يُنشأ بلاغ جديد.";
 "report_listing_not_found_message" = "لم يعد هذا المحتوى متاحًا.";
 "report_listing_unavailable" = "لا يمكنك الإبلاغ عن هذا المحتوى حاليًا.";
+
+"service_request_title" = "طلب الخدمة";
+"service_request_pet" = "اسم الحيوان الأليف (اختياري)";
+"service_request_notes" = "ملاحظات أو موعد مفضل (اختياري)";
+"service_request_sending" = "جارٍ الإرسال…";
+"service_request_submit" = "إرسال الطلب";
+"service_request_retry" = "إعادة المحاولة";
+"service_request_sent" = "تم إرسال طلب الخدمة.";
+"service_request_sign_in" = "سجّل الدخول لإرسال طلب الخدمة.";
+"service_request_account_changed" = "تغيّر حسابك. أعد فتح طلب الخدمة للمتابعة.";
+"service_request_permission" = "لا يمكن تنفيذ هذا الطلب من حسابك. تحقّق من الخدمة وحاول مجددًا.";
+"service_request_failed" = "تعذّر تأكيد الطلب. حاول مجددًا.";
+"service_request_input_length" = "استخدم حتى ١٢٠ حرفًا لاسم الحيوان و١٠٠٠ حرف للملاحظات.";

@@ -7464,3 +7464,16 @@
 "report_listing_reviewed_detail" = "Your earlier report was reviewed. No new report was created.";
 "report_listing_not_found_message" = "This listing is no longer available.";
 "report_listing_unavailable" = "You can’t report this listing right now.";
+
+"service_request_title" = "Request service";
+"service_request_pet" = "Pet name (optional)";
+"service_request_notes" = "Notes or preferred time (optional)";
+"service_request_sending" = "Sending…";
+"service_request_submit" = "Send request";
+"service_request_retry" = "Try again";
+"service_request_sent" = "Service request sent.";
+"service_request_sign_in" = "Sign in to send a service request.";
+"service_request_account_changed" = "Your account changed. Reopen the service request to continue.";
+"service_request_permission" = "This account can’t perform this request. Check the service and try again.";
+"service_request_failed" = "We couldn’t confirm your request. Try again.";
+"service_request_input_length" = "Use up to 120 characters for the pet name and 1,000 for notes.";

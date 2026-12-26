@@ -73,6 +73,13 @@ NS_ASSUME_NONNULL_BEGIN
                                    notes:(nullable NSString *)notes
                               completion:(void (^)(NSString * _Nullable requestID, NSError * _Nullable error))completion;
 
+- (void)createServiceRequestForServiceID:(NSString *)serviceID
+                                 petName:(nullable NSString *)petName
+                                   notes:(nullable NSString *)notes
+                               commandID:(NSString *)commandID
+                              completion:(void (^)(NSString * _Nullable requestID, NSError * _Nullable error))completion
+    NS_SWIFT_NAME(createServiceRequest(forServiceID:petName:notes:commandID:completion:));
+
 - (void)transitionServiceRequestID:(NSString *)requestID
                          operation:(NSString *)operation
                   expectedRevision:(NSInteger)expectedRevision

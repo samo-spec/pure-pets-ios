@@ -12,6 +12,13 @@
 #import "UserModel.h"
 #import "PPUserKitCompatibility.h"
 #import "PPFunc.h"
+#import "PPFirebaseSessionBridge.h"
+#if __has_include(<FirebaseAppCheck/FirebaseAppCheck.h>)
+@import FirebaseAppCheck;
+#define PP_SERVICE_HAS_APP_CHECK 1
+#else
+#define PP_SERVICE_HAS_APP_CHECK 0
+#endif
 @import FirebaseAuth;
 @import FirebaseFirestore;
 @import FirebaseFunctions;
@@ -538,42 +545,112 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
     return [FIRAuth auth].currentUser.uid;
 }
 
+static BOOL PPServiceRequestIsFunctionsError(NSError *error) {
+    return [error.domain isEqualToString:@"com.firebase.functions"] ||
+        [error.domain isEqualToString:@"FIRFunctionsErrorDomain"];
+}
+
+static BOOL PPServiceRequestNeedsCredentialRetry(NSError *error) {
+    return PPServiceRequestIsFunctionsError(error) && error.code == FIRFunctionsErrorCodeUnauthenticated;
+}
+
+static NSError *PPServiceRequestPublicError(NSError *error) {
+    if ([error.domain isEqualToString:@"ServicesManager"] ||
+        [error.domain isEqualToString:PPFirebaseSessionBridgeErrorDomain] ||
+        PPServiceRequestNeedsCredentialRetry(error)) {
+        return [error.domain isEqualToString:@"ServicesManager"] ? error :
+            [PPFirebaseSessionBridge publicErrorForError:error fallbackKey:@"service_request_failed"];
+    }
+    if (PPServiceRequestIsFunctionsError(error) && error.code == FIRFunctionsErrorCodePermissionDenied) {
+        return PPServiceWriteError(error.code, @"service_request_permission");
+    }
+    return PPServiceWriteError(error.code, @"service_request_failed");
+}
+
+- (void)sendServiceRequestEnvelope:(NSDictionary *)envelope
+                               uid:(NSString *)uid
+                refreshCredentials:(BOOL)refreshCredentials
+                        completion:(void (^)(NSDictionary * _Nullable, NSError * _Nullable))completion {
+    [PPFirebaseSessionBridge ensureFreshAuthSessionForcingRefresh:refreshCredentials completion:^(NSError *authError) {
+        void (^send)(void) = ^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (![[self currentAuthenticatedUserID] isEqualToString:uid]) {
+                    completion(nil, PPServiceWriteError(-41, @"service_request_account_changed"));
+                    return;
+                }
+                FIRHTTPSCallable *callable = [[FIRFunctions functionsForRegion:@"us-central1"] HTTPSCallableWithName:@"serviceRequestCommand"];
+                [callable callWithObject:envelope completion:^(FIRHTTPSCallableResult *result, NSError *error) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        if (![[self currentAuthenticatedUserID] isEqualToString:uid]) {
+                            completion(nil, PPServiceWriteError(-41, @"service_request_account_changed"));
+                        } else if (!refreshCredentials && PPServiceRequestNeedsCredentialRetry(error)) {
+                            // The server deduplicates by commandID. Retry the identical request.
+                            [self sendServiceRequestEnvelope:envelope uid:uid refreshCredentials:YES completion:completion];
+                        } else if (error) {
+                            completion(nil, PPServiceRequestPublicError(error));
+                        } else {
+                            NSDictionary *data = [result.data isKindOfClass:NSDictionary.class] ? result.data : nil;
+                            completion(data, data ? nil : PPServiceWriteError(-42, @"service_request_failed"));
+                        }
+                    });
+                }];
+            });
+        };
+
+        if (authError) {
+            completion(nil, [PPFirebaseSessionBridge publicErrorForError:authError fallbackKey:@"service_request_failed"]);
+            return;
+        }
+#if PP_SERVICE_HAS_APP_CHECK
+        if (refreshCredentials) {
+            [[FIRAppCheck appCheck] tokenForcingRefresh:YES completion:^(FIRAppCheckToken *token, NSError *appCheckError) {
+                if (appCheckError || !token.token.length) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        completion(nil, PPServiceWriteError(-43, @"pp_app_check_unavailable"));
+                    });
+                } else {
+                    send();
+                }
+            }];
+            return;
+        }
+#endif
+        send();
+    }];
+}
+
 - (void)createServiceRequestForServiceID:(NSString *)serviceID
                                  petName:(nullable NSString *)petName
                                    notes:(nullable NSString *)notes
-                              completion:(void (^)(NSString * _Nullable requestID, NSError * _Nullable error))completion {
-    NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
-    if (uid.length == 0) {
+                              completion:(void (^)(NSString * _Nullable, NSError * _Nullable))completion {
+    [self createServiceRequestForServiceID:serviceID petName:petName notes:notes
+                                commandID:NSUUID.UUID.UUIDString completion:completion];
+}
+
+- (void)createServiceRequestForServiceID:(NSString *)serviceID
+                                 petName:(nullable NSString *)petName
+                                   notes:(nullable NSString *)notes
+                               commandID:(NSString *)commandID
+                              completion:(void (^)(NSString * _Nullable, NSError * _Nullable))completion {
+    NSString *uid = [self currentAuthenticatedUserID];
+    if (!uid.length) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(nil, PPServiceWriteError(-41, @"service_management_error_sign_in"));
+            if (completion) completion(nil, PPServiceWriteError(-41, @"service_request_sign_in"));
         });
         return;
     }
-    NSString *trimmedServiceID = [serviceID stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
-    NSString *trimmedPetName = [(petName ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    NSString *trimmedNotes = [(notes ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-
+    NSCharacterSet *whitespace = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+    NSString *trimmedServiceID = [serviceID stringByTrimmingCharactersInSet:whitespace] ?: @"";
+    NSString *trimmedPetName = [(petName ?: @"") stringByTrimmingCharactersInSet:whitespace];
+    NSString *trimmedNotes = [(notes ?: @"") stringByTrimmingCharactersInSet:whitespace];
     NSDictionary *envelope = @{
         @"operation": @"create",
-        @"commandID": [[NSUUID UUID] UUIDString],
-        @"payload": @{
-            @"serviceId": trimmedServiceID,
-            @"petName": trimmedPetName,
-            @"notes": trimmedNotes
-        }
+        @"commandID": commandID,
+        @"payload": @{@"serviceId": trimmedServiceID, @"petName": trimmedPetName, @"notes": trimmedNotes}
     };
-
-    FIRHTTPSCallable *callable = [[FIRFunctions functionsForRegion:@"us-central1"] HTTPSCallableWithName:@"serviceRequestCommand"];
-    [callable callWithObject:envelope completion:^(FIRHTTPSCallableResult * _Nullable result, NSError * _Nullable error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (error) {
-                if (completion) completion(nil, error);
-                return;
-            }
-            NSDictionary *data = [result.data isKindOfClass:NSDictionary.class] ? result.data : @{};
-            NSString *requestID = [data[@"requestId"] isKindOfClass:NSString.class] ? data[@"requestId"] : nil;
-            if (completion) completion(requestID, nil);
-        });
+    [self sendServiceRequestEnvelope:envelope uid:uid refreshCredentials:NO completion:^(NSDictionary *data, NSError *error) {
+        NSString *requestID = [data[@"requestId"] isKindOfClass:NSString.class] ? data[@"requestId"] : nil;
+        if (completion) completion(requestID, error ?: (requestID.length ? nil : PPServiceWriteError(-42, @"service_request_failed")));
     }];
 }
 
@@ -585,7 +662,7 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
     NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
     if (uid.length == 0) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(nil, PPServiceWriteError(-41, @"service_management_error_sign_in"));
+            if (completion) completion(nil, PPServiceWriteError(-41, @"service_request_sign_in"));
         });
         return;
     }
@@ -600,16 +677,8 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
         }
     };
 
-    FIRHTTPSCallable *callable = [[FIRFunctions functionsForRegion:@"us-central1"] HTTPSCallableWithName:@"serviceRequestCommand"];
-    [callable callWithObject:envelope completion:^(FIRHTTPSCallableResult * _Nullable result, NSError * _Nullable error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (error) {
-                if (completion) completion(nil, error);
-                return;
-            }
-            NSDictionary *data = [result.data isKindOfClass:NSDictionary.class] ? result.data : @{};
-            if (completion) completion(data, nil);
-        });
+    [self sendServiceRequestEnvelope:envelope uid:uid refreshCredentials:NO completion:^(NSDictionary *result, NSError *error) {
+        if (completion) completion(result, error);
     }];
 }
 
