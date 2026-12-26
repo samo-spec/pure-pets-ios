@@ -175,7 +175,8 @@ static UserModel *PPBrandedSupportUser(ChatThreadModel *thread, UserModel *baseU
     _supportPhotoURLString = PPChatTrimmedString(dict[@"supportPhotoUrl"]);
     NSString *rawContextType = PPChatTrimmedString(dict[@"contextType"] ?: dict[@"context_type"]);
     NSString *rawContextId = PPChatTrimmedString(dict[@"contextId"] ?: dict[@"contextID"] ?: dict[@"context_id"]);
-    if (rawContextId.length == 0) {
+    // A legacy listing reference is never an adoption application identity.
+    if (rawContextId.length == 0 && ![rawContextType.lowercaseString isEqualToString:@"adoption_application"]) {
         rawContextId = PPChatTrimmedString(dict[@"petAdId"] ?: dict[@"adID"] ?: dict[@"adId"] ?: dict[@"listingId"] ?: dict[@"listingID"]);
         if (rawContextId.length > 0 && rawContextType.length == 0) {
             rawContextType = @"pet_ad";

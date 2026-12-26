@@ -2,15 +2,13 @@
 //  AdoptPetListScreen.swift
 //  Pure Pets
 //
-//  Category-defining Adoption Pet Discovery Experience.
-//  First-Principles Redesign: Dedicated iPhone and iPad architectures,
-//  exclusive Beiruti brand typography, 6-state resilience, and ADA-caliber craft.
+//  Adoption discovery on compact and regular widths.
 //
 
 import SwiftUI
 import UIKit
 
-// MARK: - Exclusive Typography Engine (100% Beiruti Only)
+// MARK: - Adoption typography
 
 private enum AdoptFont {
     static func bold(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font {
@@ -40,10 +38,6 @@ private enum AdoptHaptics {
     static func impactMedium() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
-
-    static func success() {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-    }
 }
 
 // MARK: - Press Style
@@ -66,9 +60,9 @@ private struct AdoptPressStyle: ButtonStyle {
 
 struct AdoptPetListScreen: View {
     @StateObject private var store = AdoptPetListStore()
+    @State private var visible = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.colorScheme) private var colorScheme
 
     var onSelectPet: (AdoptPetModel) -> Void
     var onAddPet: () -> Void
@@ -106,10 +100,15 @@ struct AdoptPetListScreen: View {
         .tint(Color.ppAdoptionInk)
         .navigationBarHidden(true)
         .onAppear {
+            visible = true
             store.startObserving()
         }
         .onDisappear {
+            visible = false
             store.stopObserving()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            if visible && store.hasOrganizationListings { store.requestRefresh() }
         }
     }
 }
@@ -167,6 +166,18 @@ private struct AdoptHeartBadge: View {
 
 private extension View {
     @ViewBuilder
+    func adoptionThumbnailWidth(scaled: CGFloat, large: Bool) -> some View {
+        if #available(iOS 17.0, *), !large {
+            // Four portraits, three gutters, and room for the selection outline.
+            self.containerRelativeFrame(.horizontal) { width, _ in
+                min(104, max(68, (width - 10 - 3 * PPSpace.md) / 4))
+            }
+        } else {
+            self.frame(width: min(scaled, 162))
+        }
+    }
+
+    @ViewBuilder
     func adoptScrollDismissesKeyboardInteractively() -> some View {
         if #available(iOS 16.0, *) {
             self.scrollDismissesKeyboard(.interactively)
@@ -177,8 +188,7 @@ private extension View {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// MARK: - iPhone Dedicated Architecture
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// MARK: - Compact adoption discovery
 
 private struct AdoptPetList_iPhone: View {
     @ObservedObject var store: AdoptPetListStore
@@ -186,134 +196,205 @@ private struct AdoptPetList_iPhone: View {
     var onAddPet: () -> Void
     var onClose: (() -> Void)?
 
-    @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    private enum Page: Equatable {
+        case portrait, directory, choosing, pair(String)
+    }
+
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var searchIsFocused: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @FocusState private var searchFocused: Bool
+    private enum ReadingTarget: Hashable { case portrait, section }
+    @AccessibilityFocusState private var readingTarget: ReadingTarget?
+    @State private var page: Page = .portrait
+    @State private var selectedID = ""
+    @State private var selectionChanged = false
+    @State private var showingFilters = false
+    @State private var draftKind = 0
+    @State private var draftGender = ""
+    @State private var didNavigate = false
+    @ScaledMetric(relativeTo: .body) private var thumbSize: CGFloat = 72
 
-    private var availableCount: Int {
-        store.pets.filter { $0.visibility == 0 }.count
+    private var large: Bool { type >= .xxxLarge }
+    private var pets: [AdoptPetModel] { store.filteredPets }
+    private var selected: AdoptPetModel? {
+        pets.first { $0.documentID == selectedID } ?? pets.first
     }
-
-    // The service returns pages without a total. Only show a total when the
-    // unfiltered page set is complete and belongs to the current query.
-    private var canShowTotal: Bool {
-        store.hasReceivedInitialSnapshot && !store.hasMore && !store.isFiltering
-            && !store.hasUnresolvedFilters && !store.isRefreshing
-            && !store.hasActiveFilters && !store.hasStaleConnectionIssue
+    private var kinds: [MainKindsModel] {
+        var seen = Set<Int>()
+        return (MainKindsArrayManager.shared().mainKindsArray as? [MainKindsModel] ?? [])
+            .filter { !$0.localizedName.isEmpty && $0.id > 0 && seen.insert($0.id).inserted }
     }
-
-    private var showsLeadCard: Bool {
-        !store.hasActiveFilters && !store.isFiltering
+    private var filterCount: Int {
+        (store.selectedKindID == 0 ? 0 : 1) + (store.selectedGender.isEmpty ? 0 : 1)
     }
-
-    private var gridColumnCount: Int {
-        dynamicTypeSize >= .xxxLarge ? 1 : 2
+    private var motion: Animation? {
+        reduceMotion ? nil : .interactiveSpring(response: 0.28, dampingFraction: 0.90)
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: PPSpace.base) {
-                discoveryHeader
-
-                if store.hasActiveFilters {
-                    activeFiltersBanner
-                }
-
-                if store.shouldShowCachedBanner {
-                    AdoptCachedBanner(store: store)
-                }
-
-                activeStateContent
-            }
-            .padding(.horizontal, PPSpace.screenMargin)
-            .padding(.top, PPSpace.base)
-            .padding(.bottom, PPSpace.xxxxl)
-        }
-        .adoptScrollDismissesKeyboardInteractively()
-        .refreshable { await store.refresh() }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            navigationHeader
-                .padding(.horizontal, PPSpace.screenMargin)
-                .padding(.vertical, PPSpace.xs)
-                .frame(maxWidth: .infinity)
-                .background(Color.homeCanvas.ignoresSafeArea(.container, edges: .top))
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(Color.ppSeparator.opacity(colorSchemeContrast == .increased ? 1 : 0.55))
-                        .frame(height: colorSchemeContrast == .increased ? 2 : 1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-        }
-    }
-
-    private var navigationHeader: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    HStack(spacing: PPSpace.sm) {
-                        backButton
-                        brandIdentity
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: PPSpace.base) {
+                    Color.clear.frame(height: 0).id("adoption.top").accessibilityHidden(true)
+                    if large || verticalSize == .compact { titleRow }
+                    if !store.discoveryPaused {
+                        searchRow
+                        if filterCount > 0 { activeFilters }
                     }
-                    addPetButton
+                    if store.shouldShowCachedBanner {
+                        AdoptCachedBanner(store: store)
+                    }
+                    if selectionChanged && !store.discoveryPaused && !pets.isEmpty {
+                        Text(PPAdoptLang("adopt_browse_expired"))
+                            .font(AdoptFont.medium(16, relativeTo: .body))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    content
                 }
-            } else {
-                HStack(spacing: PPSpace.sm) {
-                    backButton
-                    brandIdentity
-                    Spacer(minLength: PPSpace.xs)
-                    addPetButton
+                .padding(.horizontal, PPSpace.screenMargin)
+                .padding(.bottom, PPSpace.xxxxl)
+            }
+            .adoptScrollDismissesKeyboardInteractively()
+            .refreshable { await store.refresh() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !large && verticalSize != .compact {
+                    titleRow
+                        .padding(.horizontal, PPSpace.screenMargin)
+                        .padding(.top, PPSpace.xs)
+                        .background(Color.ppSurface.ignoresSafeArea(.container, edges: .top))
                 }
+            }
+            .onChange(of: page) { destination in
+                reader.scrollTo("adoption.top", anchor: .top)
+                readingTarget = destination == .portrait ? .portrait : .section
+            }
+        }
+        .background(Color.ppSurface.ignoresSafeArea())
+        .sheet(isPresented: $showingFilters) { filterSheet }
+        .onChange(of: store.discoveryPaused) { paused in
+            if paused { showingFilters = false; searchFocused = false }
+        }
+        .onAppear { didNavigate = false }
+        .onChange(of: store.filterRevision) { _ in
+            page = .portrait
+            selectedID = ""
+            selectionChanged = false
+        }
+        .onChange(of: pets.map(\.documentID)) { ids in
+            let missing = !selectedID.isEmpty && !ids.contains(selectedID)
+            let otherMissing: Bool
+            if case let .pair(other) = page { otherMissing = !ids.contains(other) }
+            else { otherMissing = false }
+            if missing || otherMissing {
+                if missing { selectedID = "" }
+                page = .portrait
+                selectionChanged = !ids.isEmpty && !store.hasUnresolvedFilters
+                if selectionChanged {
+                    UIAccessibility.post(notification: .announcement, argument: PPAdoptLang("adopt_browse_expired"))
+                }
+            } else if ids.count < 2 && !store.hasMore {
+                page = .portrait
             }
         }
     }
 
-    @ViewBuilder
-    private var backButton: some View {
-        if let onClose {
-            Button(action: {
-                searchIsFocused = false
-                AdoptHaptics.impactLight()
-                onClose()
-            }) {
-                Image(systemName: layoutDirection == .rightToLeft ? "chevron.right" : "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
+    private var titleRow: some View {
+        AdoptAdaptiveLine(stacked: large, spacing: PPSpace.xs) {
+            HStack(spacing: PPSpace.xs) {
+                if let close = onClose {
+                    Button {
+                        searchFocused = false
+                        if page == .portrait { close() } else { page = .portrait }
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(PPAdoptLang("Back"))
+                }
+                Text(PPAdoptLang("adopt_list_eyebrow"))
+                    .font(AdoptFont.bold(25, relativeTo: .title2))
                     .foregroundStyle(Color.ppTextPrimary)
-                    .frame(width: 44, height: 44)
-                    .ppNavigationControlSurface()
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+            }
+            if !store.discoveryPaused {
+                Button(action: addPet) {
+                    Label(PPAdoptLang("adopt_list_add_action"), systemImage: "plus")
+                        .font(AdoptFont.bold(16, relativeTo: .headline))
+                        .foregroundStyle(Color.ppAdoptionInk)
+                        .frame(minHeight: 44)
+                }
+                .layoutPriority(1)
+            }
+        }
+        .buttonStyle(AdoptPressStyle())
+    }
+
+    private var searchRow: some View {
+        HStack(spacing: PPSpace.sm) {
+            AdoptSearchField(
+                searchText: Binding(
+                    get: { store.searchText },
+                    set: { store.searchText = String($0.prefix(120)) }
+                ),
+                isFocused: $searchFocused, embeddedInDeck: true
+            )
+            Button {
+                searchFocused = false
+                draftKind = store.selectedKindID
+                draftGender = store.selectedGender
+                showingFilters = true
+            } label: {
+                HStack(spacing: PPSpace.xs) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 18, weight: .medium))
+                    if filterCount > 0 {
+                        Text(filterCount, format: .number).font(AdoptFont.bold(15, relativeTo: .body))
+                    }
+                }
+                .foregroundStyle(filterCount > 0 ? Color.ppAdoptionInk : Color.ppTextPrimary)
+                .padding(.horizontal, PPSpace.sm)
+                .frame(minWidth: 46, minHeight: 46)
+                .background(filterCount > 0 ? Color.ppAdoptionSoftSurface : Color.ppSecondarySurface,
+                            in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
             }
             .buttonStyle(AdoptPressStyle())
-            .accessibilityLabel(PPAdoptLang("Back"))
+            .accessibilityLabel(PPAdoptLang("adopt_browse_filters"))
+            .accessibilityValue(Text(filterCount, format: .number))
+            .accessibilityIdentifier("adoption.filters")
         }
     }
 
-    private var brandIdentity: some View {
-        HStack(spacing: PPSpace.xs) {
-            Image(systemName: "heart.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.ppAdoptionInk)
-                .accessibilityHidden(true)
-            Text(PPAdoptLang("adopt_list_eyebrow"))
-                .font(AdoptFont.bold(18, relativeTo: .headline))
-                .foregroundStyle(Color.ppTextPrimary)
+    private var activeFilters: some View {
+        AdoptAdaptiveLine(stacked: large, spacing: PPSpace.sm) {
+            if store.selectedKindID != 0 {
+                let name = kinds.first { $0.id == store.selectedKindID }?.localizedName
+                removeOption(name ?? PPAdoptLang("species")) {
+                    store.setBrowseFilters(kind: 0, gender: store.selectedGender)
+                }
+            }
+            if !store.selectedGender.isEmpty {
+                removeOption(PPAdoptGenderLabel(store.selectedGender)) {
+                    store.setBrowseFilters(kind: store.selectedKindID, gender: "")
+                }
+            }
         }
-        .accessibilityElement(children: .combine)
     }
 
-    private var addPetButton: some View {
-        Button(action: {
-            searchIsFocused = false
-            AdoptHaptics.impactLight()
-            onAddPet()
-        }) {
+    private func removeOption(_ name: String, action: @escaping () -> Void) -> some View {
+        Button {
+            searchFocused = false
+            action()
+        } label: {
             HStack(spacing: PPSpace.xs) {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text(PPAdoptLang("adopt_list_add_action"))
-                    .font(AdoptFont.bold(15, relativeTo: .headline))
+                Text(name).font(AdoptFont.bold(15, relativeTo: .subheadline))
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(Color.ppAdoptionInk)
             .padding(.horizontal, PPSpace.md)
@@ -321,194 +402,585 @@ private struct AdoptPetList_iPhone: View {
             .background(Color.ppAdoptionSoftSurface, in: Capsule())
         }
         .buttonStyle(AdoptPressStyle())
-    }
-
-    private var discoveryHeader: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                Text(PPAdoptLang("adopt_list_title"))
-                    .font(AdoptFont.bold(28, relativeTo: .largeTitle))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-
-                if canShowTotal {
-                    Text(String(format: PPAdoptLang("adopt_list_count_format"), availableCount))
-                        .font(AdoptFont.medium(14, relativeTo: .subheadline))
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-            }
-
-            AdoptSearchField(
-                searchText: $store.searchText,
-                isFocused: $searchIsFocused,
-                embeddedInDeck: true
-            )
-
-            VStack(alignment: .leading, spacing: PPSpace.md) {
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    filterLabel("species")
-                    speciesSelectorBar
-                }
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    filterLabel("gender")
-                    genderSelectorBar
-                }
-            }
-        }
-    }
-
-    private func filterLabel(_ key: String) -> some View {
-        Text(PPAdoptLang(key))
-            .font(AdoptFont.medium(14, relativeTo: .subheadline))
-            .foregroundStyle(Color.ppTextSecondary)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private var speciesSelectorBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: PPSpace.xs) {
-                speciesChip(
-                    title: PPAdoptLang("All"),
-                    symbol: "square.grid.2x2.fill",
-                    count: canShowTotal ? availableCount : nil,
-                    isSelected: store.selectedKindID == 0
-                ) {
-                    if store.selectedKindID != 0 {
-                        store.selectedKindID = 0
-                    }
-                }
-
-                if let kinds = MainKindsArrayManager.shared().mainKindsArray as? [MainKindsModel] {
-                    ForEach(kinds, id: \.id) { kind in
-                        let name = kind.localizedName
-                        if !name.isEmpty {
-                            let count = canShowTotal
-                                ? store.pets.filter { $0.visibility == 0 && $0.kindID == kind.id }.count
-                                : nil
-                            speciesChip(
-                                title: name,
-                                symbol: symbolForKind(name: name),
-                                count: count,
-                                isSelected: store.selectedKindID == kind.id
-                            ) {
-                                if store.selectedKindID != kind.id {
-                                    store.selectedKindID = kind.id
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func speciesChip(
-        title: String,
-        symbol: String,
-        count: Int?,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: {
-            searchIsFocused = false
-            AdoptHaptics.selection()
-            action()
-        }) {
-            HStack(spacing: PPSpace.xs) {
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(AdoptFont.bold(15, relativeTo: .subheadline))
-                if let count, count > 0 {
-                    Text("\(count)")
-                        .font(AdoptFont.medium(13, relativeTo: .caption))
-                }
-            }
-            .foregroundStyle(isSelected ? Color.ppAdoptionInk : Color.ppTextSecondary)
-            .padding(.horizontal, PPSpace.md)
-            .frame(minHeight: 44)
-            .background(isSelected ? Color.ppAdoptionSoftSurface : Color.ppSurface, in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(
-                        isSelected ? Color.ppAdoptionInk.opacity(0.6) : Color.ppBorder.opacity(0.7),
-                        lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.8
-                    )
-                    .allowsHitTesting(false)
-            }
-        }
-        .buttonStyle(AdoptPressStyle())
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isSelected)
-        .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var genderSelectorBar: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(spacing: PPSpace.xs) { genderChips }
-            } else {
-                HStack(spacing: 2) { genderChips }
-            }
-        }
-        .padding(3)
-        .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+        .accessibilityLabel(String(format: PPAdoptLang("adopt_browse_remove"), name))
     }
 
     @ViewBuilder
-    private var genderChips: some View {
-        genderChip(title: PPAdoptLang("All"), value: "")
-        genderChip(title: PPAdoptLang("Male"), value: "male")
-        genderChip(title: PPAdoptLang("Female"), value: "female")
+    private var filterSheet: some View {
+        if #available(iOS 16.0, *), !large, verticalSize != .compact {
+            filterForm
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        } else {
+            filterForm
+        }
     }
 
-    private func genderChip(title: String, value: String) -> some View {
-        let selected = store.selectedGender == value
-        return Button(action: {
-            searchIsFocused = false
-            guard !selected else { return }
-            AdoptHaptics.selection()
-            store.selectedGender = value
-        }) {
-            Text(title)
-                .font(AdoptFont.bold(15, relativeTo: .subheadline))
-                .foregroundStyle(selected ? Color.ppAdoptionInk : Color.ppTextSecondary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(
-                    selected ? Color.ppSurface : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 13, style: .continuous)
-                )
-                .overlay {
-                    if selected && colorSchemeContrast == .increased {
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .strokeBorder(Color.ppAdoptionInk, lineWidth: 1.5)
+    // Only label counts when the service has returned the entire unfiltered set.
+    private func kindTitle(_ name: String, id: Int) -> String {
+        guard store.hasReceivedInitialSnapshot, !store.hasMore, !store.isFiltering,
+              !store.hasActiveFilters, !store.isRefreshing, !store.shouldShowCachedBanner,
+              draftGender.isEmpty else { return name }
+        let count = id == 0 ? pets.count : pets.filter { $0.kindID == id }.count
+        return String(format: PPAdoptLang("adopt_browse_kind_count"), name, count)
+    }
+
+    private var filterForm: some View {
+        let scrollActions = large || verticalSize == .compact
+        return VStack(spacing: PPSpace.sm) {
+            if !scrollActions { filterTitle }
+            ScrollView {
+                if scrollActions { filterTitle }
+                VStack(alignment: .leading, spacing: PPSpace.md) {
+                    sectionLabel(PPAdoptLang("species"))
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: large ? 240 : 104), spacing: PPSpace.sm)]) {
+                        choice(kindTitle(PPAdoptLang("All"), id: 0), selected: draftKind == 0) { draftKind = 0 }
+                        ForEach(kinds, id: \.id) { item in
+                            choice(kindTitle(item.localizedName, id: item.id), selected: item.id == draftKind) { draftKind = item.id }
+                        }
+                    }
+                    sectionLabel(PPAdoptLang("gender")).padding(.top, PPSpace.sm)
+                    AdoptAdaptiveLine(stacked: large, spacing: PPSpace.sm) {
+                        choice(PPAdoptLang("All"), selected: draftGender.isEmpty) { draftGender = "" }
+                        choice(PPAdoptLang("Male"), selected: draftGender == "male") { draftGender = "male" }
+                        choice(PPAdoptLang("Female"), selected: draftGender == "female") { draftGender = "female" }
                     }
                 }
+                .padding(.vertical, PPSpace.md)
+                if scrollActions { filterActions }
+            }
+            if !scrollActions { filterActions }
         }
         .buttonStyle(AdoptPressStyle())
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .foregroundStyle(Color.ppTextPrimary)
+        .padding(PPSpace.screenMargin)
+        .background(Color.ppSurface.ignoresSafeArea())
     }
 
-    private var activeFiltersBanner: some View {
-        HStack(spacing: PPSpace.sm) {
-            if !store.isFiltering && !store.hasMore && !store.hasUnresolvedFilters && !store.hasStaleConnectionIssue {
-                Text(String(format: PPAdoptLang("adopt_list_filtered_count_format"), store.filteredPets.count))
-                    .font(AdoptFont.medium(14, relativeTo: .subheadline))
-                    .foregroundStyle(Color.ppTextSecondary)
+    private var filterTitle: some View {
+        HStack {
+            Text(PPAdoptLang("adopt_browse_filters"))
+                .font(AdoptFont.bold(23, relativeTo: .title2))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: PPSpace.sm)
+            Button { showingFilters = false } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 44, height: 44)
             }
-            Spacer(minLength: 0)
-            Button(action: {
-                searchIsFocused = false
-                AdoptHaptics.selection()
-                store.clearFilters()
-            }) {
-                Text(PPAdoptLang("ClearFilters"))
-                    .font(AdoptFont.bold(14, relativeTo: .subheadline))
+            .accessibilityLabel(PPAdoptLang("Cancel"))
+        }
+    }
+
+    private var filterActions: some View {
+        AdoptAdaptiveLine(stacked: large, spacing: PPSpace.sm) {
+            Button {
+                store.setBrowseFilters(kind: draftKind, gender: draftGender)
+                showingFilters = false
+            } label: {
+                primaryText(PPAdoptLang("adopt_browse_apply"))
+            }
+            Button {
+                draftKind = 0
+                draftGender = ""
+            } label: {
+                Text(PPAdoptLang("adopt_browse_reset"))
+                    .font(AdoptFont.bold(16, relativeTo: .headline))
+                    .foregroundStyle(Color.ppAdoptionInk)
+                    .padding(.horizontal, PPSpace.md)
+                    .frame(minHeight: 44)
+            }
+            .layoutPriority(1)
+        }
+    }
+
+    private func choice(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            guard !selected else { return }
+            AdoptHaptics.selection()
+            action()
+        } label: {
+            HStack(spacing: PPSpace.xs) {
+                if selected { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)) }
+                Text(title)
+                    .font(AdoptFont.bold(16, relativeTo: .body))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(selected ? Color.ppAdoptionInk : Color.ppTextPrimary)
+            .padding(PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(selected ? Color.ppAdoptionSoftSurface : Color.ppSecondarySurface,
+                        in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
+        }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var content: some View {
+        if store.isFiltering || (store.isLoading && store.pets.isEmpty) || (store.hasUnresolvedFilters && store.errorMessage == nil) {
+            loading
+        } else if (store.isOffline || store.errorMessage != nil) && (pets.isEmpty || store.hasUnresolvedFilters) {
+            AdoptPetStatePanel(
+                symbol: store.isOffline ? "wifi.slash" : "exclamationmark.triangle",
+                tint: .ppWarning, title: PPAdoptLang("adopt_list_error_title"),
+                message: PPAdoptLang(store.isOffline ? "adopt_list_error_subtitle" : "adopt_browse_retry_message"),
+                primaryTitle: PPAdoptLang("Retry"), primarySymbol: "arrow.clockwise",
+                primaryAction: { store.requestRefresh() }
+            )
+        } else if store.discoveryPaused {
+            AdoptPetStatePanel(
+                symbol: "clock", tint: .ppAdoptionInk,
+                title: PPAdoptLang("adopt_browse_unavailable"),
+                message: PPAdoptLang("community_unavailable_message"),
+                primaryTitle: PPAdoptLang("Retry"), primarySymbol: "arrow.clockwise",
+                primaryAction: { store.requestRefresh() }
+            )
+        } else if let current = selected {
+            switch page {
+            case .directory:
+                directory(current, choosing: false)
+            case .choosing:
+                if current.documentID == selectedID { directory(current, choosing: true) }
+                else { portrait(current) }
+            case let .pair(otherID):
+                if current.documentID == selectedID, otherID != current.documentID,
+                   let other = pets.first(where: { $0.documentID == otherID }) {
+                    comparison(current, other)
+                } else { portrait(current) }
+            case .portrait:
+                portrait(current)
+            }
+        } else if store.hasMore {
+            AdoptPageControl(store: store)
+        } else if store.hasActiveFilters {
+            AdoptPetStatePanel(
+                symbol: "magnifyingglass", tint: .ppAdoptionInk,
+                title: PPAdoptLang("adopt_list_no_results_title"),
+                message: PPAdoptLang("adopt_list_no_results_subtitle"),
+                primaryTitle: PPAdoptLang("adopt_browse_show_all"), primarySymbol: "arrow.counterclockwise",
+                primaryAction: { searchFocused = false; store.clearFilters() }
+            )
+        } else {
+            AdoptPetStatePanel(
+                symbol: "pawprint", tint: .ppAdoptionInk, title: PPAdoptLang("adopt_list_empty_title"),
+                message: PPAdoptLang("adopt_list_empty_subtitle"),
+                primaryTitle: PPAdoptLang("adopt_list_add_action"), primarySymbol: "plus", primaryAction: addPet
+            )
+        }
+    }
+
+    private var loading: some View {
+        VStack(alignment: .leading, spacing: PPSpace.base) {
+            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                .fill(Color.ppSecondarySurface)
+                .aspectRatio(1.56, contentMode: .fit)
+                .overlay { ProgressView().tint(Color.ppAdoptionInk) }
+            ForEach([0.47, 0.80, 0.62] as [CGFloat], id: \.self) { width in
+                GeometryReader { bounds in
+                    Capsule().fill(Color.ppSecondarySurface).frame(width: bounds.size.width * width)
+                }
+                .frame(height: 16)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(PPAdoptLang("adopt_list_loading"))
+    }
+
+    private func portrait(_ pet: AdoptPetModel) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.base) {
+            AdoptPetLeadCard(
+                pet: pet, pets: pets, cached: store.shouldShowCachedBanner,
+                onSelect: select, onOpen: open
+            )
+            .accessibilityFocused($readingTarget, equals: .portrait)
+            AdoptAdaptiveLine(stacked: large, spacing: PPSpace.sm) {
+                profileButton(pet)
+                if pets.count > 1 {
+                    Button {
+                        enter(.choosing, from: pet)
+                    } label: {
+                        Label(PPAdoptLang("adopt_browse_compare"), systemImage: "rectangle.split.2x1")
+                            .font(AdoptFont.bold(16, relativeTo: .headline))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .padding(.horizontal, PPSpace.base)
+                            .padding(.vertical, PPSpace.sm)
+                            .frame(minWidth: 118, maxWidth: large ? CGFloat.infinity : nil, minHeight: 50)
+                            .background(Color.ppSecondarySurface,
+                                        in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                    }
+                    .buttonStyle(AdoptPressStyle())
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("adoption.compare")
+                }
+            }
+            if pets.count > 1 {
+                Divider().padding(.top, PPSpace.xs)
+                sectionHeader(countTitle, action: PPAdoptLang("adopt_browse_see_all"), symbol: "list.bullet") {
+                    enter(.directory, from: pet)
+                }
+                filmstrip(pet)
+            } else if store.hasMore {
+                AdoptPageControl(store: store)
+            }
+        }
+    }
+
+    private var countTitle: String {
+        if store.hasMore || store.shouldShowCachedBanner || store.isRefreshing {
+            return PPAdoptLang("adopt_browse_pets")
+        }
+        return String(format: PPAdoptLang("adopt_browse_count"), pets.count)
+    }
+
+    private func filmstrip(_ current: AdoptPetModel) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: PPSpace.md) {
+                    ForEach(pets, id: \.documentID) { pet in
+                        let active = pet.documentID == current.documentID
+                        Button { select(pet) } label: {
+                            VStack(spacing: PPSpace.sm) {
+                                AdoptPortrait(pet: pet, small: true)
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: PPCorner.medium + 3, style: .continuous)
+                                            .strokeBorder(active ? Color.ppAdoptionInk : Color.clear,
+                                                          lineWidth: contrast == .increased ? 3 : 2)
+                                            .padding(-4)
+                                    }
+                                Text(adoptPetTitle(pet))
+                                    .font(AdoptFont.bold(16, relativeTo: .subheadline))
+                                    .foregroundStyle(active ? Color.ppAdoptionInk : Color.ppTextPrimary)
+                                    .lineLimit(large ? nil : 2)
+                            }
+                            .adoptionThumbnailWidth(scaled: thumbSize, large: large)
+                        }
+                        .id(pet.documentID)
+                        .buttonStyle(AdoptPressStyle())
+                        .accessibilityLabel(cardAccessibilityLabel(for: pet, cached: store.shouldShowCachedBanner))
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                        .onAppear { store.loadNextIfNeeded(current: pet) }
+                    }
+                    AdoptPageControl(store: store)
+                }
+                .padding(5)
+            }
+            .onChange(of: current.documentID) { value in
+                withAnimation(motion) { proxy.scrollTo(value) }
+            }
+            .onAppear { proxy.scrollTo(current.documentID) }
+        }
+    }
+
+    private func directory(_ current: AdoptPetModel, choosing: Bool) -> some View {
+        LazyVStack(alignment: .leading, spacing: PPSpace.sm) {
+            sectionHeader(
+                choosing ? PPAdoptLang("adopt_browse_choose") : countTitle,
+                action: PPAdoptLang(choosing ? "Cancel" : "adopt_browse_portraits"),
+                symbol: choosing ? nil : "square.grid.2x2"
+            ) { page = .portrait }
+
+            if choosing {
+                petRow(current, selected: true)
+                    .padding(.horizontal, PPSpace.md)
+                    .background(Color.ppAdoptionSoftSurface,
+                                in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isSelected)
+            }
+
+            ForEach(pets, id: \.documentID) { pet in
+                if !choosing || pet.documentID != current.documentID {
+                    Button {
+                        if choosing {
+                            enter(.pair(pet.documentID), from: current)
+                        } else {
+                            open(pet)
+                        }
+                    } label: {
+                        petRow(pet, selected: false)
+                    }
+                    .buttonStyle(AdoptPressStyle())
+                    .accessibilityLabel(cardAccessibilityLabel(for: pet, cached: store.shouldShowCachedBanner))
+                    .accessibilityHint(PPAdoptLang(choosing ? "adopt_browse_compare_hint" : "adopt_list_open_profile_hint"))
+                    .onAppear { store.loadNextIfNeeded(current: pet) }
+                    Divider()
+                }
+            }
+            AdoptPageControl(store: store)
+        }
+    }
+
+    private func petRow(_ pet: AdoptPetModel, selected: Bool) -> some View {
+        AdoptAdaptiveLine(stacked: large, spacing: PPSpace.md) {
+            AdoptPortrait(pet: pet, small: true)
+                .frame(width: 82, height: 82)
+                .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                Text(adoptPetTitle(pet))
+                    .font(AdoptFont.bold(20, relativeTo: .headline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                let facts = adoptBrowseFacts(pet)
+                if !facts.isEmpty {
+                    Text(facts)
+                        .font(AdoptFont.medium(15, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+                let location = adoptBrowseValue(pet.mCityName)
+                if !location.isEmpty {
+                    Text(location)
+                        .font(AdoptFont.medium(15, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !large || selected {
+                Image(systemName: selected ? "checkmark" : "chevron.forward")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(selected ? Color.ppAdoptionInk : Color.ppTextSecondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, PPSpace.xs)
+        .contentShape(Rectangle())
+        .multilineTextAlignment(.leading)
+    }
+
+    private func comparison(_ first: AdoptPetModel, _ second: AdoptPetModel) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            sectionHeader(PPAdoptLang("adopt_browse_pair"), action: PPAdoptLang("Done")) { page = .portrait }
+            if large {
+                comparisonHeader(first)
+                profileButton(first)
+                comparisonHeader(second)
+                profileButton(second)
+            } else {
+                // Separate rows keep both actions aligned if only one name wraps.
+                HStack(alignment: .top, spacing: PPSpace.md) {
+                    comparisonHeader(first)
+                    comparisonHeader(second)
+                }
+                HStack(spacing: PPSpace.md) {
+                    profileButton(first)
+                    profileButton(second)
+                }
+            }
+
+            compareField("adopt_browse_breed", first, second, value: adoptBrowseBreed)
+            compareField("adopt_browse_age", first, second) { PPAdoptFormattedAge(months: $0.ageMonths) }
+            compareField("gender", first, second) { PPAdoptGenderLabel($0.gender) }
+            compareField("adopt_browse_place", first, second) { $0.mCityName }
+
+            Button { page = .choosing } label: {
+                Text(PPAdoptLang("adopt_browse_change"))
+                    .font(AdoptFont.bold(16, relativeTo: .headline))
+                    .foregroundStyle(Color.ppAdoptionInk)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(AdoptPressStyle())
+        }
+    }
+
+    private func comparisonHeader(_ pet: AdoptPetModel) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            AdoptPortrait(pet: pet, small: false)
+                .aspectRatio(large ? 1.8 : 1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+            Text(adoptPetTitle(pet))
+                .font(AdoptFont.bold(21, relativeTo: .headline))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func compareField(_ field: String, _ first: AdoptPetModel, _ second: AdoptPetModel,
+                              value: (AdoptPetModel) -> String) -> some View {
+        VStack(spacing: PPSpace.sm) {
+            Divider()
+            Text(PPAdoptLang(field))
+                .font(AdoptFont.bold(15, relativeTo: .subheadline))
+                .foregroundStyle(Color.ppTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            AdoptAdaptiveLine(stacked: large, spacing: PPSpace.md) {
+                comparisonValue(first, value: value(first))
+                comparisonValue(second, value: value(second))
+            }
+            .overlay {
+                if !large {
+                    Rectangle().fill(Color.ppSeparator).frame(width: 1)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    private func comparisonValue(_ pet: AdoptPetModel, value: String) -> some View {
+        let trimmed = adoptBrowseValue(value)
+        let fact = trimmed.isEmpty ? PPAdoptLang("adopt_browse_unknown") : trimmed
+        let spoken = [adoptPetTitle(pet), fact].joined(separator: " · ")
+        return Text(large ? spoken : fact)
+            .font(AdoptFont.medium(17, relativeTo: .body))
+            .foregroundStyle(Color.ppTextPrimary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel(spoken)
+    }
+
+    private func primaryText(_ title: String, forward: Bool = false) -> some View {
+        HStack(spacing: PPSpace.sm) {
+            Text(title)
+                .font(AdoptFont.bold(17, relativeTo: .headline))
+                .fixedSize(horizontal: false, vertical: true)
+            if forward && !large {
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 14, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(Color.white)
+        .padding(PPSpace.sm)
+        .frame(maxWidth: .infinity, minHeight: 50)
+        .background(Color.ppAdoptionPrimary, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+    }
+
+    private func profileButton(_ pet: AdoptPetModel) -> some View {
+        Button { open(pet) } label: {
+            primaryText(PPAdoptLang("adopt_list_view_profile"), forward: true)
+        }
+        .buttonStyle(AdoptPressStyle())
+        .accessibilityLabel([PPAdoptLang("adopt_list_view_profile"), adoptPetTitle(pet)].joined(separator: " · "))
+        .accessibilityIdentifier("adoption.profile.\(pet.documentID)")
+    }
+
+    private func sectionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(AdoptFont.bold(21, relativeTo: .title3))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func sectionHeader(_ title: String, action: String, symbol: String? = nil,
+                               perform: @escaping () -> Void) -> some View {
+        AdoptAdaptiveLine(stacked: large, spacing: PPSpace.sm) {
+            sectionLabel(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityFocused($readingTarget, equals: .section)
+            Button(action: perform) {
+                HStack(spacing: PPSpace.xs) {
+                    if let symbol {
+                        Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).accessibilityHidden(true)
+                    }
+                    Text(action).font(AdoptFont.bold(16, relativeTo: .headline))
+                }
+                .foregroundStyle(Color.ppAdoptionInk)
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            .layoutPriority(1)
+            .buttonStyle(AdoptPressStyle())
+        }
+    }
+
+    private func enter(_ destination: Page, from pet: AdoptPetModel) {
+        guard !store.hasUnresolvedFilters, pets.contains(where: { $0.documentID == pet.documentID }) else { return }
+        selectionChanged = false
+        selectedID = pet.documentID
+        searchFocused = false
+        AdoptHaptics.selection()
+        page = destination
+    }
+
+    private func select(_ pet: AdoptPetModel) {
+        guard !store.hasUnresolvedFilters, selected?.documentID != pet.documentID,
+              pets.contains(where: { $0.documentID == pet.documentID }) else { return }
+        selectionChanged = false
+        searchFocused = false
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+            selectedID = pet.documentID
+        }
+        AdoptHaptics.selection()
+        store.loadNextIfNeeded(current: pet)
+    }
+
+    private func open(_ pet: AdoptPetModel) {
+        guard !didNavigate, !store.hasUnresolvedFilters,
+              let model = pets.first(where: { $0.documentID == pet.documentID }) else { return }
+        didNavigate = true
+        searchFocused = false
+        if page == .portrait { selectedID = model.documentID }
+        AdoptHaptics.impactLight()
+        store.preserveProfileContext(for: model)
+        onSelectPet(model)
+        // A host can reject navigation. Do not leave the screen locked.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { didNavigate = false }
+    }
+
+    private func addPet() {
+        guard !didNavigate, !store.discoveryPaused else { return }
+        didNavigate = true
+        searchFocused = false
+        store.revalidateAfterAdding()
+        onAddPet()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { didNavigate = false }
+    }
+}
+
+// Keep a single source of view order when content reflows on iOS 15.
+private struct AdoptAdaptiveLine<Content: View>: View {
+    let stacked: Bool
+    let spacing: CGFloat
+    private let content: Content
+
+    init(stacked: Bool, spacing: CGFloat, @ViewBuilder content: () -> Content) {
+        self.stacked = stacked
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    var body: some View {
+        if stacked {
+            VStack(alignment: .leading, spacing: spacing) { content }
+        } else {
+            HStack(alignment: .center, spacing: spacing) { content }
+        }
+    }
+}
+
+private func adoptBrowseValue(_ raw: String) -> String {
+    let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    switch value.lowercased() {
+    case "-", "—", "unknown", "unspecified", "not_specified", "null": return ""
+    default: return value
+    }
+}
+
+private func adoptBrowseBreed(_ pet: AdoptPetModel) -> String {
+    let breed = adoptBrowseValue(pet.mBreedName)
+    return breed.isEmpty ? adoptBrowseValue(pet.mKindName) : breed
+}
+
+private func adoptBrowseFacts(_ pet: AdoptPetModel) -> String {
+    [adoptBrowseBreed(pet), PPAdoptFormattedAge(months: pet.ageMonths), adoptBrowseValue(PPAdoptGenderLabel(pet.gender))]
+        .filter { !$0.isEmpty }
+        .joined(separator: " · ")
+}
+
+private struct AdoptPageControl: View {
+    @ObservedObject var store: AdoptPetListStore
+
+    var body: some View {
+        if store.isLoadingMore {
+            ProgressView()
+                .frame(minWidth: 52, minHeight: 52)
+                .accessibilityLabel(PPAdoptLang("adopt_list_loading"))
+        } else if store.hasMore {
+            Button { store.requestNextPage() } label: {
+                Text(PPAdoptLang(store.errorMessage == nil ? "adopt_browse_more" : "Retry"))
+                    .font(AdoptFont.bold(16, relativeTo: .body))
                     .foregroundStyle(Color.ppAdoptionInk)
                     .padding(.horizontal, PPSpace.sm)
                     .frame(minHeight: 44)
@@ -516,127 +988,39 @@ private struct AdoptPetList_iPhone: View {
             .buttonStyle(AdoptPressStyle())
         }
     }
+}
 
-    @ViewBuilder
-    private var activeStateContent: some View {
-        if store.isFiltering && !store.pets.isEmpty {
-            ProgressView(PPAdoptLang("adopt_list_refreshing"))
-                .frame(maxWidth: .infinity, minHeight: 120)
-        } else if store.isFiltering || (store.isLoading && store.pets.isEmpty) {
-            AdoptPetSkeletonView(isPad: false)
-                .accessibilityLabel(PPAdoptLang("adopt_list_loading"))
-        } else if store.isOffline && (store.pets.isEmpty || store.hasUnresolvedFilters) {
-            AdoptPetStatePanel(
-                symbol: "wifi.slash",
-                tint: .ppWarning,
-                title: PPAdoptLang("adopt_list_error_title"),
-                message: PPAdoptLang("adopt_list_error_subtitle"),
-                primaryTitle: PPAdoptLang("Retry"),
-                primarySymbol: "arrow.clockwise",
-                primaryAction: { store.requestRefresh() }
-            )
-        } else if let error = store.errorMessage, store.pets.isEmpty || store.hasUnresolvedFilters {
-            AdoptPetStatePanel(
-                symbol: "exclamationmark.triangle",
-                tint: .ppError,
-                title: PPAdoptLang("adopt_list_error_title"),
-                message: error,
-                primaryTitle: PPAdoptLang("Retry"),
-                primarySymbol: "arrow.clockwise",
-                primaryAction: { store.requestRefresh() }
-            )
-        } else if store.filteredPets.isEmpty && store.hasActiveFilters {
-            AdoptPetStatePanel(
-                symbol: "magnifyingglass",
-                tint: .ppAdoptionPrimary,
-                title: PPAdoptLang("adopt_list_no_results_title"),
-                message: PPAdoptLang("adopt_list_no_results_subtitle"),
-                primaryTitle: PPAdoptLang("ClearFilters"),
-                primarySymbol: "arrow.counterclockwise",
-                primaryAction: {
-                    searchIsFocused = false
-                    store.clearFilters()
-                }
-            )
-        } else if store.pets.isEmpty {
-            AdoptPetStatePanel(
-                symbol: "heart",
-                tint: .ppAdoptionPrimary,
-                title: PPAdoptLang("adopt_list_empty_title"),
-                message: PPAdoptLang("adopt_list_empty_subtitle"),
-                primaryTitle: PPAdoptLang("adopt_list_add_action"),
-                primarySymbol: "plus",
-                primaryAction: {
-                    searchIsFocused = false
-                    onAddPet()
-                }
-            )
-        } else {
-            populatedContent
-        }
-    }
+private struct AdoptPortrait: View {
+    let pet: AdoptPetModel
+    let small: Bool
 
-    private var populatedContent: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            let leadPet = showsLeadCard ? store.filteredPets.first : nil
-            if let leadPet {
-                Button(action: {
-                    searchIsFocused = false
-                    AdoptHaptics.impactLight()
-                    onSelectPet(leadPet)
-                }) {
-                    AdoptPetLeadCard(pet: leadPet, usesSplitLayout: false)
-                }
-                .buttonStyle(AdoptPressStyle(pressedScale: 0.985))
-                .accessibilityLabel(cardAccessibilityLabel(for: leadPet))
-                .accessibilityHint(PPAdoptLang("adopt_list_open_profile_hint"))
-                .onAppear { store.loadNextIfNeeded(current: leadPet) }
-            }
-
-            let companions = leadPet == nil ? Array(store.filteredPets) : Array(store.filteredPets.dropFirst())
-            if !companions.isEmpty {
-                if leadPet != nil {
-                    Text(PPAdoptLang("adopt_list_more_title"))
-                        .font(AdoptFont.bold(20, relativeTo: .title3))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.top, PPSpace.xs)
-                }
-
-                LazyVGrid(
-                    columns: Array(
-                        repeating: GridItem(.flexible(minimum: 0), spacing: PPSpace.sm, alignment: .top),
-                        count: gridColumnCount
-                    ),
-                    spacing: PPSpace.sm
-                ) {
-                    ForEach(companions, id: \.documentID) { pet in
-                        Button(action: {
-                            searchIsFocused = false
-                            AdoptHaptics.impactLight()
-                            onSelectPet(pet)
-                        }) {
-                            AdoptPetCompanionCard(pet: pet, isCompact: true)
-                        }
-                        .buttonStyle(AdoptPressStyle(pressedScale: 0.985))
-                        .accessibilityLabel(cardAccessibilityLabel(for: pet))
-                        .accessibilityHint(PPAdoptLang("adopt_list_open_profile_hint"))
-                        .onAppear { store.loadNextIfNeeded(current: pet) }
+    var body: some View {
+        Color.ppSecondarySurface.overlay {
+            if adoptPetCoverSource(pet) != nil {
+                AdoptPetMediaView(pet: pet)
+            } else {
+                ZStack(alignment: .top) {
+                    PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)
+                    if !small {
+                        Text(PPAdoptLang("adopt_detail_media_unavailable"))
+                            .font(AdoptFont.medium(13, relativeTo: .caption))
+                            .foregroundStyle(Color("PPPeekabooInitial"))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, PPSpace.md)
+                            .padding(.vertical, 6)
+                            .background(Color.ppSurface.opacity(0.84), in: Capsule())
+                            .padding(.top, PPSpace.md)
+                            .lineLimit(2)
                     }
                 }
             }
-
-            if store.isLoadingMore {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, PPSpace.sm)
-                    .accessibilityLabel(PPAdoptLang("adopt_list_loading"))
-            }
         }
+        .clipped()
+        .accessibilityHidden(true)
     }
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 // MARK: - iPad Dedicated Architecture (Adaptive 2-Pane Studio)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -775,6 +1159,7 @@ private struct AdoptPetList_iPad: View {
                     )
                 }
                 .buttonStyle(AdoptPressStyle())
+                .disabled(store.discoveryPaused)
                 .keyboardShortcut("n", modifiers: .command)
             }
         }
@@ -1065,10 +1450,18 @@ private struct AdoptPetCanvasGallery: View {
 
                 // Grid Content States
                 Group {
-                    if store.isLoading && store.pets.isEmpty {
-                        AdoptPetSkeletonView(isPad: true)
+                    if store.isFiltering || (store.isLoading && store.pets.isEmpty) {
+                        AdoptPetSkeletonView()
                             .padding(.horizontal, PPSpace.xl)
-                    } else if store.isOffline && store.pets.isEmpty {
+                    } else if store.discoveryPaused {
+                        AdoptPetStatePanel(
+                            symbol: "clock", tint: .ppAdoptionInk,
+                            title: PPAdoptLang("adopt_browse_unavailable"),
+                            message: PPAdoptLang("community_unavailable_message"),
+                            primaryTitle: PPAdoptLang("Retry"), primarySymbol: "arrow.clockwise",
+                            primaryAction: { store.requestRefresh() }
+                        )
+                    } else if (store.isOffline || store.errorMessage != nil) && (store.pets.isEmpty || store.hasUnresolvedFilters) {
                         AdoptPetStatePanel(
                             symbol: "wifi.slash",
                             tint: .ppWarning,
@@ -1079,7 +1472,9 @@ private struct AdoptPetCanvasGallery: View {
                             primaryAction: { store.requestRefresh() }
                         )
                         .padding(.horizontal, PPSpace.xl)
-                    } else if store.pets.isEmpty {
+                    } else if store.filteredPets.isEmpty && store.hasMore {
+                        AdoptPageControl(store: store)
+                    } else if store.pets.isEmpty && !store.hasActiveFilters {
                         AdoptPetStatePanel(
                             symbol: "heart.circle.fill",
                             tint: .ppAdoptionPrimary,
@@ -1104,6 +1499,7 @@ private struct AdoptPetCanvasGallery: View {
                     } else {
                         ipadCardsGrid
                             .padding(.horizontal, PPSpace.xl)
+                        if store.hasMore { AdoptPageControl(store: store) }
                     }
                 }
 
@@ -1127,10 +1523,7 @@ private struct AdoptPetCanvasGallery: View {
                     AdoptHaptics.impactLight()
                     onSelectPet(pet)
                 }) {
-                    AdoptPetCompanionCard(
-                        pet: pet,
-                        isCompact: false
-                    )
+                    AdoptPetCompanionCard(pet: pet)
                 }
                 .buttonStyle(AdoptPressStyle(pressedScale: 0.985))
                 .hoverEffect(.lift)
@@ -1142,413 +1535,252 @@ private struct AdoptPetCanvasGallery: View {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// MARK: - Components: Lead Pet Card ("First Hello")
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// MARK: - Portrait, metadata and public listing context
 
 private struct AdoptPetLeadCard: View {
     let pet: AdoptPetModel
-    let usesSplitLayout: Bool
+    let pets: [AdoptPetModel]
+    let cached: Bool
+    let onSelect: (AdoptPetModel) -> Void
+    let onOpen: (AdoptPetModel) -> Void
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var vertical
+    @State private var expandedID: String?
 
-    private var trimmedDetails: String {
-        pet.details.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var selection: Binding<String> {
+        Binding(get: { pet.documentID }, set: { id in
+            if let newPet = pets.first(where: { $0.documentID == id }) { onSelect(newPet) }
+        })
     }
 
-    private var verifiedOrganizationTitle: String? {
-        guard pet.organizationVerified else { return nil }
-        let name = pet.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? PPAdoptLang("community_verified_organization") : name
+    private var location: String { adoptBrowseValue(pet.mCityName) }
+
+    private var sourceName: String {
+        let organization = pet.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !organization.isEmpty { return organization }
+        if pet.organizationVerified { return PPAdoptLang("community_verified_organization") }
+        if !pet.organizationID.isEmpty || pet.organizationProtocol > 0 { return PPAdoptLang("community_org_identity") }
+        return pet.ownerDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Full-bleed editorial portrait with real-data status overlays only
-            ZStack(alignment: .top) {
-                Color.clear
-                    .aspectRatio(1.6, contentMode: .fit)
-                    .overlay { AdoptPetMediaView(pet: pet) }
-                    .frame(maxWidth: .infinity)
-
-                if !dynamicTypeSize.isAccessibilitySize {
-                    HStack(alignment: .center, spacing: PPSpace.xs) {
-                        if pet.visibility == 0 {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(Color.green)
-                                    .frame(width: 7, height: 7)
-                                    .accessibilityHidden(true)
-                                Text(PPAdoptLang("adopt_detail_available_now"))
-                                    .font(AdoptFont.bold(12, relativeTo: .caption))
-                                    .foregroundStyle(Color.ppTextPrimary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color.ppSurface.opacity(0.95), in: Capsule())
-                            .overlay {
-                                Capsule()
-                                    .strokeBorder(Color.ppBorder.opacity(0.85), lineWidth: 0.75)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-
-                        Spacer(minLength: PPSpace.xs)
-
-                        if let orgTitle = verifiedOrganizationTitle {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Color.green)
-                                    .accessibilityHidden(true)
-                                Text(orgTitle)
-                                    .font(AdoptFont.bold(11, relativeTo: .caption2))
-                                    .foregroundStyle(Color.ppTextPrimary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Color.ppSurface.opacity(0.95), in: Capsule())
-                            .overlay {
-                                Capsule()
-                                    .strokeBorder(Color.ppBorder.opacity(0.85), lineWidth: 0.75)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                    }
-                    .padding(PPSpace.md)
-                }
-            }
-
-            // Structured editorial sheet
-            VStack(alignment: .leading, spacing: PPSpace.sm) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(adoptPetTitle(pet))
-                        .font(AdoptFont.bold(24, relativeTo: .title2))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-
-                    HStack(spacing: 5) {
-                        Image(systemName: "mappin.and.ellipse")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.ppAdoptionInk)
-                            .accessibilityHidden(true)
-
-                        Text(adoptPetSubtitle(pet))
-                            .font(AdoptFont.medium(14, relativeTo: .subheadline))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    }
-                }
-
-                if dynamicTypeSize.isAccessibilitySize {
-                    if pet.visibility == 0 {
-                        Text(PPAdoptLang("adopt_detail_available_now"))
-                            .font(AdoptFont.medium(14, relativeTo: .subheadline))
-                            .foregroundStyle(Color.ppTextSecondary)
-                    }
-                    if let orgTitle = verifiedOrganizationTitle {
-                        Label(orgTitle, systemImage: "checkmark.seal.fill")
-                            .font(AdoptFont.medium(14, relativeTo: .subheadline))
-                            .foregroundStyle(Color.ppTextSecondary)
-                    }
-                }
-
-                if !adoptPetFacts(pet).isEmpty {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: PPSpace.xs) {
-                            ForEach(adoptPetFacts(pet)) { fact in factPill(fact) }
-                        }
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            Color.clear
+                .aspectRatio(vertical == .compact ? 2.5 : 1.56, contentMode: .fit)
+                .overlay {
+                    if reduceMotion || pets.count == 1 {
+                        cover(pet)
                     } else {
-                        HStack(spacing: PPSpace.xs) {
-                            ForEach(adoptPetFacts(pet)) { fact in factPill(fact) }
-                            Spacer(minLength: 0)
+                        TabView(selection: selection) {
+                            ForEach(pets, id: \.documentID) { model in
+                                cover(model).tag(model.documentID)
+                            }
                         }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
                     }
                 }
-
-                if !trimmedDetails.isEmpty {
-                    Text(trimmedDetails)
-                        .font(AdoptFont.regular(13.5, relativeTo: .footnote))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(2)
-                        .lineSpacing(2)
+                .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(cardAccessibilityLabel(for: pet, cached: cached))
+                .accessibilityHint(PPAdoptLang("adopt_list_open_profile_hint"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAdjustableAction { direction in
+                    guard let index = pets.firstIndex(where: { $0.documentID == pet.documentID }) else { return }
+                    let next = index + (direction == .increment ? 1 : -1)
+                    if pets.indices.contains(next) { onSelect(pets[next]) }
                 }
+                .accessibilityAction { onOpen(pet) }
 
-                Rectangle()
-                    .fill(Color.ppSeparator.opacity(0.65))
-                    .frame(height: 0.75)
-                    .padding(.top, 2)
-                    .accessibilityHidden(true)
-
-                leadFooterBar
-            }
-            .padding(.horizontal, PPSpace.base)
-            .padding(.vertical, PPSpace.md)
-        }
-        .background(Color.ppSurface)
-        .clipShape(RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous)
-                .strokeBorder(
-                    colorSchemeContrast == .increased
-                        ? Color.ppTextPrimary.opacity(0.6)
-                        : Color.ppBorder.opacity(0.75),
-                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.8
-                )
-        }
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.05),
-            radius: 10,
-            y: 3
-        )
-    }
-
-    private func factPill(_ fact: AdoptListFact) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: fact.symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.ppAdoptionInk)
-                .accessibilityHidden(true)
-            Text(fact.title)
-                .font(AdoptFont.medium(12, relativeTo: .caption))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Color.ppAdoptionSoftSurface, in: Capsule())
-    }
-
-    @ViewBuilder
-    private var leadFooterBar: some View {
-        let ownerLabel: String = {
-            let org = pet.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !org.isEmpty { return org }
-            let owner = pet.ownerDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !owner.isEmpty { return owner }
-            return PPAdoptLang("adopt_detail_eyebrow")
-        }()
-
-        if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: PPSpace.xs) {
-                Text(ownerLabel)
-                    .font(AdoptFont.medium(13, relativeTo: .caption))
+                AdoptAdaptiveLine(stacked: type >= .xxxLarge, spacing: PPSpace.sm) {
+                    Text(adoptPetTitle(pet))
+                        .font(AdoptFont.bold(31, relativeTo: .largeTitle))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                    if cached {
+                        Text(PPAdoptLang("adopt_browse_cached"))
+                            .font(AdoptFont.bold(14, relativeTo: .subheadline))
+                            .foregroundStyle(Color.ppTextSecondary)
+                    } else if pet.visibility == 0 {
+                        HStack(spacing: PPSpace.xs) {
+                            Circle().fill(Color.ppSuccess).frame(width: 7, height: 7).accessibilityHidden(true)
+                            Text(PPAdoptLang("adopt_detail_available_now"))
+                                .font(AdoptFont.bold(14, relativeTo: .subheadline))
+                                .foregroundStyle(Color.ppTextSecondary)
+                        }
+                        .layoutPriority(1)
+                    }
+                }
+                let facts = adoptBrowseFacts(pet)
+                if !facts.isEmpty {
+                    Text(facts)
+                        .font(AdoptFont.medium(18, relativeTo: .body))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !location.isEmpty {
+                    HStack(spacing: PPSpace.xs) {
+                        Image(systemName: "mappin.and.ellipse")
+                            .font(.system(size: 14, weight: .medium))
+                            .accessibilityHidden(true)
+                        Text(location).font(AdoptFont.medium(16, relativeTo: .subheadline))
+                    }
                     .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(1)
-                leadProfilePill
-                    .frame(maxWidth: .infinity)
+                }
+                if pet.organizationVerified {
+                    Label(sourceName, systemImage: "checkmark.seal.fill")
+                        .font(AdoptFont.medium(15, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .accessibilityLabel(PPAdoptLang("community_verified_organization") + " · " + sourceName)
+                }
+                let story = pet.details.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !story.isEmpty || (!sourceName.isEmpty && !pet.organizationVerified) {
+                    DisclosureGroup(isExpanded: Binding(
+                        get: { expandedID == pet.documentID },
+                        set: { expandedID = $0 ? pet.documentID : nil }
+                    )) {
+                        VStack(alignment: .leading, spacing: PPSpace.xs) {
+                            if !story.isEmpty { Text(story).fixedSize(horizontal: false, vertical: true) }
+                            if !sourceName.isEmpty && !pet.organizationVerified { Text(sourceName) }
+                        }
+                        .font(AdoptFont.medium(16, relativeTo: .body))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } label: {
+                        Text(PPAdoptLang("adopt_browse_note"))
+                            .font(AdoptFont.bold(15, relativeTo: .subheadline))
+                            .foregroundStyle(Color.ppAdoptionInk)
+                            .frame(minHeight: 44)
+                    }
+                    .transaction { if reduceMotion { $0.disablesAnimations = true } }
+                } else if pets.count > 1 && type < .xxxLarge && vertical != .compact {
+                    // Keep the actions in place across short portraits with or without a note.
+                    Color.clear.frame(height: 44).accessibilityHidden(true)
+                }
             }
-        } else {
-            HStack(spacing: PPSpace.sm) {
-                Text(ownerLabel)
-                    .font(AdoptFont.medium(13, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(1)
-
-                Spacer(minLength: PPSpace.xs)
-
-                leadProfilePill
-            }
+            .id(pet.documentID)
+            .transition(reduceMotion ? .identity : .opacity)
         }
     }
 
-    private var leadProfilePill: some View {
-        HStack(spacing: 5) {
-            Text(PPAdoptLang("adopt_list_view_profile"))
-                .font(AdoptFont.bold(13.5, relativeTo: .subheadline))
-                .foregroundStyle(Color.white)
-
-            Image(systemName: "chevron.forward")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.white)
-                .accessibilityHidden(true)
+    private func cover(_ model: AdoptPetModel) -> some View {
+        Button { onOpen(model) } label: {
+            AdoptPortrait(pet: model, small: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
         }
-        .padding(.horizontal, PPSpace.md)
-        .frame(minHeight: 38)
-        .background(Color.ppAdoptionPrimary, in: Capsule())
+        .buttonStyle(AdoptPressStyle(pressedScale: 0.992))
     }
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 // MARK: - Components: Companion Pet Card
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 private struct AdoptPetCompanionCard: View {
     let pet: AdoptPetModel
-    let isCompact: Bool
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     var body: some View {
-        Group {
-            if isCompact {
-                VStack(alignment: .leading, spacing: 0) {
-                    // Full-bleed square portrait maximizes pet face clarity in 2-up grid
-                    ZStack(alignment: .topLeading) {
-                        Color.clear
-                            .aspectRatio(1, contentMode: .fit)
-                            .overlay { AdoptPetMediaView(pet: pet) }
-                            .frame(maxWidth: .infinity)
-                            .clipped()
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                AdoptPetMediaView(pet: pet)
+                    .frame(height: 196)
+                    .frame(maxWidth: .infinity)
 
-                        if pet.visibility == 0 && !dynamicTypeSize.isAccessibilitySize {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(Color.green)
-                                    .frame(width: 6, height: 6)
-                                Text(PPAdoptLang("adopt_detail_available_now"))
-                                    .font(AdoptFont.bold(10.5, relativeTo: .caption2))
-                                    .foregroundStyle(Color.ppTextPrimary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.ppSurface.opacity(0.94), in: Capsule())
-                            .overlay {
-                                Capsule()
-                                    .strokeBorder(Color.ppBorder.opacity(0.75), lineWidth: 0.75)
-                                    .allowsHitTesting(false)
-                            }
-                            .padding(PPSpace.xs)
+                if pet.visibility == 0 {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 7, height: 7)
                             .accessibilityHidden(true)
-                        }
+                        Text(PPAdoptLang("adopt_detail_available_now"))
+                            .font(AdoptFont.bold(11.5, relativeTo: .caption2))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .lineLimit(1)
                     }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .center, spacing: 4) {
-                            Text(adoptPetTitle(pet))
-                                .font(AdoptFont.bold(17, relativeTo: .headline))
-                                .foregroundStyle(Color.ppTextPrimary)
-                                .lineLimit(1)
-
-                            Spacer(minLength: 2)
-
-                            Image(systemName: "chevron.forward")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Color.ppAdoptionInk)
-                                .accessibilityHidden(true)
-                        }
-
-                        Text(adoptPetSubtitle(pet))
-                            .font(AdoptFont.medium(12.5, relativeTo: .caption))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .lineLimit(2, reservesSpace: true)
-                            .multilineTextAlignment(.leading)
-
-                        if pet.visibility == 0 && dynamicTypeSize.isAccessibilitySize {
-                            Text(PPAdoptLang("adopt_detail_available_now"))
-                                .font(AdoptFont.medium(14, relativeTo: .subheadline))
-                                .foregroundStyle(Color.ppTextSecondary)
-                        }
-
-                        compactFactsRow
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Color.ppSurface.opacity(0.95), in: Capsule())
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.75)
+                            .allowsHitTesting(false)
                     }
-                    .padding(.horizontal, PPSpace.sm)
-                    .padding(.vertical, PPSpace.sm)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                // Adaptive Vertical Card on iPad
-                VStack(alignment: .leading, spacing: 0) {
-                    ZStack(alignment: .topLeading) {
-                        AdoptPetMediaView(pet: pet)
-                            .frame(height: 196)
-                            .frame(maxWidth: .infinity)
-
-                        if pet.visibility == 0 {
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(Color.green)
-                                    .frame(width: 7, height: 7)
-                                    .accessibilityHidden(true)
-                                Text(PPAdoptLang("adopt_detail_available_now"))
-                                    .font(AdoptFont.bold(11.5, relativeTo: .caption2))
-                                    .foregroundStyle(Color.ppTextPrimary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Color.ppSurface.opacity(0.95), in: Capsule())
-                            .overlay {
-                                Capsule()
-                                    .strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.75)
-                                    .allowsHitTesting(false)
-                            }
-                            .padding(PPSpace.sm)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: PPSpace.sm) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(adoptPetTitle(pet))
-                                .font(AdoptFont.bold(19, relativeTo: .headline))
-                                .foregroundStyle(Color.ppTextPrimary)
-                                .lineLimit(1)
-
-                            HStack(spacing: 4) {
-                                Image(systemName: "mappin.and.ellipse")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Color.ppAdoptionInk)
-                                    .accessibilityHidden(true)
-                                Text(adoptPetSubtitle(pet))
-                                    .font(AdoptFont.medium(13, relativeTo: .subheadline))
-                                    .foregroundStyle(Color.ppTextSecondary)
-                                    .lineLimit(1)
-                            }
-                        }
-
-                        let facts = adoptPetFacts(pet)
-                        if !facts.isEmpty {
-                            HStack(spacing: 6) {
-                                ForEach(facts) { fact in
-                                    HStack(spacing: 4) {
-                                        Image(systemName: fact.symbol)
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundStyle(Color.ppAdoptionInk)
-                                            .accessibilityHidden(true)
-                                        Text(fact.title)
-                                            .font(AdoptFont.medium(11.5, relativeTo: .caption2))
-                                            .lineLimit(1)
-                                    }
-                                    .foregroundStyle(Color.ppTextPrimary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color.ppAdoptionSoftSurface, in: Capsule())
-                                }
-                                Spacer(minLength: 0)
-                            }
-                        }
-
-                        if !pet.details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(pet.details.trimmingCharacters(in: .whitespacesAndNewlines))
-                                .font(AdoptFont.regular(12.5, relativeTo: .caption))
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .lineLimit(2)
-                        }
-
-                        Rectangle()
-                            .fill(Color.ppSeparator.opacity(0.6))
-                            .frame(height: 0.75)
-                            .accessibilityHidden(true)
-
-                        HStack(spacing: 4) {
-                            Spacer(minLength: 0)
-                            Text(PPAdoptLang("adopt_list_view_profile"))
-                                .font(AdoptFont.bold(13, relativeTo: .subheadline))
-                            Image(systemName: "chevron.forward")
-                                .font(.system(size: 10, weight: .bold))
-                                .accessibilityHidden(true)
-                        }
-                        .foregroundStyle(Color.ppAdoptionInk)
-                    }
-                    .padding(PPSpace.base)
+                    .padding(PPSpace.sm)
                 }
             }
+
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(adoptPetTitle(pet))
+                        .font(AdoptFont.bold(19, relativeTo: .headline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .lineLimit(1)
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "mappin.and.ellipse")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.ppAdoptionInk)
+                            .accessibilityHidden(true)
+                        Text(adoptPetSubtitle(pet))
+                            .font(AdoptFont.medium(13, relativeTo: .subheadline))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                let facts = adoptPetFacts(pet)
+                if !facts.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(facts) { fact in
+                            HStack(spacing: 4) {
+                                Image(systemName: fact.symbol)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(Color.ppAdoptionInk)
+                                    .accessibilityHidden(true)
+                                Text(fact.title)
+                                    .font(AdoptFont.medium(11.5, relativeTo: .caption2))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.ppAdoptionSoftSurface, in: Capsule())
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+
+                if !pet.details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(pet.details.trimmingCharacters(in: .whitespacesAndNewlines))
+                        .font(AdoptFont.regular(12.5, relativeTo: .caption))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .lineLimit(2)
+                }
+
+                Rectangle()
+                    .fill(Color.ppSeparator.opacity(0.6))
+                    .frame(height: 0.75)
+                    .accessibilityHidden(true)
+
+                HStack(spacing: 4) {
+                    Spacer(minLength: 0)
+                    Text(PPAdoptLang("adopt_list_view_profile"))
+                        .font(AdoptFont.bold(13, relativeTo: .subheadline))
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 10, weight: .bold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Color.ppAdoptionInk)
+            }
+            .padding(PPSpace.base)
         }
         .frame(maxWidth: .infinity)
         .background(Color.ppSurface)
@@ -1569,27 +1801,13 @@ private struct AdoptPetCompanionCard: View {
         )
     }
 
-    @ViewBuilder
-    private var compactFactsRow: some View {
-        let facts = adoptPetFacts(pet)
-        if !facts.isEmpty {
-            Text(facts.map(\.title).joined(separator: " · "))
-                .font(AdoptFont.medium(13, relativeTo: .caption))
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// MARK: - Components: Media View with Studio Illustrated Fallback
+// MARK: - Shared portrait image loader
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 private struct AdoptPetMediaView: View {
     let pet: AdoptPetModel
-
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         GeometryReader { proxy in
@@ -1603,15 +1821,11 @@ private struct AdoptPetMediaView: View {
                         showsRetryOnFailure: false,
                         cacheKey: source.cacheKey,
                         displaySize: proxy.size,
-                        usesPetFocus: true
+                        usesPetFocus: true,
+                        usesPeekabooFailurePlaceholder: true
                     )
                 } else {
-                    Color.ppSecondarySurface
-                        .overlay {
-                            Image(systemName: "pawprint")
-                                .font(.system(size: 28, weight: .medium))
-                                .foregroundStyle(Color.ppTextTertiary)
-                        }
+                    PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1639,8 +1853,9 @@ private struct AdoptSearchField: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.ppTextSecondary)
 
-            TextField(PPAdoptLang("search"), text: $searchText)
-                .font(AdoptFont.regular(15, relativeTo: .body))
+            TextField(PPAdoptLang(embeddedInDeck ? "adopt_browse_search" : "search"), text: $searchText)
+                .accessibilityLabel(PPAdoptLang("search"))
+                .font(embeddedInDeck ? AdoptFont.medium(17) : AdoptFont.regular(15))
                 .foregroundStyle(Color.ppTextPrimary)
                 .autocapitalization(.none)
                 .disableAutocorrection(true)
@@ -1672,9 +1887,9 @@ private struct AdoptSearchField: View {
             }
         }
         .padding(.horizontal, PPSpace.md)
-        .frame(minHeight: embeddedInDeck ? 52 : 46)
+        .frame(minHeight: 46)
         .background(
-            Color.ppSurface,
+            embeddedInDeck ? Color.ppSecondarySurface : Color.ppSurface,
             in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
         )
         .overlay {
@@ -1682,7 +1897,7 @@ private struct AdoptSearchField: View {
                 .strokeBorder(
                     isFocused.wrappedValue
                         ? Color.ppAdoptionPrimary
-                        : Color.ppBorder.opacity(0.7),
+                        : (embeddedInDeck && colorSchemeContrast != .increased ? Color.clear : Color.ppBorder.opacity(0.7)),
                     lineWidth: isFocused.wrappedValue || colorSchemeContrast == .increased ? 1.4 : 0.8
                 )
         }
@@ -1766,76 +1981,27 @@ private struct AdoptTipsCard: View {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 private struct AdoptPetSkeletonView: View {
-    let isPad: Bool
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            if !isPad {
-                // Lead Card Skeleton (matches full-bleed editorial sheet)
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 280, maximum: 400), spacing: PPSpace.lg)],
+            spacing: PPSpace.lg
+        ) {
+            ForEach(0..<6, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 0) {
-                    Color.ppAdoptionSoftSurface.opacity(0.92)
-                        .aspectRatio(1.6, contentMode: .fit)
+                    Rectangle()
+                        .fill(Color.ppAdoptionSoftSurface.opacity(0.92))
+                        .frame(height: 196)
                     VStack(alignment: .leading, spacing: PPSpace.sm) {
-                        skeletonBox(width: 140, height: 22)
-                        skeletonBox(width: 110, height: 14)
-                        HStack(spacing: 8) {
-                            skeletonBox(width: 64, height: 24)
-                            skeletonBox(width: 72, height: 24)
+                        skeletonBox(width: 130, height: 18)
+                        skeletonBox(width: 90, height: 13)
+                        HStack(spacing: 6) {
+                            skeletonBox(width: 54, height: 22)
+                            skeletonBox(width: 60, height: 22)
                         }
-                        skeletonBox(height: 14)
                     }
-                    .padding(.horizontal, PPSpace.base)
-                    .padding(.vertical, PPSpace.md)
+                    .padding(PPSpace.base)
                 }
-                .skeletonCard(cornerRadius: PPCorner.hero)
-
-                // Companion grid skeletons (matches edge-to-edge 2-up cards)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: PPSpace.sm),
-                                         count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
-                          spacing: PPSpace.sm) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Rectangle()
-                                .fill(Color.ppAdoptionSoftSurface.opacity(0.92))
-                                .aspectRatio(1, contentMode: .fit)
-                            VStack(alignment: .leading, spacing: 6) {
-                                skeletonBox(width: 90, height: 18)
-                                skeletonBox(height: 28)
-                                HStack(spacing: 6) {
-                                    skeletonBox(width: 48, height: 22)
-                                    skeletonBox(width: 56, height: 22)
-                                }
-                            }
-                            .padding(PPSpace.sm)
-                        }
-                        .skeletonCard(cornerRadius: PPCorner.card)
-                    }
-                }
-            } else {
-                // iPad Multi-Column Skeletons
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 280, maximum: 400), spacing: PPSpace.lg)],
-                    spacing: PPSpace.lg
-                ) {
-                    ForEach(0..<6, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Rectangle()
-                                .fill(Color.ppAdoptionSoftSurface.opacity(0.92))
-                                .frame(height: 196)
-                            VStack(alignment: .leading, spacing: PPSpace.sm) {
-                                skeletonBox(width: 130, height: 18)
-                                skeletonBox(width: 90, height: 13)
-                                HStack(spacing: 6) {
-                                    skeletonBox(width: 54, height: 22)
-                                    skeletonBox(width: 60, height: 22)
-                                }
-                            }
-                            .padding(PPSpace.base)
-                        }
-                        .skeletonCard(cornerRadius: PPCorner.card)
-                    }
-                }
+                .skeletonCard(cornerRadius: PPCorner.card)
             }
         }
     }
@@ -1971,10 +2137,10 @@ private struct AdoptCachedBanner: View {
                 Text(store.isRefreshing ? PPAdoptLang("adopt_list_refreshing") : PPAdoptLang("adopt_list_cached_subtitle"))
                     .font(AdoptFont.regular(11, relativeTo: .caption2))
                     .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
             if store.isRefreshing {
                 ProgressView()
@@ -1987,9 +2153,10 @@ private struct AdoptCachedBanner: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Color.ppTextPrimary)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(AdoptPressStyle())
+                .accessibilityLabel(PPAdoptLang("Retry"))
             }
         }
         .padding(PPSpace.md)
@@ -2124,9 +2291,11 @@ private func adoptPetMetadataString(_ metadata: NSDictionary?, keys: [String]) -
     return nil
 }
 
-private func cardAccessibilityLabel(for pet: AdoptPetModel) -> String {
+private func cardAccessibilityLabel(for pet: AdoptPetModel, cached: Bool = false) -> String {
     var parts = [adoptPetTitle(pet)]
-    if pet.visibility == 0 {
+    if cached {
+        parts.append(PPAdoptLang("adopt_browse_cached"))
+    } else if pet.visibility == 0 {
         parts.append(PPAdoptLang("adopt_detail_available_now"))
     }
     if adoptPetCoverSource(pet) == nil {
@@ -2136,6 +2305,6 @@ private func cardAccessibilityLabel(for pet: AdoptPetModel) -> String {
     if subtitle != PPAdoptLang("adopt_list_profile_fallback") {
         parts.append(subtitle)
     }
-    parts.append(contentsOf: adoptPetFacts(pet).map(\.title))
+    parts.append(contentsOf: adoptPetFacts(pet).map { adoptBrowseValue($0.title) }.filter { !$0.isEmpty })
     return parts.joined(separator: ", ")
 }

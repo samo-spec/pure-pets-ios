@@ -18,6 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *launchSupportTopic;
 @property (nonatomic, copy, nullable) NSString *launchAttachedOrderID;
 @property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *launchAttachedOrderPreview;
+@property (nonatomic, copy, nullable) NSString *launchAdoptionApplicationID;
 @property (nonatomic, assign) BOOL startsSupportInquiry;
 
 #pragma mark - Firestore-backed fields (SOURCE OF TRUTH)

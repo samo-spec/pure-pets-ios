@@ -421,6 +421,7 @@
 		F27314982F31CE9300FFA0B8 /* CartManager.m in Sources */ = {isa = PBXBuildFile; fileRef = F27314972F31CE9300FFA0B8 /* CartManager.m */; };
 		F273149D2F31D7F500FFA0B8 /* PPCheckoutCoordinator.m in Sources */ = {isa = PBXBuildFile; fileRef = F273149C2F31D7E500FFA0B8 /* PPCheckoutCoordinator.m */; };
 		F27365F82F858773000AB3DD /* PPModernAvatarRenderer.m in Sources */ = {isa = PBXBuildFile; fileRef = F27365F72F858773000AB3DD /* PPModernAvatarRenderer.m */; };
+		6B04A906695641FE93D8EE32 /* PPAvatarPhotoActionSheet.m in Sources */ = {isa = PBXBuildFile; fileRef = 5F9B663D898947669E7059A2 /* PPAvatarPhotoActionSheet.m */; };
 		F2736E972E8265D800902E1C /* Styling.m in Sources */ = {isa = PBXBuildFile; fileRef = F2736E962E8265D800902E1C /* Styling.m */; };
 		F2736E9A2E827C0A00902E1C /* PPHUD.m in Sources */ = {isa = PBXBuildFile; fileRef = F2736E992E827C0A00902E1C /* PPHUD.m */; };
 		F2736E9D2E82834F00902E1C /* PPAlertHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2736E9C2E82834F00902E1C /* PPAlertHelper.swift */; };
@@ -1721,7 +1722,9 @@
 		F273149B2F31D7DD00FFA0B8 /* PPCheckoutCoordinator.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPCheckoutCoordinator.h; sourceTree = "<group>"; };
 		F273149C2F31D7E500FFA0B8 /* PPCheckoutCoordinator.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPCheckoutCoordinator.m; sourceTree = "<group>"; };
 		F27365F62F8586E9000AB3DD /* PPModernAvatarRenderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPModernAvatarRenderer.h; sourceTree = "<group>"; };
+		A0829DB99A164A22B06F32DA /* PPAvatarPhotoActionSheet.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPAvatarPhotoActionSheet.h; sourceTree = "<group>"; };
 		F27365F72F858773000AB3DD /* PPModernAvatarRenderer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPModernAvatarRenderer.m; sourceTree = "<group>"; };
+		5F9B663D898947669E7059A2 /* PPAvatarPhotoActionSheet.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPAvatarPhotoActionSheet.m; sourceTree = "<group>"; };
 		F2736E952E8265D800902E1C /* Styling.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Styling.h; sourceTree = "<group>"; };
 		F2736E962E8265D800902E1C /* Styling.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Styling.m; sourceTree = "<group>"; };
 		F2736E982E827C0A00902E1C /* PPHUD.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPHUD.h; sourceTree = "<group>"; };
@@ -3888,7 +3891,9 @@
 				F24D6EEA2EB9F00A009962D0 /* UserManager.h */,
 				F24D6EEB2EB9F00A009962D0 /* UserManager.m */,
 				F27365F62F8586E9000AB3DD /* PPModernAvatarRenderer.h */,
+				A0829DB99A164A22B06F32DA /* PPAvatarPhotoActionSheet.h */,
 				F27365F72F858773000AB3DD /* PPModernAvatarRenderer.m */,
+				5F9B663D898947669E7059A2 /* PPAvatarPhotoActionSheet.m */,
 				F2CD36DE2E901F2A0056F59C /* InstallationManager.h */,
 				F2CD36DF2E901F350056F59C /* InstallationManager.m */,
 				F2F800100000000000000010 /* PPUserKitCompatibility.h */,
@@ -6477,6 +6482,7 @@
 				F23AUTH04FC4000000000001 /* PPAuthScaffoldView.m in Sources */,
 				F2BA434F2CCA4AC800943394 /* UIView+XIB.m in Sources */,
 				F27365F82F858773000AB3DD /* PPModernAvatarRenderer.m in Sources */,
+				6B04A906695641FE93D8EE32 /* PPAvatarPhotoActionSheet.m in Sources */,
 				F2F25BCC2FC1398C0006BDF7 /* PPNovaGenkitService.m in Sources */,
 				F2CD9CA52CAB16AA00C0827B /* UISearchBar+FMAdd.m in Sources */,
 				F2F38FAE2EA68288004B148A /* PPUniversalCellHelper.m in Sources */,

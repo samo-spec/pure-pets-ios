@@ -945,10 +945,10 @@ private struct PPServiceRequestRow: View {
             if let onOpen {
                 PPCustomerRequestsEntry(action: onOpen).disabled(busy)
             }
-            PPRequestActions(request: request, provider: provider) { value in
+            PPRequestActions(request: request, provider: provider, onBusy: { value in
                 busy = value
                 onBusy(value)
-            }
+            })
         }
         .requestSurface()
     }
@@ -1130,26 +1130,42 @@ private struct PPCustomerRequestsEntry: View {
         guard let user = Auth.auth().currentUser, !user.isAnonymous, user.uid == actorUID,
               presenter.presentedViewController == nil, !presenter.isBeingDismissed else { return }
         if let requestID, requestID.isEmpty || requestID.contains("/") { return }
-        let animated = !UIAccessibility.isReduceMotionEnabled
-        let controller = PPCustomerRequestController(requestID: requestID, actorUID: actorUID)
-        if let navigation = (presenter as? UINavigationController) ?? presenter.navigationController {
-            guard navigation.transitionCoordinator == nil, navigation.presentedViewController == nil else { return }
-            if let top = navigation.topViewController as? PPCustomerRequestController,
-               top.actorUID == actorUID {
-                guard !top.busy, top.requestID != requestID else { return }
-                if let previous = navigation.viewControllers.dropLast().last as? PPCustomerRequestController,
-                   previous.actorUID == actorUID, previous.requestID == requestID {
-                    navigation.popViewController(animated: animated)
-                    return
-                }
-            }
-            navigation.pushViewController(controller, animated: animated)
-        } else {
+        let source = (presenter as? UITabBarController)?.selectedViewController ?? presenter
+        guard let navigation = (source as? UINavigationController) ?? source.navigationController else {
             // A standalone notification presenter may not have a navigation stack.
+            let controller = PPCustomerRequestController(requestID: requestID, actorUID: actorUID)
             let navigation = UINavigationController(rootViewController: controller)
             navigation.modalPresentationStyle = .fullScreen
-            presenter.present(navigation, animated: animated)
+            presenter.present(navigation, animated: !UIAccessibility.isReduceMotionEnabled)
+            return
         }
+        // A tap can arrive while the app is restoring its navigation stack.
+        if let transition = navigation.transitionCoordinator {
+            let queued = transition.animate(alongsideTransition: nil) { [weak navigation] _ in
+                DispatchQueue.main.async {
+                    guard let navigation, navigation.viewIfLoaded?.window != nil else { return }
+                    push(on: navigation, requestID: requestID, actorUID: actorUID)
+                }
+            }
+            if queued { return }
+        }
+        push(on: navigation, requestID: requestID, actorUID: actorUID)
+    }
+
+    private static func push(on navigation: UINavigationController, requestID: String?, actorUID: String) {
+        guard let user = Auth.auth().currentUser, !user.isAnonymous, user.uid == actorUID,
+              !navigation.isBeingDismissed, navigation.presentedViewController == nil else { return }
+        let animated = !UIAccessibility.isReduceMotionEnabled
+        if let top = navigation.topViewController as? PPCustomerRequestController, top.actorUID == actorUID {
+            guard !top.busy, top.requestID != requestID else { return }
+            if let previous = navigation.viewControllers.dropLast().last as? PPCustomerRequestController,
+               previous.actorUID == actorUID, previous.requestID == requestID {
+                navigation.popViewController(animated: animated)
+                return
+            }
+        }
+        let controller = PPCustomerRequestController(requestID: requestID, actorUID: actorUID)
+        navigation.pushViewController(controller, animated: animated)
     }
 }
 
@@ -1211,6 +1227,8 @@ private struct PPCustomerRequestsEntry: View {
         super.viewWillDisappear(animated)
         if let priorBarHidden { navigationController?.setNavigationBarHidden(priorBarHidden, animated: animated) }
         if let priorPopEnabled { navigationController?.interactivePopGestureRecognizer?.isEnabled = priorPopEnabled }
+        priorBarHidden = nil
+        priorPopEnabled = nil
     }
 
     private func updatePopGesture() {
@@ -1219,12 +1237,62 @@ private struct PPCustomerRequestsEntry: View {
     }
 
     private func goBack() {
-        guard !busy, let navigationController, navigationController.topViewController === self else { return }
+        guard !busy, let navigationController, navigationController.topViewController === self,
+              navigationController.transitionCoordinator == nil else { return }
         if navigationController.viewControllers.first === self {
             navigationController.dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
         } else {
             navigationController.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)
         }
+    }
+}
+
+// Retained by the history presenter so a listener refresh or a return from
+// My Requests cannot restart the entrance for this visit.
+private enum PPRequestEntrance: Equatable {
+    case waiting, revealing, settled
+}
+
+@available(iOS 15.0, *)
+private extension View {
+    func requestEntrance(_ phase: PPRequestEntrance, rise: CGFloat, delay: Double = 0,
+                         response: Double = 0.42, damping: Double = 0.90, scale: CGFloat = 1) -> some View {
+        let visible = phase != .waiting
+        let spring = Animation.spring(response: response, dampingFraction: damping).delay(delay)
+        return opacity(visible ? 1 : 0)
+            .scaleEffect(visible ? 1 : scale, anchor: .bottom)
+            .offset(y: visible ? 0 : rise)
+            .animation(phase == .revealing ? spring : nil, value: phase)
+    }
+
+    @ViewBuilder func requestScrollBegan(_ action: @escaping () -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            onScrollPhaseChange { _, phase in
+                if phase != .idle { action() }
+            }
+        } else {
+            simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { _ in action() })
+        }
+    }
+}
+
+// On iOS 15/16 keep the offset local to the illustration and its text.
+// Measure the unshifted layout frame so the correction never feeds back into it.
+@available(iOS 15.0, *)
+private struct PPRequestLegacyPin: ViewModifier {
+    let space: String
+    @State private var top: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content.offset(y: -top)
+            .background {
+                GeometryReader { geometry in
+                    let position = geometry.frame(in: .named(space)).minY
+                    Color.clear
+                        .onAppear { top = position }
+                        .serviceViewerOnChange(of: position) { top = $0 }
+                }
+            }
     }
 }
 
@@ -1234,6 +1302,7 @@ private struct PPCustomerRequestsEntry: View {
 private struct PPServiceRequestDetail<Header: View>: View {
     let request: PPServiceRequestItem
     let header: Header
+    @Binding var entrance: PPRequestEntrance
     let pending: Bool
     let onBusy: (Bool) -> Void
     let completion: PPServiceCompletion?
@@ -1243,9 +1312,21 @@ private struct PPServiceRequestDetail<Header: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var showsHelp = false
+    @State private var sheetRaised = false
+    @State private var identityHeight: CGFloat = 0
+
+    private enum SheetAnchor: Hashable { case overview, details }
+    private enum SheetLayout {
+        static var overlap: CGFloat { 27 }
+        static var radius: CGFloat { PPSpace.xxl }
+        static var scrollClearance: CGFloat { 128 }
+        static var scrollSpace: String { "service.request.scroll" }
+    }
 
     private typealias L10n = PPServiceViewerL10n
 
@@ -1270,6 +1351,9 @@ private struct PPServiceRequestDetail<Header: View>: View {
     }
 
     private var step: Int? { request.status == "completed" ? Stage.done.rawValue : request.trackingStep }
+    private var compactOverview: Bool { typeSize.isAccessibilitySize || verticalSizeClass == .compact }
+    private var suppressMotion: Bool { reduceMotion || voiceOverEnabled || switchControlEnabled || scenePhase != .active }
+    private var arrival: PPRequestEntrance { suppressMotion ? .settled : entrance }
     private var hasActions: Bool { pending || !request.actions(provider: false).isEmpty }
     private var helpSelected: Bool { showsHelp && hasActions }
     private var statusColor: Color {
@@ -1282,37 +1366,164 @@ private struct PPServiceRequestDetail<Header: View>: View {
         }
     }
 
+    private func condensed(_ height: CGFloat) -> Bool {
+        compactOverview || height < 420 || (height < 560 && typeSize >= .xxLarge)
+    }
+
+    private func showsIdentityInOverview(_ height: CGFloat) -> Bool {
+        !condensed(height) && identityHeight <= height * 0.16
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
                 .frame(maxWidth: .infinity)
-                .background(sky.ignoresSafeArea(edges: .top))
-            ScrollView {
-                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    overview
-                        .frame(maxWidth: .infinity)
-                        .background(sky)
-                    Section {
-                        details
-                            .frame(maxWidth: 640 - 2 * PPSpace.base)
-                            .padding(.horizontal, PPSpace.base)
-                            .padding(.vertical, PPSpace.base)
-                    } header: {
-                        progress
+                .background {
+                    (sheetRaised ? Color.ppForeground : sky)
+                        .ignoresSafeArea(edges: .top)
+                        .animation(suppressMotion ? nil : .easeOut(duration: 0.16), value: sheetRaised)
+                }
+                .overlay(alignment: .bottom) { if sheetRaised { Divider() } }
+                .zIndex(2)
+            GeometryReader { viewport in
+                ScrollViewReader { scroll in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: -SheetLayout.overlap) {
+                            fixedOverview(height: viewport.size.height)
+                                .allowsHitTesting(!sheetRaised)
+                                .accessibilityHidden(sheetRaised)
+                            requestSheet(scroll: scroll, height: viewport.size.height)
+                                .zIndex(1)
+                                .id(SheetAnchor.details)
+                        }
+                        .id(SheetAnchor.overview)
                     }
+                    .coordinateSpace(name: SheetLayout.scrollSpace)
+                    .background(sheetRaised ? Color.ppForeground : sky)
+                    .onPreferenceChange(PPServiceHeaderKey.self) { sheetRaised = $0 }
+                    .requestScrollBegan(settleEntrance)
                 }
             }
         }
         .background(Color.ppForeground.ignoresSafeArea(edges: .bottom))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("service.request.detail")
+        .task { await revealOnce() }
+        .serviceViewerOnChange(of: suppressMotion) { if $0 { settleEntrance() } }
+        .onDisappear { settleEntrance() }
+    }
+
+    @MainActor private func revealOnce() async {
+        guard entrance == .waiting else { return }
+        guard !suppressMotion else { settleEntrance(); return }
+        // Match Order Details' first layout pass and stagger. SwiftUI cancels
+        // this task when the focused request leaves the navigation stack.
+        do {
+            try await Task.sleep(nanoseconds: 30_000_000)
+            guard !Task.isCancelled, entrance == .waiting, !suppressMotion else { settleEntrance(); return }
+            entrance = .revealing
+            try await Task.sleep(nanoseconds: 520_000_000)
+            settleEntrance()
+        } catch { settleEntrance() }
+    }
+
+    private func settleEntrance() {
+        guard entrance != .settled else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { entrance = .settled }
+    }
+
+    private func requestSheet(scroll: ScrollViewProxy, height: CGFloat) -> some View {
+        LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+            Section {
+                VStack(alignment: .leading, spacing: PPSpace.base) {
+                    // A fixed header must never strand large text behind the sheet.
+                    if condensed(height) { referenceStrip }
+                    if !showsIdentityInOverview(height) { identity }
+                    details
+                }
+                .frame(maxWidth: 640 - 2 * PPSpace.base)
+                .padding(.horizontal, PPSpace.base)
+                .padding(.top, PPSpace.base)
+                // Keep end clearance inside the section so its tracker stays pinned
+                // through the last action, including while the keyboard is visible.
+                .padding(.bottom, min(SheetLayout.scrollClearance, height * 0.25))
+            } header: {
+                VStack(spacing: 0) {
+                    sheetHandle(scroll)
+                    progress
+                }
+                .frame(maxWidth: .infinity)
+                .background(sheetRaised ? Color.ppForeground : Color.clear)
+            }
+        }
+        // Even a short Help pane needs enough travel to reach the upper stop.
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .top)
+        .background {
+            RoundedRectangle(cornerRadius: SheetLayout.radius, style: .continuous)
+                .fill(Color.ppForeground)
+                .shadow(color: contrast == .increased ? .clear : .black.opacity(scheme == .dark ? 0.16 : 0.06),
+                        radius: 12, y: -5)
+                .padding(.bottom, -SheetLayout.scrollClearance)
+        }
+        .background {
+            GeometryReader { sheet in
+                Color.clear.preference(key: PPServiceHeaderKey.self,
+                    value: sheet.frame(in: .named(SheetLayout.scrollSpace)).minY <= 1)
+            }
+        }
+        .requestEntrance(arrival, rise: 24, delay: 0.09, response: 0.44, damping: 0.92)
+    }
+
+    private func sheetHandle(_ scroll: ScrollViewProxy) -> some View {
+        Button { moveSheet(to: sheetRaised ? .overview : .details, scroll: scroll) } label: {
+            Capsule()
+                .fill(contrast == .increased ? Color.ppTextSecondary : Color.ppSeparator)
+                .frame(width: 40, height: 5)
+                .offset(y: -7)
+                .frame(width: 120, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.text("svc_detail"))
+        .accessibilityValue(L10n.text(sheetRaised ? "Expanded" : "Collapsed"))
+        .accessibilityIdentifier("service.request.sheetHandle")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: moveSheet(to: .details, scroll: scroll)
+            case .decrement: moveSheet(to: .overview, scroll: scroll)
+            @unknown default: break
+            }
+        }
+        .highPriorityGesture(DragGesture(minimumDistance: 17, coordinateSpace: .global).onEnded { gesture in
+            let delta = gesture.translation
+            guard abs(delta.height) >= 17, abs(delta.height) > abs(delta.width) else { return }
+            moveSheet(to: delta.height < 0 ? .details : .overview, scroll: scroll)
+        })
+    }
+
+    private func moveSheet(to anchor: SheetAnchor, scroll: ScrollViewProxy) {
+        settleEntrance()
+        withAnimation(suppressMotion ? nil : .easeInOut(duration: 0.32)) {
+            scroll.scrollTo(anchor, anchor: .top)
+        }
     }
 
     private var progress: some View {
         Group {
             if let step {
-                milestones(step)
-                    .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: step)
+                VStack(spacing: PPSpace.xs) {
+                    milestones(step)
+                        .animation(suppressMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: step)
+                    if typeSize.isAccessibilitySize {
+                        Text(request.historyStatus)
+                            .font(PPAccessoryTypography.calloutBold)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityHidden(true)
+                    }
+                }
             } else {
                 // A dispute or cancellation has no reliable last completed milestone.
                 Label(request.historyStatus, systemImage: request.status == "disputed" ? "clock" : "info.circle")
@@ -1321,7 +1532,7 @@ private struct PPServiceRequestDetail<Header: View>: View {
             }
         }
         .padding(.horizontal, PPSpace.base)
-        .padding(.vertical, PPSpace.md)
+        .padding(.bottom, compactOverview ? PPSpace.xs : PPSpace.md)
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
         .background(Color.ppForeground)
@@ -1331,27 +1542,64 @@ private struct PPServiceRequestDetail<Header: View>: View {
         .accessibilityIdentifier("service.request.progress")
     }
 
-    private var overview: some View {
-        VStack(spacing: PPSpace.sm) {
-            referenceStrip
-                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-                .padding(.bottom, PPSpace.sm)
-            Text(request.historyStatus)
-                .font(PPAccessoryTypography.hero)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("service.request.status")
-            Text(serviceIdentity)
-                .font(PPAccessoryTypography.headline)
-                .accessibilityLabel(spokenIdentity)
-            if !typeSize.isAccessibilitySize && verticalSizeClass != .compact {
+    @ViewBuilder private func fixedOverview(height: CGFloat) -> some View {
+        let panel = overview(height: height)
+        if #available(iOS 17.0, *) {
+            panel.visualEffect { content, geometry in
+                let top = geometry.frame(in: .scrollView(axis: .vertical)).minY
+                return content.offset(y: -top)
+            }
+        } else {
+            panel.modifier(PPRequestLegacyPin(space: SheetLayout.scrollSpace))
+        }
+    }
+
+    private func overview(height: CGFloat) -> some View {
+        let compact = condensed(height)
+        return VStack(spacing: PPSpace.md) {
+            if !compact {
+                referenceStrip
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+                    .requestEntrance(arrival, rise: 8, response: 0.34)
+            }
+            VStack(spacing: PPSpace.xs) {
+                Text(request.historyStatus)
+                    .font(compact ? PPAccessoryTypography.title : PPOrderMissionTypography.display(31))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("service.request.status")
+                if showsIdentityInOverview(height) { identity }
+            }
+            .requestEntrance(arrival, rise: 12, delay: 0.02, response: 0.36)
+            if !compact {
                 scene
+                    .frame(maxWidth: min(430, height * 0.63))
             }
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, PPSpace.base)
-        .padding(.bottom, typeSize.isAccessibilitySize ? PPSpace.lg : 0)
+        .padding(.bottom, SheetLayout.overlap + (compact ? PPSpace.sm : PPSpace.base))
         .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .background(sky)
+    }
+
+    // Both placements use the same text width, so long names move as one full
+    // bilingual label instead of truncating or displacing the progress tracker.
+    private var identity: some View {
+        Text(serviceIdentity)
+            .font(PPOrderMissionTypography.headline(17))
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { identityHeight = geometry.size.height }
+                        .serviceViewerOnChange(of: geometry.size.height) { identityHeight = $0 }
+                }
+            }
+            .accessibilityLabel(spokenIdentity)
     }
 
     private var serviceTitle: String {
@@ -1372,7 +1620,7 @@ private struct PPServiceRequestDetail<Header: View>: View {
         let reference = PPRequestReference(id: request.id)
         if let date = request.updated {
             let update = Text(L10n.format("svc_updated_at", L10n.startDate(date)))
-                .font(PPAccessoryTypography.subheadline)
+                .font(PPOrderMissionTypography.caption(14))
             let stacked = VStack(alignment: .leading, spacing: PPSpace.xs) {
                 reference
                 update
@@ -1409,19 +1657,34 @@ private struct PPServiceRequestDetail<Header: View>: View {
                     .frame(width: side, height: side, alignment: .bottomTrailing)
                     .clipped()
                     .environment(\.layoutDirection, .leftToRight)
-                    .overlay(alignment: .top) {
-                        if step != nil {
-                            marker.offset(y: -PPSpace.xl)
+                    .requestEntrance(arrival, rise: 8, delay: 0.05, scale: 0.95)
+                if step != nil {
+                    let span = width * 0.26
+                    ZStack {
+                        Path { path in
+                            path.move(to: CGPoint(x: 0, y: span * 0.50))
+                            path.addQuadCurve(to: CGPoint(x: span, y: span * 0.50),
+                                              control: CGPoint(x: span / 2, y: 0))
                         }
+                        .stroke(statusColor.opacity(contrast == .increased ? 0.8 : 0.45),
+                                style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 5]))
+                        .requestEntrance(arrival, rise: 4, delay: 0.08)
+                        marker
+                            .requestEntrance(arrival, rise: -10, delay: 0.11, response: 0.38,
+                                             damping: 0.80, scale: 0.86)
                     }
-                Spacer(minLength: PPSpace.sm)
+                    .frame(width: span, height: span * 0.50)
+                    .padding(.bottom, width * 0.075)
+                } else {
+                    Spacer(minLength: 0)
+                }
                 PPProviderSpotlightArtwork(asset: nil)
-                    .frame(width: width * 0.46, height: width * 0.28)
+                    .frame(width: width * 0.44, height: width * 0.27)
+                    .requestEntrance(arrival, rise: 8, delay: 0.07, scale: 0.95)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        .aspectRatio(2.65, contentMode: .fit)
-        .frame(maxWidth: 420)
+        .aspectRatio(3, contentMode: .fit)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
@@ -1504,7 +1767,7 @@ private struct PPServiceRequestDetail<Header: View>: View {
     @ViewBuilder private func stageIcon(_ index: Int, _ current: Int) -> some View {
         Group {
             if index == current {
-                if current != Stage.done.rawValue && !reduceMotion && scenePhase == .active {
+                if current != Stage.done.rawValue && !suppressMotion {
                     // Keep the clock local to the current paw. Never derive lifecycle progress from time.
                     TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tick in
                         let phase = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.2) / 2.2
@@ -1588,6 +1851,7 @@ private struct PPCustomerRequestHistory: View {
     let onOpen: (String?) -> Void
     let onBusy: (Bool) -> Void
     @State private var completion: PPServiceCompletion?
+    @State private var entrance: PPRequestEntrance = .waiting
     @State private var offeredCompletion = false
     @State private var rows: [PPServiceRequestItem] = []
     @State private var listener: Any?
@@ -1597,7 +1861,6 @@ private struct PPCustomerRequestHistory: View {
     @State private var loading = true
     @State private var token = UUID()
     @State private var pendingIDs = Set<String>()
-    @Environment(\.dynamicTypeSize) private var typeSize
     private var focused: Bool { focusID != nil }
 
     private func setBusy(_ busy: Bool, id: String) {
@@ -1609,7 +1872,7 @@ private struct PPCustomerRequestHistory: View {
         // Keep the listener on a stable container as loading gives way to details.
         VStack(spacing: 0) {
             if focused, !loading, error == nil, let item = rows.first, item.id == focusID {
-                PPServiceRequestDetail(request: item, header: header, pending: !pendingIDs.isEmpty,
+                PPServiceRequestDetail(request: item, header: header, entrance: $entrance, pending: !pendingIDs.isEmpty,
                     onBusy: { setBusy($0, id: item.id) },
                     completion: PPServiceCompletion(item, actorUID: expectedActor),
                     onReview: { completion = $0 })
@@ -1641,10 +1904,9 @@ private struct PPCustomerRequestHistory: View {
 
     private var history: some View {
         VStack(spacing: 0) {
-            if !typeSize.isAccessibilitySize { header }
+            header
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: PPSpace.base) {
-                    if typeSize.isAccessibilitySize { header }
                     if loading {
                         ProgressView(PPServiceViewerL10n.text("Loading"))
                             .frame(maxWidth: .infinity, minHeight: 96)

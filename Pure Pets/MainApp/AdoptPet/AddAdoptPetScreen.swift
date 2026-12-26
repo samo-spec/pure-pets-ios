@@ -95,9 +95,10 @@ private enum AdoptFont {
 // Community: solid action color, adaptive ink, PP surfaces and border tokens.
 // This mapping is intentionally local to the adoption composer.
 private enum AdoptFormChrome {
-    static let accent = Color.ppAdoptionAccent
+    static let accent = Color.ppAdoptionPrimary
     static let accentInk = Color.ppAdoptionInk
-    static let onAccent = Color(hex: 0x1B1B1B)
+    static let progressAccent = Color.ppAdoptionInk
+    static let onAccent = Color.white
     static let surface = Color(uiColor: UIColor.ppSurface)
     static let canvas = Color(uiColor: UIColor.ppBackground)
     static let field = Color(uiColor: UIColor.ppBackground)
@@ -1663,7 +1664,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(AdoptFormChrome.surface)
                     Capsule()
-                        .fill(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accent)
+                        .fill(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.progressAccent)
                         .frame(width: proxy.size.width * min(max(store.readinessFraction, 0), 1))
                 }
             }

@@ -1,3 +1,6 @@
+import CoreImage
+import ImageIO
+import Vision
 import SwiftUI
 import UIKit
 
@@ -1501,31 +1504,45 @@ private struct HomePetIdentityPill: View {
         style: .continuous
     )
 
+    private var expanded: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var lift: CGFloat { PPSpace.md }
+    private var stageHeight: CGFloat { expanded ? 120 : compactWidth * 0.50 }
+    private var showDefaultBelow: Bool { pet.isDefault && dynamicTypeSize >= .xxLarge }
+
+    private var tint: Color {
+        if selected { return .ppPrimary }
+        switch HomeHeroPetArt(rawValue: pet.categoryID) {
+        case .bird, .falcon, .turtle: return .ppSuccess
+        case .cat, .camel, .hamster: return .ppWarning
+        default: return .ppInfo
+        }
+    }
+
     var body: some View {
         Button(action: action) {
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    expandedIdentity
-                } else {
-                    compactIdentity
-                }
+            VStack(spacing: 0) {
+                portrait
+                copyStack
+                    .padding(.horizontal, PPSpace.sm)
+                    .padding(.bottom, PPSpace.sm)
             }
-            .background(selected ? Color.ppSoftRose : Color.ppSurfaceElevated, in: shape)
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(borderColor, lineWidth: borderWidth)
-                    .allowsHitTesting(false)
+            .frame(width: expanded ? nil : compactWidth)
+            .frame(maxWidth: expanded ? .infinity : nil)
+            .background {
+                // Only clip the backdrop. The portrait has its own headroom
+                // inside the button and the horizontal scroll viewport.
+                Color.ppSurfaceElevated
+                    .overlay(alignment: .top) { stage }
+                    .clipShape(shape)
+                    .overlay {
+                        shape.strokeBorder(
+                            isFocused ? Color.ppPrimary : borderColor,
+                            lineWidth: isFocused ? 3 : borderWidth
+                        )
+                    }
+                    .padding(.top, lift)
             }
-            .overlay {
-                if isFocused {
-                    shape.strokeBorder(
-                        Color.ppPrimary,
-                        lineWidth: contrast == .increased ? 3 : 2.4
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
-            .contentShape(shape)
+            .contentShape(Rectangle())
         }
         .buttonStyle(HomePetIdentityPressStyle())
         .focused($isFocused)
@@ -1537,73 +1554,91 @@ private struct HomePetIdentityPill: View {
         .animation(selectionAnimation, value: selected)
     }
 
-    // Keep identity and action together; no fixed-height footer or empty
-    // middle is needed for a compact Home context control.
-    private var compactIdentity: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            portrait
-            copyStack
+    private var stage: some View {
+        GeometryReader { proxy in
+            let diameter = min(proxy.size.width * 0.90, stageHeight * 1.8)
+            ZStack(alignment: .top) {
+                if selected {
+                    Color.ppSoftRose
+                } else {
+                    tint.opacity(0.11)
+                }
+                Circle()
+                    .fill(tint.opacity(0.09))
+                    .frame(width: diameter, height: diameter)
+                    .offset(y: PPSpace.sm)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+            .clipped()
         }
-        .padding(PPSpace.md)
-        .frame(width: compactWidth, alignment: .leading)
+        .frame(height: stageHeight)
     }
 
-    // At accessibility sizes the rail becomes a vertical list and the card
-    // grows with its content instead of clipping names or status.
-    private var expandedIdentity: some View {
-        HStack(alignment: .top, spacing: PPSpace.md) {
-            portrait
-
-            copyStack
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var portrait: some View {
+        let scope = AppRemoteImagePipeline.bindingScope
+        let binding = "\(scope.utf8.count):\(scope)\(normalizedImageURL ?? "")"
+        return HomePetProfilePortrait(
+            url: normalizedImageURL,
+            scope: scope,
+            binding: binding,
+            art: HomeHeroPetArt(rawValue: pet.categoryID),
+            height: stageHeight + lift
+        )
+        .id(binding)
+        .frame(maxWidth: .infinity)
+        .frame(height: stageHeight + lift, alignment: .bottom)
+        .overlay(alignment: .bottom) {
+            HomePetCaptionCurve()
+                .fill(Color.ppSurfaceElevated)
+                .frame(height: PPSpace.md)
+                .padding(.horizontal, borderWidth)
         }
-        .padding(PPSpace.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) {
+            HStack(alignment: .center, spacing: 0) {
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(Color.ppAccentText)
+                        .frame(width: PPSpace.lg, height: PPSpace.lg)
+                        .background(Color.ppSurfaceElevated, in: Circle())
+                }
+                Spacer(minLength: 0)
+                if pet.isDefault && !showDefaultBelow {
+                    defaultStatus
+                        .padding(.horizontal, PPSpace.xs)
+                        .padding(.vertical, PPSpace.xxs)
+                        .background(Color.ppSurfaceElevated.opacity(0.94), in: Capsule())
+                }
+            }
+            .padding(.horizontal, PPSpace.sm)
+            .padding(.top, lift + PPSpace.sm)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var copyStack: some View {
-        VStack(alignment: .leading, spacing: PPSpace.xxs) {
+        VStack(spacing: PPSpace.xxs) {
             Text(displayName)
                 .font(HomeFont.headline())
                 .foregroundStyle(Color.ppTextPrimary)
-                .multilineTextAlignment(.leading)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(expanded ? nil : 2)
+                .minimumScaleFactor(0.9)
 
             if let petContext {
                 Text(petContext)
                     .font(HomeFont.caption1())
                     .foregroundStyle(Color.ppTextSecondary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(expanded ? nil : 2)
+                    .minimumScaleFactor(0.88)
             }
 
-            statusRow
-                .padding(.top, PPSpace.xs)
+            if showDefaultBelow { defaultStatus }
+            selectionStatus.padding(.top, PPSpace.xs)
         }
-    }
-
-    @ViewBuilder
-    private var statusRow: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                selectionStatus
-                if pet.isDefault {
-                    defaultStatus
-                }
-            }
-        } else {
-            HStack(spacing: PPSpace.sm) {
-                selectionStatus
-                    .layoutPriority(1)
-                if pet.isDefault {
-                    defaultStatus
-                }
-            }
-        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var selectionStatus: some View {
@@ -1619,13 +1654,12 @@ private struct HomePetIdentityPill: View {
                         fallback: "Show on Home"
                     )
             )
-            .font(HomeFont.bold(11))
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-            .minimumScaleFactor(0.8)
+            .font(HomeFont.bold(13))
+            .lineLimit(expanded ? nil : 2)
+            .minimumScaleFactor(0.9)
 
             Image(systemName: "chevron.forward")
-                .font(.system(size: 8, weight: .bold))
-                .flipsForRightToLeftLayoutDirection(true)
+                .font(.system(size: 9, weight: .bold))
         }
         .foregroundStyle(
             selected
@@ -1635,63 +1669,14 @@ private struct HomePetIdentityPill: View {
     }
 
     private var defaultStatus: some View {
-        HStack(spacing: PPSpace.xs) {
+        HStack(spacing: PPSpace.xxs) {
             Image(systemName: "star.fill")
                 .font(.system(size: 9, weight: .semibold))
-
             Text(HomeModelAdapter.localized("Default", fallback: "Default"))
-                .font(HomeFont.caption2())
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                .minimumScaleFactor(0.8)
+                .font(HomeFont.bold(11))
+                .lineLimit(showDefaultBelow ? nil : 1)
         }
-        .foregroundStyle(Color.ppTextSecondary)
-    }
-
-    private var portrait: some View {
-        portraitContent
-            .frame(width: portraitSize, height: portraitSize)
-            .background(Color.ppSecondarySurface)
-            .clipShape(
-                RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-            )
-            .overlay(alignment: .bottomTrailing) {
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 8, weight: .heavy))
-                        .foregroundStyle(Color.white)
-                        .frame(width: PPSpace.base, height: PPSpace.base)
-                        .background(Color.ppPrimary, in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(Color.ppForeground, lineWidth: 2)
-                        }
-                        .offset(y: PPSpace.xxs)
-                }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-
-    @ViewBuilder
-    private var portraitContent: some View {
-        if let imageURL = normalizedImageURL {
-            HomeRemoteImage(
-                urlString: imageURL,
-                placeholder: UIImage(systemName: "pawprint.fill"),
-                contentMode: .scaleAspectFill,
-                cacheKey: pet.id,
-                displaySize: CGSize(width: portraitSize, height: portraitSize),
-                symbolTint: selected ? Color.ppPrimary : Color.ppTextSecondary,
-                placeholderBackground: Color.ppSecondarySurface,
-                showsRetryAction: false
-            )
-        } else {
-            ZStack {
-                Color.ppSecondarySurface
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: portraitSize * 0.44, weight: .medium))
-                    .foregroundStyle(selected ? Color.ppPrimary : Color.ppTextSecondary)
-            }
-        }
+        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText)
     }
 
     private var displayName: String {
@@ -1764,10 +1749,6 @@ private struct HomePetIdentityPill: View {
         contrast == .increased ? 1.5 : 0.5
     }
 
-    private var portraitSize: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? 48 : 56
-    }
-
     private var compactWidth: CGFloat {
         dynamicTypeSize >= .xxLarge || horizontalSizeClass == .regular ? 210 : 162
     }
@@ -1780,6 +1761,147 @@ private struct HomePetIdentityPill: View {
                 dampingFraction: 0.88,
                 blendDuration: 0.08
             )
+    }
+}
+
+/// The shallow white edge covers the base of the portrait without masking its ears.
+private struct HomePetCaptionCurve: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.maxY),
+            control: CGPoint(x: rect.midX, y: rect.minY - rect.height * 0.5)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct HomePetProfilePortrait: View {
+    let url: String?
+    let scope: String
+    let binding: String
+    let art: HomeHeroPetArt?
+    let height: CGFloat
+
+    @State private var download: AppRemoteImageTask?
+    @State private var photo: UIImage?
+    @State private var cutout: UIImage?
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if let cutout {
+                subject(cutout)
+            } else if let photo {
+                // Keep the original photo usable on older systems, during
+                // processing, and whenever the foreground is ambiguous.
+                let side = height - PPSpace.md
+                Image(uiImage: photo)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: side, height: side)
+                    .clipShape(Circle())
+                    .overlay { Circle().strokeBorder(Color.ppSurfaceElevated, lineWidth: 2) }
+            } else if let art, let fallback = UIImage(named: art.fallbackAsset) {
+                subject(fallback)
+            } else {
+                Image(systemName: "pawprint.fill")
+                    .font(.system(size: height * 0.33, weight: .medium))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .frame(height: height - PPSpace.md)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .onAppear {
+            guard let url, photo == nil, download == nil else { return }
+            download = AppRemoteImagePipeline.load(
+                urlString: url,
+                displaySize: CGSize(width: 180, height: 180)
+            ) { image in
+                download = nil
+                guard AppRemoteImagePipeline.bindingScope == scope else { return }
+                photo = image
+            }
+        }
+        .onDisappear {
+            download?.cancel()
+            download = nil
+        }
+        .task(id: photo.map { ObjectIdentifier($0) }) {
+            guard #available(iOS 17.0, *), let photo, cutout == nil else { return }
+            let result = await HomePetCutouts.shared.subject(in: photo, key: binding)
+            guard !Task.isCancelled, AppRemoteImagePipeline.bindingScope == scope else { return }
+            cutout = result
+        }
+    }
+
+    private func subject(_ image: UIImage) -> some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .padding(.horizontal, PPSpace.md)
+    }
+}
+
+/// Serialize Vision work away from the main actor. Only downsampled, scoped
+/// images enter this cache. No derived photo is written to disk or uploaded.
+@available(iOS 17.0, *)
+private actor HomePetCutouts {
+    static let shared = HomePetCutouts()
+
+    private let context = CIContext(options: [.cacheIntermediates: false])
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 20
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+
+    func subject(in image: UIImage, key: String) -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        if let cached = cache.object(forKey: key as NSString) { return cached }
+        guard let source = image.cgImage else { return nil }
+        let handler = VNImageRequestHandler(
+            cgImage: source,
+            orientation: orientation(of: image),
+            options: [:]
+        )
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        do {
+            try handler.perform([request])
+            guard !Task.isCancelled, let observation = request.results?.first,
+                  observation.allInstances.count == 1 else { return nil }
+            let buffer = try observation.generateMaskedImage(
+                ofInstances: observation.allInstances,
+                from: handler,
+                croppedToInstancesExtent: true
+            )
+            let foreground = CIImage(cvPixelBuffer: buffer)
+            let bounds = foreground.extent
+            guard !Task.isCancelled, min(bounds.width, bounds.height) >= 32,
+                  let rendered = context.createCGImage(foreground, from: bounds) else { return nil }
+            let subject = UIImage(cgImage: rendered, scale: image.scale, orientation: .up)
+            cache.setObject(subject, forKey: key as NSString, cost: rendered.bytesPerRow * rendered.height)
+            return subject
+        } catch {
+            return nil
+        }
+    }
+
+    private func orientation(of image: UIImage) -> CGImagePropertyOrientation {
+        switch image.imageOrientation {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
+        }
     }
 }
 

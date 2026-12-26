@@ -45,6 +45,7 @@ private func ppPeekabooLoadingLabel() -> String {
 struct PPPeekabooMedia: View {
     enum Kind: Equatable { case photo, sticker }
     let kind: Kind
+    var showsLoadingIndicator: Bool = true
 
     var body: some View {
         GeometryReader { proxy in
@@ -62,7 +63,7 @@ struct PPPeekabooMedia: View {
                 .accessibilityHidden(true)
 
                 // Keep the loading cue away from the faces, inside the existing bubble.
-                if PPPeekabooPolicy.showsSpinner(for: size) {
+                if showsLoadingIndicator && PPPeekabooPolicy.showsSpinner(for: size) {
                     ProgressView()
                         .controlSize(.small)
                         .tint(kind == .photo ? Color("PPPeekabooInitial") : .secondary)
@@ -96,23 +97,36 @@ private struct PPPeekabooButterfly: View {
     let scale: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @State private var isAppActive = UIApplication.shared.applicationState == .active
     @State private var lifted = false
 
     var body: some View {
         let butterfly = Image(decorative: "PPPeekabooButterfly")
             .resizable().frame(width: 40 * scale, height: 32 * scale)
-        if !PPPeekabooPolicy.animatesButterfly(scale: scale, reduceMotion: reduceMotion, isActive: scenePhase == .active) {
+        if !PPPeekabooPolicy.animatesButterfly(
+            scale: scale,
+            reduceMotion: reduceMotion,
+            isActive: isAppActive || scenePhase == .active
+        ) {
             butterfly
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    isAppActive = true
+                }
         } else {
             butterfly
                 .rotationEffect(.degrees(lifted ? -10 : 0))
                 .offset(x: lifted ? 11 * scale : 0, y: lifted ? -7 * scale : 0)
                 .onAppear {
+                    isAppActive = UIApplication.shared.applicationState == .active
                     withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                         lifted = true
                     }
                 }
                 .onDisappear { lifted = false }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                    isAppActive = false
+                    lifted = false
+                }
         }
     }
 }

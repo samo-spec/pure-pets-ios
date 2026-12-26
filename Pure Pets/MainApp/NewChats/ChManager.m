@@ -1823,6 +1823,11 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                 thread.otherUser = isSupportRecipient
                     ? PPSupportUserFromConfig(@{@"supportUserId": PURE_PETS_OFFICIAL_USER_ID})
                     : user;
+                // Support has one customer thread. Carry the review only into
+                // this presentation, never into the support document or topic.
+                if (isSupportRecipient && [safeContextType isEqualToString:@"adoption_application"]) {
+                    thread.launchAdoptionApplicationID = safeContextID;
+                }
                 [self.supportThreadClassificationCache setObject:@(isSupportRecipient) forKey:thread.ID];
                 [self startListeningForThreadMessages:@[thread]];
                 [[NSNotificationCenter defaultCenter] postNotificationName:@"forceReloadThreads" object:nil];

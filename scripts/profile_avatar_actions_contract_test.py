@@ -17,8 +17,17 @@ class AvatarActions(unittest.TestCase):
             self.assertIn(x, MENU)
         self.assertNotIn("UIAlertControllerStyleActionSheet", MENU)
     def test_conditional_destructive_confirmation(self):
-        for x in ("if (hasPhoto)", "pp_confirmAvatarRemoval", "UIAlertActionStyleDestructive", "pp_removeCurrentAvatar"):
+        for x in (
+            "if (hasPhoto)",
+            "profile.photo.actions.remove",
+            "[content addArrangedSubview:remove]",
+            "pp_confirmAvatarRemoval",
+            "UIAlertActionStyleDestructive",
+            "pp_removeCurrentAvatar",
+            "PPPeekabooAvatarView *peekabooPreview",
+        ):
             self.assertIn(x, MENU)
+        self.assertNotIn("PPModernAvatarRenderer avatarImageForName:", S)
     def test_pending_photo_can_be_discarded_without_network(self):
         draft = MENU.split("if (!hasStoredPhoto)", 1)[1].split("NSString *uid", 1)[0]
         self.assertIn("self.pendingAvatarImage = nil", draft)

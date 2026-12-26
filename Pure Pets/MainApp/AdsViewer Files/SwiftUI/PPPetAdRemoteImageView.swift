@@ -11,6 +11,7 @@ struct PPPetAdRemoteImageView: View {
     let displaySize: CGSize?
     let usesPetFocus: Bool
     let avatarName: String?
+    let usesPeekabooFailurePlaceholder: Bool
 
     init(
         urlString: String?,
@@ -21,7 +22,8 @@ struct PPPetAdRemoteImageView: View {
         cacheKey: String? = nil,
         displaySize: CGSize? = nil,
         usesPetFocus: Bool = false,
-        avatarName: String? = nil
+        avatarName: String? = nil,
+        usesPeekabooFailurePlaceholder: Bool = false
     ) {
         self.urlString = urlString
         self.blurHash = blurHash
@@ -32,6 +34,7 @@ struct PPPetAdRemoteImageView: View {
         self.displaySize = displaySize
         self.usesPetFocus = usesPetFocus
         self.avatarName = avatarName
+        self.usesPeekabooFailurePlaceholder = usesPeekabooFailurePlaceholder
     }
 
     var body: some View {
@@ -43,7 +46,8 @@ struct PPPetAdRemoteImageView: View {
             cacheKey: cacheKey,
             displaySize: displaySize,
             usesPetFocus: usesPetFocus,
-            avatarName: avatarName
+            avatarName: avatarName,
+            usesPeekabooFailurePlaceholder: usesPeekabooFailurePlaceholder
         )
         .id(contentIdentity)
         .accessibilityElement(children: .combine)
@@ -87,6 +91,7 @@ private struct PPPetAdRemoteImageContent: View {
     let displaySize: CGSize?
     let usesPetFocus: Bool
     let avatarName: String?
+    let usesPeekabooFailurePlaceholder: Bool
 
     @State private var blurHashImage: UIImage?
     @State private var loadedImage: UIImage?
@@ -124,26 +129,59 @@ private struct PPPetAdRemoteImageContent: View {
                 }
             } failurePlaceholder: {
                 if showsRetryOnFailure {
-                    VStack(spacing: PPSpace.sm) {
-                        Image(systemName: "photo.badge.exclamationmark")
-                            .font(.system(size: 26, weight: .semibold))
-                        Text(
-                            PPPetAdLocalization.text(
-                                "Retry",
-                                fallback: "Retry"
+                    if usesPeekabooFailurePlaceholder {
+                        ZStack(alignment: .top) {
+                            PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)
+                            HStack(spacing: PPSpace.xs) {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text(
+                                    PPPetAdLocalization.text(
+                                        "Retry",
+                                        fallback: "Retry"
+                                    )
+                                )
+                                .font(
+                                    .custom(
+                                        "Beiruti-Bold",
+                                        size: 13,
+                                        relativeTo: .footnote
+                                    )
+                                )
+                            }
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .padding(.horizontal, PPSpace.md)
+                            .padding(.vertical, 8)
+                            .background(Color.ppSurface.opacity(0.88), in: Capsule())
+                            .padding(.top, PPSpace.md)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                    } else {
+                        VStack(spacing: PPSpace.sm) {
+                            Image(systemName: "photo.badge.exclamationmark")
+                                .font(.system(size: 26, weight: .semibold))
+                            Text(
+                                PPPetAdLocalization.text(
+                                    "Retry",
+                                    fallback: "Retry"
+                                )
                             )
-                        )
-                        .font(
-                            .custom(
-                                "Beiruti-Bold",
-                                size: 14,
-                                relativeTo: .callout
+                            .font(
+                                .custom(
+                                    "Beiruti-Bold",
+                                    size: 14,
+                                    relativeTo: .callout
+                                )
                             )
-                        )
+                        }
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+                } else if usesPeekabooFailurePlaceholder {
+                    PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     placeholder
                 }

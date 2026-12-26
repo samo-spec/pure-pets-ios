@@ -128,14 +128,38 @@ final class AdoptPetListStore: ObservableObject {
     @Published var hasMore: Bool = false
     @Published var isLoadingMore: Bool = false
     @Published private(set) var isRetryingCachedFeed: Bool = false
+    @Published private(set) var discoveryPaused = false
     @Published private(set) var isFiltering: Bool = false
     @Published private(set) var hasUnresolvedFilters: Bool = false
+    @Published private(set) var filterRevision = 0
 
     private var observationGeneration = 0
     private var nextCursor: String?
     private var loadTask: Task<Void, Never>?
     private var filterTask: Task<Void, Never>?
     private var isClearingFilters = false
+    private var returnContext: (viewer: String, date: Date)?
+    private var hasAppendedPages = false
+    private var retryTask: Task<Void, Never>?
+    private var moreTask: Task<Void, Never>?
+
+    var hasOrganizationListings: Bool {
+        pets.contains { !$0.organizationID.isEmpty || $0.organizationProtocol > 0 }
+    }
+
+    func preserveProfileContext(for model: AdoptPetModel) {
+        // Keep deep pagination for a short read-only visit. Owners may edit or
+        // remove a listing, so their return always revalidates the first page.
+        let viewer = UserManager.shared().currentUser?.id ?? ""
+        guard hasAppendedPages, model.organizationID.isEmpty, model.ownerID != viewer, !hasOrganizationListings,
+              !hasStaleConnectionIssue, !isRefreshing, !isRetryingCachedFeed else {
+            returnContext = nil
+            return
+        }
+        returnContext = (viewer, Date())
+    }
+
+    func revalidateAfterAdding() { returnContext = nil }
 
     init() {
         startObserving()
@@ -144,13 +168,28 @@ final class AdoptPetListStore: ObservableObject {
     deinit {
         loadTask?.cancel()
         filterTask?.cancel()
+        retryTask?.cancel()
+        moreTask?.cancel()
     }
 
     func startObserving() {
         guard loadTask == nil else { return }
+        // Keep the ranked set intact across profile navigation. A manual
+        // refresh is always available. Revalidate after returning from Add.
+        let previous = returnContext
+        returnContext = nil
+        if let previous, hasReceivedInitialSnapshot, !hasUnresolvedFilters, !pets.isEmpty,
+           previous.viewer == (UserManager.shared().currentUser?.id ?? ""),
+           (0..<60).contains(Date().timeIntervalSince(previous.date)) {
+            return
+        }
+        if hasUnresolvedFilters { isFiltering = true }
+        let expected = observationGeneration
         loadTask = Task { @MainActor [weak self] in
-            await self?.loadPage(reset: true)
-            if !Task.isCancelled { self?.loadTask = nil }
+            guard !Task.isCancelled, let self else { return }
+            defer { if !Task.isCancelled { self.loadTask = nil } }
+            guard self.observationGeneration == expected else { return }
+            await self.loadPage(reset: true)
         }
     }
 
@@ -160,13 +199,18 @@ final class AdoptPetListStore: ObservableObject {
         loadTask = nil
         filterTask?.cancel()
         filterTask = nil
+        retryTask?.cancel()
+        retryTask = nil
+        moreTask?.cancel()
+        moreTask = nil
         isRefreshing = false
+        isRetryingCachedFeed = false
         isLoadingMore = false
         isFiltering = false
     }
 
     func refresh() async {
-        guard !isRefreshing else { return }
+        guard !Task.isCancelled, !isRefreshing, !isFiltering, loadTask == nil else { return }
         isRefreshing = true
         if hasUnresolvedFilters { isFiltering = true }
         await loadPage(reset: true)
@@ -174,8 +218,11 @@ final class AdoptPetListStore: ObservableObject {
     }
 
     func requestRefresh() {
-        Task { @MainActor [weak self] in
+        guard retryTask == nil else { return }
+        retryTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
             await self?.refresh()
+            if !Task.isCancelled { self?.retryTask = nil }
         }
     }
 
@@ -187,13 +234,23 @@ final class AdoptPetListStore: ObservableObject {
     /// (or while retrying from that error state), avoiding layout shifts during
     /// normal pull-to-refresh.
     var shouldShowCachedBanner: Bool {
-        hasStaleConnectionIssue || (!pets.isEmpty && isRetryingCachedFeed)
+        !hasUnresolvedFilters && (hasStaleConnectionIssue || (!pets.isEmpty && isRetryingCachedFeed))
     }
 
     /// Retained for existing screen call sites. Filtering is authoritative on
     /// the Community read callable, so this schedules a fresh ranked page.
     func applyFilters() {
         filterDidChange()
+    }
+
+    // Commit the sheet atomically. Its provisional values never trigger reads.
+    func setBrowseFilters(kind: Int, gender: String) {
+        guard kind != selectedKindID || gender != selectedGender else { return }
+        isClearingFilters = true
+        selectedKindID = kind
+        selectedGender = gender
+        isClearingFilters = false
+        scheduleFilterReload(delayNanoseconds: 0)
     }
 
     func clearFilters() {
@@ -207,8 +264,20 @@ final class AdoptPetListStore: ObservableObject {
     }
 
     func loadNextIfNeeded(current pet: AdoptPetModel) {
-        guard hasMore, !isLoadingMore, filteredPets.suffix(4).contains(where: { $0.documentID == pet.documentID }) else { return }
-        Task { @MainActor [weak self] in await self?.loadPage(reset: false) }
+        guard errorMessage == nil,
+              filteredPets.suffix(4).contains(where: { $0.documentID == pet.documentID }) else { return }
+        requestNextPage()
+    }
+
+    func requestNextPage() {
+        guard moreTask == nil, hasMore, !hasUnresolvedFilters, !isFiltering, !isRefreshing, !isLoadingMore else { return }
+        let expected = observationGeneration
+        moreTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self else { return }
+            defer { if !Task.isCancelled { self.moreTask = nil } }
+            guard self.observationGeneration == expected else { return }
+            await self.loadPage(reset: false)
+        }
     }
 
     private func filterDidChange() {
@@ -219,6 +288,15 @@ final class AdoptPetListStore: ObservableObject {
     private func scheduleFilterReload(delayNanoseconds: UInt64) {
         // Invalidate older requests as soon as the query changes, including during debounce.
         observationGeneration += 1
+        filterRevision += 1
+        returnContext = nil
+        loadTask?.cancel()
+        loadTask = nil
+        moreTask?.cancel()
+        moreTask = nil
+        retryTask?.cancel()
+        retryTask = nil
+        isRefreshing = false
         isFiltering = true
         hasUnresolvedFilters = true
         hasMore = false
@@ -233,9 +311,16 @@ final class AdoptPetListStore: ObservableObject {
     }
 
     private func loadPage(reset: Bool) async {
+        guard !Task.isCancelled else { return }
         if reset {
+            returnContext = nil
+            // An offline snapshot cannot vouch for an organization that may have been revoked.
+            pets.removeAll { !$0.organizationID.isEmpty || $0.organizationProtocol > 0 }
+            filteredPets = pets
+            moreTask?.cancel()
+            moreTask = nil
             observationGeneration += 1
-            nextCursor = nil
+            isLoadingMore = false
             hasMore = false
             isRetryingCachedFeed = hasStaleConnectionIssue
             if pets.isEmpty { isLoading = true }
@@ -270,21 +355,38 @@ final class AdoptPetListStore: ObservableObject {
                 limit: 24
             )
             guard generation == observationGeneration, !Task.isCancelled else { return }
+            discoveryPaused = page.featureDisabled
+            if discoveryPaused {
+                hasAppendedPages = false
+                pets = []
+                filteredPets = []
+                nextCursor = nil
+                hasMore = false
+                hasReceivedInitialSnapshot = true
+                hasUnresolvedFilters = false
+                return
+            }
+            var pageIDs = Set<String>()
             let models = page.items.compactMap { item -> AdoptPetModel? in
                 let identifier = item["id"] as? String ?? ""
-                guard !identifier.isEmpty else { return nil }
-                return AdoptPetModel(dictionary: item, documentID: identifier)
+                guard !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      pageIDs.insert(identifier).inserted else { return nil }
+                let model = AdoptPetModel(dictionary: item, documentID: identifier)
+                return model.visibility == 0 ? model : nil
             }
             if reset {
+                hasAppendedPages = false
                 pets = models
                 hasUnresolvedFilters = false
             } else {
+                hasAppendedPages = true
                 var seen = Set(pets.map(\.documentID))
                 pets.append(contentsOf: models.filter { seen.insert($0.documentID).inserted })
             }
             filteredPets = pets
-            nextCursor = page.nextCursor
-            hasMore = page.hasMore && page.nextCursor != nil
+            let advanced = reset || nextCursor != page.nextCursor
+            hasMore = page.hasMore && advanced && !(page.nextCursor ?? "").isEmpty
+            nextCursor = hasMore ? page.nextCursor : nil
             hasReceivedInitialSnapshot = true
         } catch {
             guard generation == observationGeneration, !Task.isCancelled else { return }
@@ -292,6 +394,9 @@ final class AdoptPetListStore: ObservableObject {
             isOffline = nsError.domain == NSURLErrorDomain || nsError.code == 14
             errorMessage = error.localizedDescription
             if reset && pets.isEmpty { filteredPets = [] }
+            if reset && !hasUnresolvedFilters && !pets.isEmpty {
+                hasMore = !(nextCursor ?? "").isEmpty
+            }
         }
     }
 }
@@ -310,13 +415,20 @@ final class AdoptPetDetailsStore: ObservableObject {
     @Published var isReporting: Bool = false
     @Published var errorMessage: String? = nil
     @Published private(set) var applicationsEnabled: Bool = false
+    @Published private(set) var checkingListing = false
+    @Published private(set) var listingFailure: String?
+    @Published private(set) var openingApplication = false
+    private var listingRequest = UUID()
+
+    var isOrganizationListing: Bool { !pet.organizationID.isEmpty || pet.organizationProtocol > 0 }
 
     private let collectionName = "favoritesAdoptPets"
 
     init(pet: AdoptPetModel, isOwner: Bool = false) {
         self.pet = pet
         let currentUID = UserManager.shared().currentUser?.id ?? ""
-        self.isOwner = isOwner || (!pet.ownerID.isEmpty && pet.ownerID == currentUID)
+        self.isOwner = pet.organizationProtocol == 0 && (isOwner || (!pet.ownerID.isEmpty && pet.ownerID == currentUID))
+        checkingListing = !pet.organizationID.isEmpty || pet.organizationProtocol > 0
         loadOwnerAndFavoriteState()
     }
 
@@ -325,12 +437,13 @@ final class AdoptPetDetailsStore: ObservableObject {
         // fetch the full user record or private contact data for discovery.
         ownerUser = nil
         isLoadingOwner = false
-        Task { @MainActor [weak self] in
-            do {
-                let configuration = try await PPCommunityService.shared.configuration()
-                self?.applicationsEnabled = configuration.communityEnabled && configuration.adoptionEnabled && configuration.adoptionApplicationsEnabled
-            } catch {
-                self?.applicationsEnabled = false
+        if !isOrganizationListing {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let configuration = try await PPCommunityService.shared.configuration()
+                    self.applicationsEnabled = configuration.isAdoptionActive && configuration.adoptionApplicationsEnabled
+                } catch { self.applicationsEnabled = false }
             }
         }
         guard UserManager.shared().isUserLoggedIn(), !pet.documentID.isEmpty else { return }
@@ -362,7 +475,8 @@ final class AdoptPetDetailsStore: ObservableObject {
     }
 
     var isApplicationAvailable: Bool {
-        !isOwner && applicationsEnabled && pet.status == "published"
+        !isOwner && !openingApplication && !checkingListing && listingFailure == nil &&
+            applicationsEnabled && pet.status == "published"
     }
 
     func retryOwnerLoading() {
@@ -422,12 +536,21 @@ final class AdoptPetDetailsStore: ObservableObject {
 
     func sharePet(from viewController: UIViewController?) {
         guard let vc = viewController else { return }
+        guard isOrganizationListing else { presentShare(from: vc); return }
+        guard !checkingListing else { return }
+        Task { [weak self, weak vc] in
+            guard let self, await self.refreshOrganization(), let vc, vc.viewIfLoaded?.window != nil,
+                  vc.presentedViewController == nil else { return }
+            self.presentShare(from: vc)
+        }
+    }
 
+    private func presentShare(from vc: UIViewController) {
         let petTitle = pet.name.isEmpty ? PPAdoptLang("AdoptPet") : pet.name
         let detailText = pet.details
         var itemsToShare: [Any] = [petTitle, detailText]
 
-        if let firstURLString = pet.imageURLs.first, let url = URL(string: firstURLString) {
+        if !isOrganizationListing, let firstURLString = pet.imageURLs.first, let url = URL(string: firstURLString) {
             itemsToShare.append(url)
         }
 
@@ -485,23 +608,82 @@ final class AdoptPetDetailsStore: ObservableObject {
         }
     }
 
+    @discardableResult
+    func refreshOrganization() async -> Bool {
+        guard isOrganizationListing else { return true }
+        let request = UUID()
+        listingRequest = request
+        checkingListing = true
+        listingFailure = nil
+        applicationsEnabled = false
+        defer { if request == listingRequest { checkingListing = false } }
+        do {
+            let updated = try await PPCommunityService.shared.publicAdoptionListing(
+                id: pet.documentID, organizationID: pet.organizationID
+            )
+            let configuration = try await PPCommunityService.shared.configuration()
+            guard request == listingRequest else { return false }
+            guard configuration.isAdoptionActive, configuration.organizationsEnabled,
+                  updated.organizationProtocol == 0 || configuration.managedOrganizationAdoptionEnabled,
+                  configuration.rolloutAvailable, updated.organizationProtocol == pet.organizationProtocol else {
+                throw PPCommunityError.featureUnavailable
+            }
+            pet = updated
+            applicationsEnabled = configuration.adoptionApplicationsEnabled
+            return true
+        } catch {
+            if request == listingRequest { listingFailure = PPCommunityService.adoptionError(error) }
+            return false
+        }
+    }
+
     func presentApplication(from viewController: UIViewController?) {
-        guard !isOwner else { return }
-        guard UserManager.shared().isUserLoggedIn() else {
-            UserManager.showPromptOnTopController()
+        guard !isOwner, !openingApplication, isApplicationAvailable,
+              let source = viewController, let navigation = source.navigationController,
+              navigation.topViewController === source, source.presentedViewController == nil else { return }
+        openingApplication = true
+        if PPCommunityService.customerUID != nil {
+            resumeApplication(from: source)
             return
         }
-        guard isApplicationAvailable else {
-            errorMessage = PPAdoptLang("community_application_unavailable")
-            return
+        // The generic registration prompt rebuilds the root. Keep this exact listing on the stack.
+        PPUserSigningManager.presentSignIn(from: source, success: { [weak self, weak source] _ in
+            DispatchQueue.main.async {
+                guard let self, let source else { return }
+                self.resumeApplication(from: source)
+            }
+        }, failure: { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.openingApplication = false
+                self?.errorMessage = PPAdoptLang("community_error_sign_in_required")
+            }
+        }, cancelled: { [weak self] in
+            DispatchQueue.main.async { self?.openingApplication = false }
+        })
+    }
+
+    private func resumeApplication(from source: UIViewController) {
+        Task { [weak self, weak source] in
+            guard let self else { return }
+            defer { self.openingApplication = false }
+            guard let uid = PPCommunityService.customerUID else {
+                self.errorMessage = PPAdoptLang("community_error_sign_in_required")
+                return
+            }
+            if self.isOrganizationListing, !(await self.refreshOrganization()) { return }
+            guard let source, let navigation = source.navigationController, navigation.topViewController === source,
+                  !navigation.isBeingDismissed, !source.isBeingDismissed, uid == PPCommunityService.customerUID,
+                  self.applicationsEnabled, self.pet.status == "published" else { return }
+            let push = { [weak self, weak source, weak navigation] in
+                guard let self, let source, let navigation, navigation.topViewController === source,
+                      source.presentedViewController == nil, uid == PPCommunityService.customerUID else { return }
+                let controller = PPAdoptionApplicationHostingController(listing: self.pet)
+                navigation.pushViewController(controller, animated: !UIAccessibility.isReduceMotionEnabled)
+            }
+            if let transition = source.presentedViewController?.transitionCoordinator ?? navigation.transitionCoordinator {
+                transition.animate(alongsideTransition: nil) { _ in push() }
+            } else { push() }
         }
-        let presenter = viewController ?? AppManager.sharedInstance().topViewController()
-        let controller = PPAdoptionApplicationHostingController(listing: pet)
-        if let sheet = controller.sheetPresentationController {
-            sheet.detents = [.medium(), .large()]
-            sheet.prefersGrabberVisible = true
-        }
-        presenter.present(controller, animated: true)
     }
 
     private func reportError(code: Int) -> NSError {

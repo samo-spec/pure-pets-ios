@@ -67,7 +67,21 @@ static NSInteger PPAdoptIntegerValue(id value) {
         _ownerDisplayName = [owner[@"displayName"] isKindOfClass:NSString.class] ? owner[@"displayName"] : @"";
         _organizationID = [d[@"organizationId"] isKindOfClass:NSString.class] ? d[@"organizationId"] : ([organization[@"organizationId"] isKindOfClass:NSString.class] ? organization[@"organizationId"] : @"");
         _organizationName = [organization[@"name"] isKindOfClass:NSString.class] ? organization[@"name"] : @"";
-        _organizationVerified = [organization[@"verified"] boolValue];
+        _organizationProtocol = PPAdoptIntegerValue(d[@"organizationProtocol"]);
+        if (!_organizationID.length && [organization[@"id"] isKindOfClass:NSString.class]) {
+            _organizationID = organization[@"id"];
+        }
+        if (!_organizationName.length && [organization[@"displayName"] isKindOfClass:NSString.class]) {
+            _organizationName = organization[@"displayName"];
+        }
+        BOOL organizationOwned = _organizationID.length > 0 || _organizationProtocol > 0 ||
+            [d[@"ownerType"] isEqual:@"organization"] || organization.count > 0;
+        _organizationVerified = organizationOwned && ([organization[@"verificationStatus"] isEqual:@"verified"] ||
+            (!organization[@"verificationStatus"] && [organization[@"verified"] isEqual:@YES]));
+        if (organizationOwned) {
+            // Public identity must never fall through to the individual who published the listing.
+            _ownerDisplayName = @"";
+        }
         _locationDisplayName = [[@[location[@"district"] ?: @"", location[@"city"] ?: @""] filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id value, NSDictionary *bindings) {
             return [value isKindOfClass:NSString.class] && [value length] > 0;
         }]] componentsJoinedByString:@"، "];

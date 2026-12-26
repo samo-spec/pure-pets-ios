@@ -41,6 +41,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *organizationID;
 @property (nonatomic, copy) NSString *organizationName;
 @property (nonatomic) BOOL organizationVerified;
+@property (nonatomic) NSInteger organizationProtocol;
 @property (nonatomic, copy) NSString *ownerDisplayName;
 @property (nonatomic, copy) NSString *locationDisplayName;
 @property (nonatomic, copy) NSArray<NSString *> *mediaAssetIDs;

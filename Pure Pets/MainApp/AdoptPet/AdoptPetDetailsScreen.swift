@@ -106,7 +106,23 @@ struct AdoptPetDetailsScreen: View {
             Color.ppBackground
                 .ignoresSafeArea()
 
-            if shouldUsePadArchitecture {
+            if store.checkingListing || store.listingFailure != nil {
+                VStack(spacing: 16) {
+                    Button(PPAdoptLang("Back"), action: handleClose)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    if store.checkingListing {
+                        ProgressView(PPAdoptLang("community_loading_title"))
+                    } else if let failure = store.listingFailure {
+                        Text(PPAdoptLang("community_org_pet_unavailable"))
+                            .font(AdoptFont.bold(21, relativeTo: .title2))
+                            .accessibilityAddTraits(.isHeader)
+                        Text(failure).foregroundStyle(Color.ppTextSecondary)
+                        Button(PPAdoptLang("Retry")) { Task { await store.refreshOrganization() } }
+                            .frame(minHeight: 44)
+                    }
+                }
+                .padding(PPSpace.screenMargin)
+            } else if shouldUsePadArchitecture {
                 AdoptPetDetails_iPad(
                     store: store,
                     currentImageIndex: $currentImageIndex,
@@ -127,6 +143,18 @@ struct AdoptPetDetailsScreen: View {
         .tint(Color.ppAdoptionInk)
         .navigationBarHidden(true)
         .onAppear(perform: beginEntrance)
+        .task { await store.refreshOrganization() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard !store.openingApplication else { return }
+            Task { await store.refreshOrganization() }
+        }
+        .onChange(of: store.pet.version) { _ in currentImageIndex = 0 }
+        .alert(PPAdoptLang("community_error_title"), isPresented: Binding(
+            get: { store.errorMessage != nil },
+            set: { if !$0 { store.errorMessage = nil } }
+        )) {
+            Button(PPAdoptLang("Close"), role: .cancel) {}
+        } message: { Text(store.errorMessage ?? "") }
     }
 
     private func beginEntrance() {
@@ -577,7 +605,7 @@ private struct AdoptPetDetails_iPhone: View {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.text")
                         .font(.system(size: 16, weight: .semibold))
-                    Text(PPAdoptLang(store.isOwner ? "community_owner_listing" : (store.isApplicationAvailable ? "community_apply_action" : "community_application_unavailable")))
+                    Text(PPAdoptLang(store.isOwner ? "community_owner_listing" : (store.openingApplication ? "community_loading_title" : (store.isApplicationAvailable ? "community_apply_action" : (store.pet.status == "applications_closed" ? "community_status_applications_closed" : "community_application_unavailable")))))
                         .font(AdoptFont.bold(19, relativeTo: .headline))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -603,6 +631,7 @@ private struct AdoptPetDetails_iPhone: View {
 
     private var publicOwnerName: String {
         if !store.pet.organizationName.isEmpty { return store.pet.organizationName }
+        if store.isOrganizationListing { return PPAdoptLang("community_org_identity") }
         if !store.pet.ownerDisplayName.isEmpty { return store.pet.ownerDisplayName }
         return PPAdoptLang("adopt_detail_owner_fallback")
     }
@@ -645,6 +674,7 @@ private struct AdoptPetDetails_iPad: View {
 
     private var publicOwnerName: String {
         if !store.pet.organizationName.isEmpty { return store.pet.organizationName }
+        if store.isOrganizationListing { return PPAdoptLang("community_org_identity") }
         if !store.pet.ownerDisplayName.isEmpty { return store.pet.ownerDisplayName }
         return PPAdoptLang("adopt_detail_owner_fallback")
     }
@@ -976,7 +1006,7 @@ private struct AdoptPetDetails_iPad: View {
                         AdoptHaptics.impactMedium()
                         store.presentApplication(from: hostViewControllerProvider())
                     }) {
-                        Label(PPAdoptLang(store.isOwner ? "community_owner_listing" : (store.isApplicationAvailable ? "community_apply_action" : "community_application_unavailable")), systemImage: "doc.text.fill")
+                        Label(PPAdoptLang(store.isOwner ? "community_owner_listing" : (store.openingApplication ? "community_loading_title" : (store.isApplicationAvailable ? "community_apply_action" : (store.pet.status == "applications_closed" ? "community_status_applications_closed" : "community_application_unavailable")))), systemImage: "doc.text.fill")
                             .font(AdoptFont.bold(14, relativeTo: .subheadline))
                             .foregroundStyle(Color.white)
                             .padding(.horizontal, PPSpace.lg)
@@ -1142,26 +1172,35 @@ struct AdoptPetRemoteImageView: View {
     }
 
     private var placeholderView: some View {
-        ZStack {
-            Color.ppSecondarySurface
-            Image(systemName: "photo")
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(Color.ppTextTertiary)
-        }
-        .accessibilityHidden(true)
+        PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityHidden(true)
     }
 
     private var retryView: some View {
         Button(action: retry) {
-            VStack(spacing: PPSpace.sm) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 28, weight: .semibold))
-                Text(PPAdoptLang("adopt_detail_media_retry"))
-                    .font(AdoptFont.bold(13, relativeTo: .footnote))
+            ZStack(alignment: .top) {
+                PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                HStack(spacing: PPSpace.xs) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(PPAdoptLang("adopt_detail_media_retry"))
+                        .font(AdoptFont.bold(13, relativeTo: .footnote))
+                }
+                .foregroundStyle(Color.ppTextPrimary)
+                .padding(.horizontal, PPSpace.md)
+                .padding(.vertical, 8)
+                .background(Color.ppSurface.opacity(0.88), in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(Color.ppBorder.opacity(0.55), lineWidth: 0.75)
+                }
+                .padding(.top, PPSpace.md)
             }
-            .foregroundStyle(Color.ppTextSecondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.ppSecondarySurface)
+            .contentShape(Rectangle())
         }
         .buttonStyle(AdoptDetailsPressStyle(pressedScale: 0.98))
         .accessibilityLabel(PPAdoptLang("adopt_detail_media_retry"))

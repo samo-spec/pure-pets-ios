@@ -58,6 +58,7 @@ typedef void (^PPFormAttachmentRemoveBlock)(PPFormFieldConfig *config, PPFormFie
 
 @property (nonatomic, assign) BOOL groupedMode;
 @property (nonatomic, assign) BOOL hideAccentStrip;
+@property (nonatomic, assign) UILayoutConstraintAxis layoutAxis;
 
 @property (nonatomic, assign) CGFloat accentLeading;
 @property (nonatomic, assign) CGFloat accentTop;

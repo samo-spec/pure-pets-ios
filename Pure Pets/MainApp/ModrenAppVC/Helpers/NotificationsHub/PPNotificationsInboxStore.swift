@@ -519,6 +519,27 @@ final class PPNotificationsInboxStore: ObservableObject {
             subtitle: item.subtitle
         )
         orderTapGeneration &+= 1
+        // V2 customer.chat can name a case thread. Never treat it as a personal conversation.
+        let caseChat = PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["caseChat"]) == "1"
+        let contextType = PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["contextType"])
+        let caseContext = contextType == "adoption_application"
+        let caseID = caseContext ? PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["contextId"]) : ""
+        let recipient = PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["targetUid", "targetUserID"])
+        if caseChat {
+            guard case let .community(route, applicationID) = destination,
+                  route == "community/adoption/application", contextType.isEmpty || caseContext,
+                  !applicationID.isEmpty || !caseID.isEmpty else {
+                PPHUD.showError(PPHubText("community_application_unavailable"))
+                return
+            }
+        }
+        if case let .community(route, _) = destination, route == "community/adoption/application" {
+            guard let user = Auth.auth().currentUser, !user.isAnonymous, user.uid == item.inboxOwnerUID,
+                  observedUID == user.uid, recipient.isEmpty || recipient == user.uid else {
+                PPHUD.showError(PPHubText("community_application_unavailable"))
+                return
+            }
+        }
         switch destination {
         case .order:
             break // Defer even the local read state until the order is verified.
@@ -532,7 +553,7 @@ final class PPNotificationsInboxStore: ObservableObject {
             }
         }
 
-        print("PPLAB NotificationsHub select | destination=\(String(describing: destination))")
+        // The community destination carries a private application ID. Do not log route payloads.
 
         switch destination {
         case let .community(route, applicationID):
@@ -545,6 +566,10 @@ final class PPNotificationsInboxStore: ObservableObject {
             let controller = PPCommunityViewController()
             controller.initialRoute = route
             controller.initialApplicationID = applicationID
+            if route.lowercased() == "community/adoption/application" {
+                controller.initialRecipientUID = item.inboxOwnerUID
+                if applicationID.isEmpty { controller.initialApplicationID = caseID }
+            }
             if let navigationController = host.navigationController {
                 navigationController.pushViewController(controller, animated: true)
             } else {

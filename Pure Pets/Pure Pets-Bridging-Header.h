@@ -25,6 +25,7 @@
 #import "PPPetProfileManager.h"
 #import "PPPetProfile.h"
 #import "PPPetProfilesViewController.h"
+#import "PPPetProfileEditorViewController.h"
 #import "PetAccessoryManager.h"
 #import "MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h"
 #import "DesignFiles/PP/PPStyles/Styling.h"

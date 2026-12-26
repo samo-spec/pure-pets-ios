@@ -50,6 +50,15 @@ assert '@objc(PPPeekabooStickerLoadingView)' in loading_src
 assert 'accessibilityReduceMotion' in loading_src
 assert 'UIAccessibility.isReduceMotionEnabled' in loading_src
 assert 'PPPeekabooPolicy' in loading_src
+assert 'var showsLoadingIndicator: Bool = true' in loading_src
+
+adopt_list_src = (ROOT / "Pure Pets/MainApp/AdoptPet/AdoptPetListScreen.swift").read_text(encoding="utf-8")
+adopt_detail_src = (ROOT / "Pure Pets/MainApp/AdoptPet/AdoptPetDetailsScreen.swift").read_text(encoding="utf-8")
+pet_ad_img_src = (ROOT / "Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdRemoteImageView.swift").read_text(encoding="utf-8")
+assert "usesPeekabooFailurePlaceholder: true" in adopt_list_src, "Adopt list media view must show Peekaboo placeholder when remote image loading fails"
+assert "PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)" in adopt_list_src
+assert "PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)" in adopt_detail_src, "Adopt detail media view must show Peekaboo placeholder when remote image loading fails"
+assert "usesPeekabooFailurePlaceholder" in pet_ad_img_src and "PPPeekabooMedia(kind: .photo, showsLoadingIndicator: false)" in pet_ad_img_src
 
 remote_src = REMOTE.read_text(encoding="utf-8")
 assert 'PPPeekabooMedia(kind: .photo)' in remote_src, "AppRemoteImage default loading placeholder must use Peekaboo"
@@ -61,6 +70,7 @@ assert TESTS.is_file()
 
 for rel in [
     "Pure Pets/MainApp/AdoptPet/PPCommunityScreens.swift",
+    "Pure Pets/MainApp/AdoptPet/AdoptPetListScreen.swift",
     "Pure Pets/MainApp/AdoptPet/AdoptPetDetailsScreen.swift",
     "Pure Pets/MainApp/AdoptPet/AddAdoptPetScreen.swift",
     "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderProfileHero.swift",
@@ -78,6 +88,7 @@ for rel in [
     "Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdContactCard.swift",
     "Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdHeroGallery.swift",
     "Pure Pets/MainApp/UserFiles/PPMyAdsNextGenView.swift",
+    "Pure Pets/MainApp/UserFiles/ProfileVC.m",
     "Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/PPHomeZoneComponents.swift",
     "Pure Pets/MainApp/ModrenAppVC/PetCare/PPVetViewerScreen.swift",
     "Pure Pets/MainApp/ModrenAppVC/PetCare/PPVetCardView.swift",
@@ -94,4 +105,4 @@ for rel in [
     text = (ROOT / rel).read_text(encoding="utf-8")
     assert ("PPPeekaboo" in text) or ("setAvatarOnImageView:" in text) or ("avatarName:" in text) or ("fallbackInitials:" in text), f"Missing Peekaboo wiring in {rel}"
 
-print("PASS Users iOS Peekaboo contract test (all assets, policies, UIKit bridge, tests, and 30 wired surfaces).")
+print("PASS Users iOS Peekaboo contract test (all assets, policies, UIKit bridge, tests, and 31 wired surfaces).")

@@ -55,6 +55,8 @@ typedef NS_ENUM(NSInteger, PPSelectOptionPresentationStyle) {
 
 /// Callback when a row is picked (returns your original model)
 @property (nonatomic, copy) PPSelectOptionBlock onSelectOption;
+/// Optional callback invoked once when the picker sheet is dismissed (via swipe, close button, or selection).
+@property (nonatomic, copy, nullable) dispatch_block_t onDismiss;
 
 /// Designated initializer
 - (instancetype)initWithOptions:(NSArray *)options

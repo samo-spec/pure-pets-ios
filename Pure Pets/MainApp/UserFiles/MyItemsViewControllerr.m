@@ -1317,6 +1317,10 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath
         AdoptPetDetailsViewController *viewController =
             [[AdoptPetDetailsViewController alloc] initWithModel:model
                                                          isOwner:isOwner];
+        if (!isOwner) {
+            [viewController openDetailsFrom:self];
+            return;
+        }
         viewController.modalPresentationStyle = UIModalPresentationPageSheet;
         if (@available(iOS 15.0, *)) {
             UISheetPresentationController *sheet =

@@ -45,8 +45,9 @@ static BOOL PPSelectOptionStringLooksLikeRemoteImageURL(NSString *value)
 
 static NSString *PPSelectOptionLocalizedString(NSString *key, NSString *fallback)
 {
-    NSString *value = kLang(key);
-    if (value.length > 0 && ![value isEqualToString:key]) {
+    static NSString * const PPMissingSentinel = @"__PP_MISSING__";
+    NSString *value = key.length > 0 ? [Language get:key alter:PPMissingSentinel] : nil;
+    if ([value isKindOfClass:NSString.class] && value.length > 0 && ![value isEqualToString:PPMissingSentinel]) {
         return value;
     }
     return fallback ?: @"";
@@ -103,6 +104,7 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
 @property (nonatomic, assign) BOOL isUpdatingPremiumHeroHeader;
 @property (nonatomic, assign) BOOL isPremiumHeroHeaderUpdateScheduled;
 @property (nonatomic, assign) BOOL didConfigureSheetPresentation;
+@property (nonatomic, assign) BOOL didInvokeOnDismiss;
 @property (nonatomic, assign) CGFloat premiumHeroHeaderWidth;
 @property (nonatomic, strong) UIView *premiumBackgroundView;
 @property (nonatomic, strong) UIView *premiumGlowCircleView;
@@ -183,7 +185,7 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
 // ✅ Convenience initializer you’re trying to use
 - (instancetype)initWithCompletion:(PPSelectOptionBlock)completion {
     return [self initWithOptions:@[]
-                           title:kLang(@"Select")
+                           title:PPSelectOptionLocalizedString(@"Select", @"Select")
                              row:self.rowDescriptor
                 presentationStyle:PPSelectOptionPresentationSheet
                       completion:completion];
@@ -270,6 +272,18 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
         [self pp_runEntranceIfNeeded];
     } else {
         [self pp_updateLegacySearchHeaderWidthIfNeeded];
+    }
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    BOOL dismissed = self.isBeingDismissed ||
+                     self.navigationController.isBeingDismissed ||
+                     self.isMovingFromParentViewController;
+    if (dismissed && !self.didInvokeOnDismiss && self.onDismiss) {
+        self.didInvokeOnDismiss = YES;
+        dispatch_block_t callback = self.onDismiss;
+        callback();
     }
 }
 
@@ -432,9 +446,11 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
     NSString *title = PPSelectOptionTrimmedString([self pp_effectivePremiumHeroTitle]);
     if (PPSelectOptionTextContainsAny(title, @[
         PPSelectOptionLocalizedString(@"Species", @"Species"),
+        PPSelectOptionLocalizedString(@"ad_species_field_title", @"Species"),
         PPSelectOptionLocalizedString(@"selectSpecies", @"Select Species"),
         PPSelectOptionLocalizedString(@"KLang_SelectPetCategory", @"Select Pet Category"),
         PPSelectOptionLocalizedString(@"Category", @"Category"),
+        @"الفصيلة",
         @"الفئة",
         @"النوع",
         @"species",
@@ -601,14 +617,14 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
     BOOL isUserMode = self.useUsersOption || [self.allOptions.firstObject isKindOfClass:[UserModel class]];
     if (isUserMode) {
         NSString *format = count == 1
-            ? (kLang(@"selection_studio_user_count_single") ?: @"مستخدم واحد")
-            : (kLang(@"selection_studio_user_count") ?: @"%lu مستخدم");
+            ? PPSelectOptionLocalizedString(@"selection_studio_user_count_single", @"1 user")
+            : PPSelectOptionLocalizedString(@"selection_studio_user_count", @"%lu users");
         return [NSString stringWithFormat:format, (unsigned long)count];
     }
 
     NSString *format = count == 1
-        ? (kLang(@"selection_studio_action_count_single") ?: @"خيار واحد")
-        : (kLang(@"selection_studio_action_count") ?: @"%lu خيارات");
+        ? PPSelectOptionLocalizedString(@"selection_studio_action_count_single", @"1 option")
+        : PPSelectOptionLocalizedString(@"selection_studio_action_count", @"%lu options");
     return [NSString stringWithFormat:format, (unsigned long)count];
 }
 
@@ -789,7 +805,9 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
         searchField.tintColor = accent;
         searchField.textAlignment = alignment;
         searchField.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-        searchField.placeholder = isUserMode ? (kLang(@"selection_studio_search_users_placeholder") ?: @"ابحث عن عضو أو جهة اتصال...") : (kLang(@"selection_studio_search_placeholder") ?: @"ابحث بالاسم أو الوصف...");
+        searchField.placeholder = isUserMode
+            ? PPSelectOptionLocalizedString(@"selection_studio_search_users_placeholder", @"Search members or contacts...")
+            : PPSelectOptionLocalizedString(@"selection_studio_search_placeholder", @"Search by name or description...");
         searchField.clearButtonMode = UITextFieldViewModeNever;
         searchField.autocorrectionType = UITextAutocorrectionTypeNo;
         searchField.returnKeyType = UIReturnKeyDone;
@@ -934,7 +952,7 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
             title.font = [Styling fontBold:17] ?: [UIFont systemFontOfSize:17 weight:UIFontWeightBold];
             title.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
             title.textAlignment = NSTextAlignmentCenter;
-            title.text = kLang(@"selection_studio_no_results_title") ?: @"لا توجد نتائج مطابقة";
+            title.text = PPSelectOptionLocalizedString(@"selection_studio_no_results_title", @"No Matching Results");
             [empty addSubview:title];
             
             UILabel *subtitle = [UILabel new];
@@ -943,12 +961,12 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
             subtitle.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
             subtitle.textAlignment = NSTextAlignmentCenter;
             subtitle.numberOfLines = 2;
-            subtitle.text = kLang(@"selection_studio_no_results_desc") ?: @"تأكد من كتابة الكلمة بشكل صحيح أو جرّب بحثاً آخر.";
+            subtitle.text = PPSelectOptionLocalizedString(@"selection_studio_no_results_desc", @"Check your spelling or try another keyword.");
             [empty addSubview:subtitle];
             
             UIButton *resetBtn = [UIButton buttonWithType:UIButtonTypeSystem];
             resetBtn.translatesAutoresizingMaskIntoConstraints = NO;
-            [resetBtn setTitle:(kLang(@"selection_studio_clear_search") ?: @"إعادة تعيين البحث") forState:UIControlStateNormal];
+            [resetBtn setTitle:PPSelectOptionLocalizedString(@"selection_studio_clear_search", @"Reset Search") forState:UIControlStateNormal];
             resetBtn.titleLabel.font = [Styling fontBold:14];
             resetBtn.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
             [resetBtn addTarget:self action:@selector(pp_resetSearchAction) forControlEvents:UIControlEventTouchUpInside];
@@ -1065,7 +1083,7 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
     self.searchView.showsSecondaryButton = NO;
 
     // Localization
-    self.searchView.textField.placeholder = kLang(@"SearchHere");
+    self.searchView.textField.placeholder = PPSelectOptionLocalizedString(@"SearchHere", @"Search...");
     self.searchView.textField.textAlignment = [Language alignmentForCurrentLanguage];
     self.searchView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
 

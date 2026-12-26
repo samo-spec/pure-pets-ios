@@ -939,11 +939,12 @@ static UIImage *PPImageCollectionThumbnailForVideoURL(NSURL *videoURL) {
         return fallback ?: @"";
     }
 
-    NSString *localized = kLang(key);
+    static NSString * const PPMissingSentinel = @"__PP_MISSING__";
+    NSString *localized = [Language get:key alter:PPMissingSentinel];
     if ([localized isKindOfClass:[NSString class]]) {
         NSString *trimmed =
             [localized stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (trimmed.length > 0 && ![trimmed isEqualToString:key]) {
+        if (trimmed.length > 0 && ![trimmed isEqualToString:PPMissingSentinel]) {
             return localized;
         }
     }
@@ -1527,8 +1528,9 @@ static UIImage *PPImageCollectionThumbnailForVideoURL(NSURL *videoURL) {
 
 - (NSString *)pp_mediaLocalizedStringForKey:(NSString *)key fallback:(NSString *)fallback
 {
-    NSString *value = kLang(key);
-    if ([value isKindOfClass:NSString.class] && value.length > 0 && ![value isEqualToString:key]) {
+    static NSString * const PPMissingSentinel = @"__PP_MISSING__";
+    NSString *value = key.length > 0 ? [Language get:key alter:PPMissingSentinel] : nil;
+    if ([value isKindOfClass:NSString.class] && value.length > 0 && ![value isEqualToString:PPMissingSentinel]) {
         return value;
     }
     return fallback ?: @"";

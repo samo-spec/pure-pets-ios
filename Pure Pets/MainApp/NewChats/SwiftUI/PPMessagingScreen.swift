@@ -316,7 +316,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private func rehydrateAdContextIfNeeded(for thread: ChatThreadModel) {
         // Support contextId identifies the customer, never a pet_ads or product document.
         // General support opens must not inherit an earlier ad inquiry.
-        guard !ChatThreadModel.isSupportThread(thread) else { return }
+        guard !ChatThreadModel.isSupportThread(thread), !screenState.isAdoptionReview else { return }
 
         let currentType = screenState.contextType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let currentID = screenState.contextID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -348,24 +348,22 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 guard let self = self, let accessory = accessory else { return }
 
                 self.onMain {
+                    guard self.chatThread === thread, !self.screenState.isAdoptionReview else { return }
                     self.launchAccessoryContext = accessory
                     let presentation = PPMessagingScreenState.presentationSnapshot(for: accessory)
                     self.screenState.contextType = "accessory"
                     self.screenState.contextID = accessory.accessoryID
                     self.screenState.contextSnapshot = presentation
+
+                    thread.contextType = "accessory"
+                    thread.contextId = accessory.accessoryID
+                    thread.contextSnapshot = (presentation as? [String: Any]) ?? [:]
+                    PPMessagingContextCache.set([
+                        "contextType": "accessory",
+                        "contextId": accessory.accessoryID,
+                        "contextSnapshot": presentation
+                    ], for: thread.id)
                 }
-
-                thread.contextType = "accessory"
-                thread.contextId = accessory.accessoryID
-                let presentation = PPMessagingScreenState.presentationSnapshot(for: accessory)
-                thread.contextSnapshot = (presentation as? [String: Any]) ?? [:]
-
-                let payload: [String: Any] = [
-                    "contextType": "accessory",
-                    "contextId": accessory.accessoryID,
-                    "contextSnapshot": presentation
-                ]
-                PPMessagingContextCache.set(payload, for: thread.id)
             }
             return
         }
@@ -401,24 +399,22 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             let ad = PetAd(dictionary: data, documentID: snapshot.documentID)
 
             self.onMain {
+                guard self.chatThread === thread, !self.screenState.isAdoptionReview else { return }
                 self.launchPetAdContext = ad
                 let presentation = PPMessagingScreenState.presentationSnapshot(for: ad)
                 self.screenState.contextType = "pet_ad"
                 self.screenState.contextID = ad.adID
                 self.screenState.contextSnapshot = presentation
+
+                thread.contextType = "pet_ad"
+                thread.contextId = ad.adID
+                thread.contextSnapshot = (presentation as? [String: Any]) ?? [:]
+                PPMessagingContextCache.set([
+                    "contextType": "pet_ad",
+                    "contextId": ad.adID,
+                    "contextSnapshot": presentation
+                ], for: thread.id)
             }
-
-            thread.contextType = "pet_ad"
-            thread.contextId = ad.adID
-            let presentation = PPMessagingScreenState.presentationSnapshot(for: ad)
-            thread.contextSnapshot = (presentation as? [String: Any]) ?? [:]
-
-            let payload: [String: Any] = [
-                "contextType": "pet_ad",
-                "contextId": ad.adID,
-                "contextSnapshot": presentation
-            ]
-            PPMessagingContextCache.set(payload, for: thread.id)
         }
     }
 
@@ -582,6 +578,29 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
 
     private func presentConversationContext(contextID: String?) {
         guard let contextID, !contextID.isEmpty else {
+            return
+        }
+
+        if screenState.isAdoptionReview {
+            guard contextID == screenState.adoptionApplicationID,
+                  let user = Auth.auth().currentUser, !user.isAnonymous,
+                  user.uid == configuredThreadUID,
+                  viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+            // Use the same ID-only destination as Community notifications. The
+            // review loads its private record through the authorized callable.
+            let review = PPCommunityViewController()
+            review.initialRoute = "community/adoption/application"
+            review.initialApplicationID = contextID
+            view.endEditing(true)
+            if let navigationController {
+                guard navigationController.topViewController === self,
+                      navigationController.transitionCoordinator == nil else { return }
+                navigationController.pushViewController(review, animated: true)
+            } else {
+                let navigation = PPNavigationController(rootViewController: review)
+                navigation.modalPresentationStyle = .fullScreen
+                present(navigation, animated: true)
+            }
             return
         }
 
@@ -2782,6 +2801,18 @@ final class PPMessagingScreenState: ObservableObject {
     @Published var contextType = ""
     @Published var contextID = ""
     @Published var contextSnapshot: NSDictionary = [:]
+
+    private static let adoptionContextType = "adoption_application"
+    var isAdoptionReview: Bool { contextType == Self.adoptionContextType }
+
+    var adoptionApplicationID: String? {
+        guard isAdoptionReview, !contextID.isEmpty, contextID != supportThreadID,
+              contextID.utf16.count <= 200, !contextID.contains("/"),
+              contextID != ".", contextID != "..",
+              !(contextID.hasPrefix("__") && contextID.hasSuffix("__")) else { return nil }
+        return contextID
+    }
+
     @Published var bottomNavigationClearance: CGFloat = 0
     @Published var backgroundImage: UIImage?
     @Published private(set) var keyboardIsPresented = false
@@ -3026,6 +3057,8 @@ final class PPMessagingScreenState: ObservableObject {
         participantPlan = user?.subscriptionPlan ?? ""
         providerRatingValue = user?.providerRatingValue ?? 0
         providerReviewCount = max(0, user?.providerReviewCount ?? 0)
+        let launchApplicationID = thread.launchAdoptionApplicationID
+        thread.launchAdoptionApplicationID = nil
         if let accessoryContext,
            !accessoryContext.accessoryID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             contextType = "accessory"
@@ -3036,9 +3069,22 @@ final class PPMessagingScreenState: ObservableObject {
             contextType = "pet_ad"
             contextID = petAdContext.adID
             contextSnapshot = Self.presentationSnapshot(for: petAdContext)
-        } else if !isSupportThread {
+        } else if isSupportThread {
+            // The canonical support context identifies the customer. Only an
+            // explicit launch from Community can supply a review for this visit.
+            if let launchApplicationID {
+                contextType = Self.adoptionContextType
+                contextID = launchApplicationID.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        } else {
             var resolvedType = thread.contextType.trimmingCharacters(in: .whitespacesAndNewlines)
             var resolvedId = thread.contextId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if resolvedType.lowercased() == Self.adoptionContextType {
+                // Even a malformed review must not inherit a cached listing.
+                contextType = Self.adoptionContextType
+                contextID = resolvedId
+                return
+            }
             var resolvedSnapshot = (thread.contextSnapshot as? NSDictionary) ?? [:]
 
             // If empty, direct_chat, or thread ID, check local cache fallback
@@ -5268,7 +5314,20 @@ struct PPMessagingHeader: View {
         ]
     }
 
-    private var headerContext: SpearConversationContext? {
+    var headerContext: SpearConversationContext? {
+        if let applicationID = state.adoptionApplicationID {
+            return .listing(
+                .init(
+                    id: applicationID,
+                    eyebrow: localized("community_adoption_title"),
+                    title: localized("community_application_review_title"),
+                    detail: localized("community_application_protected_review_note"),
+                    actionTitle: localized("community_application_open_details"),
+                    symbolSystemName: "doc.text.magnifyingglass"
+                )
+            )
+        }
+
         let contextID = state.contextID.trimmingCharacters(in: .whitespacesAndNewlines)
         let contextType = state.contextType
             .trimmingCharacters(in: .whitespacesAndNewlines)

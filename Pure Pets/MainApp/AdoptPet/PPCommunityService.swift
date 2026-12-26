@@ -182,12 +182,14 @@ struct PPCommunityConfiguration {
     let communityEnabled: Bool
     let adoptionEnabled: Bool
     let adoptionApplicationsEnabled: Bool
+    let version: Int
     let missingPetsEnabled: Bool
     let foundPetReportsEnabled: Bool
     let sightingsEnabled: Bool
     let matchingEnabled: Bool
     let messagingEnabled: Bool
     let organizationsEnabled: Bool
+    let managedOrganizationAdoptionEnabled: Bool
     let rolloutStage: String
     let rolloutAvailable: Bool
     let supportedCountryCodes: [String]
@@ -197,12 +199,14 @@ struct PPCommunityConfiguration {
         communityEnabled = dictionary["communityEnabled"] as? Bool ?? false
         adoptionEnabled = dictionary["adoptionEnabled"] as? Bool ?? false
         adoptionApplicationsEnabled = dictionary["adoptionApplicationsEnabled"] as? Bool ?? false
+        version = (dictionary["version"] as? NSNumber)?.intValue ?? -1
         missingPetsEnabled = dictionary["missingPetsEnabled"] as? Bool ?? false
         foundPetReportsEnabled = dictionary["foundPetReportsEnabled"] as? Bool ?? false
         sightingsEnabled = dictionary["sightingsEnabled"] as? Bool ?? false
         matchingEnabled = dictionary["matchingEnabled"] as? Bool ?? false
         messagingEnabled = dictionary["communityMessagingEnabled"] as? Bool ?? false
         organizationsEnabled = dictionary["organizationsEnabled"] as? Bool ?? false
+        managedOrganizationAdoptionEnabled = dictionary["managedOrganizationAdoptionEnabled"] as? Bool ?? false
         rolloutStage = dictionary["rolloutStage"] as? String ?? "internal"
         rolloutAvailable = dictionary["rolloutAvailable"] as? Bool ?? false
         supportedCountryCodes = dictionary["supportedCountryCodes"] as? [String] ?? []
@@ -239,6 +243,7 @@ struct PPCommunityLostFoundPage {
 
 struct PPCommunityAdoptionApplicationDetail {
     let item: [String: Any]
+    let listing: [String: Any]
     let events: [[String: Any]]
     /// This is presentation metadata only. The callable remains the source of
     /// truth for every transition and validates the actor again in its
@@ -402,8 +407,11 @@ final class PPCommunityService {
     }
 
     func call(_ name: String, payload: [String: Any], timeout: TimeInterval = 30) async throws -> [String: Any] {
+        let initialUID = Auth.auth().currentUser?.uid
         do {
-            return try await executeCallable(name, payload: payload, timeout: timeout)
+            let result = try await executeCallable(name, payload: payload, timeout: timeout)
+            guard initialUID == Auth.auth().currentUser?.uid else { throw PPCommunityError.signInRequired }
+            return result
         } catch {
             let nsError = error as NSError
             let isUnauthenticated = (nsError.domain == FunctionsErrorDomain && FunctionsErrorCode(rawValue: nsError.code) == .unauthenticated) ||
@@ -417,14 +425,19 @@ final class PPCommunityService {
                         continuation.resume()
                     }
                 }
-                return try await executeCallable(name, payload: payload, timeout: timeout)
+                guard currentUser.uid == initialUID, initialUID == Auth.auth().currentUser?.uid else {
+                    throw PPCommunityError.signInRequired
+                }
+                let result = try await executeCallable(name, payload: payload, timeout: timeout)
+                guard initialUID == Auth.auth().currentUser?.uid else { throw PPCommunityError.signInRequired }
+                return result
             }
             throw error
         }
     }
 
     func configuration() async throws -> PPCommunityConfiguration {
-        let result = try await call("communityBrowse", payload: ["action": "configuration"])
+        let result = try await call("communityBrowse", payload: ["action": "configuration", "protocolVersion": 1])
         guard let configuration = result["configuration"] as? [String: Any],
               configuration["communityEnabled"] is Bool,
               configuration["adoptionEnabled"] is Bool else {
@@ -441,6 +454,7 @@ final class PPCommunityService {
     ) async throws -> PPCommunityPage {
         var payload: [String: Any] = [
             "action": "adoption_discovery",
+            "protocolVersion": 1,
             "query": String(query.prefix(120)),
             "filters": filters,
             "limit": min(max(limit, 1), 50)
@@ -480,7 +494,10 @@ final class PPCommunityService {
     }
 
     func detail(action: String, id: String) async throws -> [String: Any] {
-        let result = try await call("communityBrowse", payload: ["action": action, "id": id])
+        var request: [String: Any] = ["action": action, "id": id]
+        if action == "organization_detail" || action == "adoption_detail" { request["protocolVersion"] = 1 }
+        let result = try await call("communityBrowse", payload: request)
+        if result["featureDisabled"] as? Bool == true { throw PPCommunityError.featureUnavailable }
         guard let item = result["item"] as? [String: Any] else {
             throw PPCommunityError.invalidResponse
         }
@@ -496,7 +513,8 @@ final class PPCommunityService {
     }
 
     func adoptionApplicationDetail(id: String) async throws -> PPCommunityAdoptionApplicationDetail {
-        let result = try await call("communityBrowse", payload: ["action": "adoption_application_detail", "id": id])
+        guard !id.isEmpty, !id.contains("/") else { throw PPCommunityError.invalidResponse }
+        let result = try await call("communityBrowse", payload: ["action": "adoption_application_detail", "id": id, "protocolVersion": 1])
         guard let item = result["item"] as? [String: Any] else {
             throw PPCommunityError.invalidResponse
         }
@@ -505,11 +523,28 @@ final class PPCommunityService {
             throw PPCommunityError.invalidResponse
         }
         let events = result["events"] as? [[String: Any]] ?? []
-        return PPCommunityAdoptionApplicationDetail(item: item, events: events, accessRole: role)
+        let listing = result["listing"] as? [String: Any] ?? [:]
+        guard (item["applicationId"] as? String ?? item["id"] as? String) == id else {
+            throw PPCommunityError.invalidResponse
+        }
+        if (listing["organizationProtocol"] as? NSNumber)?.intValue == 1,
+           (item["organizationProtocol"] as? NSNumber)?.intValue != 1 { throw PPCommunityError.invalidResponse }
+        if let value = item["organizationProtocol"] as? NSNumber, value.intValue > 0 {
+            guard value.intValue == 1, role == "applicant",
+                  let organizationID = item["organizationId"] as? String, !organizationID.isEmpty,
+                  let uid = Self.customerUID,
+                  let listingID = item["listingId"] as? String, !listingID.isEmpty,
+                  id == "\(listingID)_\(uid)",
+                  (listing["id"] as? String ?? listingID) == listingID,
+                  (listing["organizationId"] as? String ?? organizationID) == organizationID else {
+                throw PPCommunityError.featureUnavailable
+            }
+        }
+        return PPCommunityAdoptionApplicationDetail(item: item, listing: listing, events: events, accessRole: role)
     }
 
     func activity() async throws -> [String: [[String: Any]]] {
-        let result = try await call("communityBrowse", payload: ["action": "my_activity", "limit": 50])
+        let result = try await call("communityBrowse", payload: ["action": "my_activity", "limit": 50, "protocolVersion": 1])
         guard let activity = result["activity"] as? [String: Any] else {
             throw PPCommunityError.invalidResponse
         }
@@ -521,14 +556,92 @@ final class PPCommunityService {
     }
 
     func savedItems() async throws -> [[String: Any]] {
-        let result = try await call("communityBrowse", payload: ["action": "saved", "limit": 50])
+        let result = try await call("communityBrowse", payload: ["action": "saved", "limit": 50, "protocolVersion": 1])
         return result["items"] as? [[String: Any]] ?? []
     }
 
-    func organizations() async throws -> [[String: Any]] {
-        let result = try await call("communityBrowse", payload: ["action": "organizations", "limit": 50])
+    static var customerUID: String? {
+        guard let user = Auth.auth().currentUser, !user.isAnonymous, !user.uid.isEmpty else { return nil }
+        return user.uid
+    }
+
+    static func isAdoptionTransportError(_ error: Error) -> Bool {
+        let failure = error as NSError
+        if failure.domain == NSURLErrorDomain { return true }
+        guard failure.domain == FunctionsErrorDomain, let code = FunctionsErrorCode(rawValue: failure.code) else {
+            return false
+        }
+        return [.unavailable, .deadlineExceeded, .unknown, .internal].contains(code)
+    }
+
+    static func adoptionError(_ error: Error) -> String {
+        let failure = error as NSError
+        if failure.domain == FunctionsErrorDomain, let status = FunctionsErrorCode(rawValue: failure.code) {
+            switch status {
+            case .notFound, .permissionDenied: return PPAdoptLang("community_application_unavailable")
+            case .unauthenticated: return PPAdoptLang("community_error_sign_in_required")
+            case .aborted, .failedPrecondition, .alreadyExists: return PPAdoptLang("community_application_refresh_required")
+            case .invalidArgument: return PPAdoptLang("community_error_invalid_record")
+            case .resourceExhausted: return PPAdoptLang("community_org_rate_limit")
+            default: break
+            }
+        }
+        if let known = error as? PPCommunityError { return userFacingErrorMessage(for: known) }
+        return PPAdoptLang("community_error_service_retry")
+    }
+
+    func organizations(cursor: String? = nil) async throws -> PPCommunityPage {
+        var request: [String: Any] = ["action": "organizations", "limit": 30, "protocolVersion": 1]
+        if let cursor, !cursor.isEmpty { request["cursor"] = cursor }
+        let result = try await call("communityBrowse", payload: request)
         if result["featureDisabled"] as? Bool == true { throw PPCommunityError.featureUnavailable }
-        return result["items"] as? [[String: Any]] ?? []
+        guard result["items"] is [[String: Any]] else { throw PPCommunityError.invalidResponse }
+        return page(from: result)
+    }
+
+    func publicAdoptionListing(id: String, organizationID: String) async throws -> AdoptPetModel {
+        guard !id.isEmpty else { throw PPCommunityError.invalidResponse }
+        let item = try await detail(action: "adoption_detail", id: id)
+        let pet = AdoptPetModel(dictionary: item, documentID: id)
+        guard item["id"] as? String == id, pet.visibility == 0,
+              ["published", "applications_closed"].contains(pet.status),
+              pet.organizationID == organizationID,
+              pet.organizationProtocol == 0 || (pet.organizationProtocol == 1 && pet.organizationVerified && !organizationID.isEmpty) else {
+            throw PPCommunityError.featureUnavailable
+        }
+        return pet
+    }
+
+    func myApplication(listingID: String, uid: String) async throws -> PPCommunityAdoptionApplicationDetail? {
+        guard uid == Self.customerUID else { throw PPCommunityError.signInRequired }
+        do {
+            let detail = try await adoptionApplicationDetail(id: "\(listingID)_\(uid)")
+            guard uid == Self.customerUID, detail.accessRole == "applicant",
+                  detail.item["listingId"] as? String == listingID else { throw PPCommunityError.invalidResponse }
+            return detail
+        } catch let error as NSError where error.domain == FunctionsErrorDomain &&
+            FunctionsErrorCode(rawValue: error.code) == .notFound {
+            return nil
+        }
+    }
+
+    /// V2 linked cases never consult a personal peer, listen directly or create a UID-pair thread.
+    func adoptionMessages(applicationID: String, operation: String, cursor: String? = nil,
+                          text: String = "", reason: String = "") async throws -> [String: Any] {
+        guard Self.customerUID != nil, !applicationID.isEmpty else { throw PPCommunityError.signInRequired }
+        var payload: [String: Any] = ["action": "adoption_case", "protocolVersion": 1,
+                                      "applicationId": applicationID, "operation": operation]
+        switch operation {
+        case "list":
+            payload["limit"] = 30
+            if let cursor, !cursor.isEmpty { payload["cursor"] = cursor }
+            return try await call("chatMessageCommand", payload: payload)
+        case "send": payload["text"] = text
+        case "report": payload["reason"] = reason
+        case "read", "block": break
+        default: throw PPCommunityError.invalidResponse
+        }
+        return try await command("chatMessageCommand", payload: payload, prefix: "adoption-chat-\(operation)")
     }
 
     func uploadMedia(
@@ -660,32 +773,38 @@ final class PPCommunityService {
         try await command("updateAdoptionListing", payload: payload, prefix: "adoption-update")
     }
 
-    func submitAdoptionApplication(listingID: String, expectedVersion: Int, message: String, answers: [String: String], questionAnswers: [String: Any] = [:]) async throws -> [String: Any] {
-        try await command(
-            "submitAdoptionApplication",
-            payload: [
-                "listingId": listingID,
-                "expectedVersion": expectedVersion,
-                "message": message,
-                "answers": answers,
-                "questionAnswers": questionAnswers
-            ],
-            prefix: "application-submit"
-        )
+    func submitAdoptionApplication(listingID: String, expectedVersion: Int, message: String,
+                                   answers: [String: String], questionAnswers: [String: Any] = [:],
+                                   linkedVersions: [String: Int] = [:]) async throws -> [String: Any] {
+        try await applicationCommand(draft: false, listingID: listingID, expectedVersion: expectedVersion,
+                                     message: message, answers: answers, questionAnswers: questionAnswers,
+                                     linkedVersions: linkedVersions)
     }
 
-    func saveAdoptionApplicationDraft(listingID: String, expectedVersion: Int, message: String, answers: [String: String], questionAnswers: [String: Any] = [:]) async throws -> [String: Any] {
-        try await command(
-            "saveAdoptionApplicationDraft",
-            payload: [
-                "listingId": listingID,
-                "expectedVersion": expectedVersion,
-                "message": message,
-                "answers": answers,
-                "questionAnswers": questionAnswers
-            ],
-            prefix: "application-draft"
-        )
+    func saveAdoptionApplicationDraft(listingID: String, expectedVersion: Int, message: String,
+                                      answers: [String: String], questionAnswers: [String: Any] = [:],
+                                      linkedVersions: [String: Int] = [:]) async throws -> [String: Any] {
+        try await applicationCommand(draft: true, listingID: listingID, expectedVersion: expectedVersion,
+                                     message: message, answers: answers, questionAnswers: questionAnswers,
+                                     linkedVersions: linkedVersions)
+    }
+
+    private func applicationCommand(draft: Bool, listingID: String, expectedVersion: Int, message: String,
+                                    answers: [String: String], questionAnswers: [String: Any],
+                                    linkedVersions: [String: Int]) async throws -> [String: Any] {
+        var payload: [String: Any] = ["listingId": listingID, "expectedVersion": expectedVersion,
+                                      "message": message, "answers": answers, "questionAnswers": questionAnswers]
+        if !linkedVersions.isEmpty {
+            guard let listingVersion = linkedVersions["expectedListingVersion"], listingVersion > 0,
+                  let policyVersion = linkedVersions["questionPolicyVersion"], policyVersion >= 0 else {
+                throw PPCommunityError.invalidResponse
+            }
+            payload["protocolVersion"] = 1
+            payload["expectedListingVersion"] = listingVersion
+            payload["questionPolicyVersion"] = policyVersion
+        }
+        return try await command(draft ? "saveAdoptionApplicationDraft" : "submitAdoptionApplication",
+                                 payload: payload, prefix: draft ? "application-draft" : "application-submit")
     }
 
     func transitionAdoptionApplication(
@@ -701,7 +820,9 @@ final class PPCommunityService {
             "action": action,
             "reason": reason
         ]
-        additionalPayload.forEach { payload[$0.key] = $0.value }
+        for (key, value) in additionalPayload where payload[key] == nil && key != "commandId" {
+            payload[key] = value
+        }
         return try await command(
             "transitionAdoptionApplication",
             payload: payload,

@@ -22,15 +22,133 @@ final class PPOrderHistoryResultsTests: XCTestCase {
         ]))
     }
 
+    private var completedRequest: [String: Any] {
+        ["requestId": "request", "serviceId": "grooming", "status": "completed",
+         "customerUid": "customer", "providerUid": "provider", "serverConfirmed": true,
+         "serviceTitle": "Grooming", "providerName": "Care House", "petName": "لولو"]
+    }
+
+    func testCompletionReviewUsesTheServiceAndTheSignedInCustomer() throws {
+        let item = try XCTUnwrap(PPServiceRequestItem(dict: completedRequest))
+        let target = try XCTUnwrap(PPServiceCompletion(item, actorUID: "customer"))
+        XCTAssertEqual(target.id, "request")
+        XCTAssertEqual(target.serviceID, "grooming")
+        XCTAssertEqual(target.providerUID, "provider")
+        XCTAssertEqual(target.customerUID, "customer")
+        XCTAssertEqual(target.pet, "لولو")
+        XCTAssertNil(PPServiceCompletion(item, actorUID: nil))
+        XCTAssertNil(PPServiceCompletion(item, actorUID: "other"))
+    }
+
+    func testCompletionReviewRequiresConfirmedStatusAndSafeIdentities() throws {
+        let invalid: [[String: Any]] = [
+            ["serverConfirmed": false], ["status": "in_progress"], ["status": "disputed"],
+            ["status": "cancelled_by_customer"], ["providerUid": "customer"], ["providerUid": ""],
+            ["serviceId": ""], ["requestId": "../request"], ["serviceId": "nested/doc"]
+        ]
+        for changes in invalid {
+            let data = completedRequest.merging(changes) { _, new in new }
+            let item = try XCTUnwrap(PPServiceRequestItem(dict: data))
+            XCTAssertNil(PPServiceCompletion(item, actorUID: "customer"), "\(changes)")
+        }
+        let legacy = try XCTUnwrap(PPServiceRequestItem(dict: completedRequest.filter { $0.key != "serverConfirmed" }))
+        XCTAssertNil(PPServiceCompletion(legacy, actorUID: "customer"))
+    }
+
+    func testCompletionReviewRechecksTheLiveRequestBeforeWriting() throws {
+        let item = try XCTUnwrap(PPServiceRequestItem(dict: completedRequest))
+        let target = try XCTUnwrap(PPServiceCompletion(item, actorUID: "customer"))
+        let live = completedRequest.filter { $0.key != "serverConfirmed" }
+        XCTAssertTrue(target.matches(live))
+        XCTAssertFalse(target.matches(nil))
+        for field in ["requestId", "serviceId", "providerUid", "customerUid", "status"] {
+            var changed = live
+            changed[field] = field == "status" ? "disputed" : "different"
+            XCTAssertFalse(target.matches(changed), field)
+            changed.removeValue(forKey: field)
+            XCTAssertFalse(target.matches(changed), field)
+        }
+    }
+
     func testSameIDAcrossTypesPromotesBothOnceAndInterleavesRemainingHistory() throws {
         let orders = [product("closed", 50, active: false), product("shared", 40), product("older", 10)]
         let requests = try [service("shared", 45, "accepted"), service("done", 30, "completed"),
                             service("other", 20, "requested")]
         let result = PPOrderHistoryResults(products: orders.map(PPOrderHistoryItem.init),
                                            services: requests, search: "", scope: .all, status: "all")
-        XCTAssertEqual(result.tracking.map(\.id), ["service:shared", "product:shared"])
-        XCTAssertEqual(result.remaining.map(\.id), ["product:closed", "service:done", "service:other", "product:older"])
+        XCTAssertNil(result.hero)
+        XCTAssertEqual(result.tracking.map(\.id), ["service:shared", "product:shared", "product:older"])
+        XCTAssertEqual(result.remaining.map(\.id), ["product:closed", "service:done", "service:other"])
         XCTAssertEqual(result.count(for: .all), 6)
+    }
+
+    func testRunningOrdersChooseOneHeroOrAllTrackersAfterFiltering() throws {
+        let products = [product("123", 30), product("456", 20), product("done", 12, active: false)]
+        let services = try [service("work", 24, "in_progress"), service("reply", 17, "requested"),
+                            service("review", 15, "disputed"), service("done", 10, "completed")]
+        func result(_ scope: PPOrderHistoryScope, _ query: String = "", _ status: String = "all") -> PPOrderHistoryResults {
+            PPOrderHistoryResults(products: products.map(PPOrderHistoryItem.init), services: services,
+                                  search: query, scope: scope, status: status)
+        }
+
+        XCTAssertEqual(result(.all).tracking.map(\.id), ["service:work", "product:123", "product:456"])
+        XCTAssertNil(result(.all).hero)
+        XCTAssertNil(result(.products).hero)
+        XCTAssertEqual(result(.products).tracking.count, 2)
+        XCTAssertEqual(result(.services).hero?.id, "service:work")
+        XCTAssertEqual(result(.services).remaining.map(\.id), ["service:reply", "service:review", "service:done"])
+        XCTAssertEqual(result(.all, "٤٥٦").hero?.id, "product:456")
+        XCTAssertNil(result(.services, "", "requested").hero)
+        XCTAssertNil(result(.services, "", "disputed").hero)
+        XCTAssertNil(result(.products, "", "delivered").hero)
+        XCTAssertTrue(result(.all, "missing").tracking.isEmpty)
+    }
+
+    func testTwoActiveServicesCollapseToOneThenNoneAsStatusesChange() throws {
+        func result(_ a: String, _ b: String) throws -> PPOrderHistoryResults {
+            let services = try [service("a", 5, a), service("b", 4, b)]
+            return PPOrderHistoryResults(products: [], services: services, search: "", scope: .all, status: "all")
+        }
+        let running = try result("in_progress", "accepted")
+        XCTAssertEqual(running.tracking.map(\.id), ["service:a", "service:b"])
+        XCTAssertNil(running.hero)
+        XCTAssertTrue(running.remaining.isEmpty)
+        XCTAssertEqual(try result("completed", "accepted").hero?.id, "service:b")
+        let done = try result("completed", "cancelled_by_customer")
+        XCTAssertNil(done.hero)
+        XCTAssertTrue(done.tracking.isEmpty)
+        XCTAssertEqual(done.remaining.count, 2)
+    }
+
+    @available(iOS 17.0, *)
+    func testNextStepUsesTheCustomerStatusAndDoesNotAdvanceExceptions() throws {
+        let descriptor = product("order", 4)
+        descriptor.statusKey = "ready_for_delivery"
+        let progress = try XCTUnwrap(PPOrderHistoryProgress(.product(PPOrderHistoryItem(descriptor))))
+        XCTAssertEqual(progress.step, 1)
+        XCTAssertEqual(progress.nextKey, "order_history_next_dispatch")
+        descriptor.statusKey = "on_the_way"
+        XCTAssertEqual(PPOrderHistoryProgress(.product(PPOrderHistoryItem(descriptor)))?.step, 2)
+        for status in ["checkout_card_payment_pending", "partial_delivery", "unknown", "delivery_failed"] {
+            descriptor.statusKey = status
+            XCTAssertNil(PPOrderHistoryProgress(.product(PPOrderHistoryItem(descriptor))), status)
+        }
+        let care = try service("g", 2, "in_progress")
+        XCTAssertEqual(PPOrderHistoryProgress(.service(care))?.nextKey, "order_history_next_completion")
+        XCTAssertNil(PPOrderHistoryProgress(.service(try service("g", 3, "disputed"))))
+    }
+
+    func testGroomingArtRequiresKnownCategoryOrExactLegacyLabel() throws {
+        func symbol(_ title: String, category: String = "") throws -> String {
+            try XCTUnwrap(PPServiceRequestItem(dict: [
+                "requestId": "r", "serviceTitle": title, "serviceCategory": category
+            ])).historySymbol
+        }
+        XCTAssertEqual(try symbol("العناية بالمظهر"), "scissors")
+        XCTAssertEqual(try symbol("Grooming"), "scissors")
+        XCTAssertEqual(try symbol("Grooming", category: "walking"), "pawprint")
+        XCTAssertEqual(try symbol("Grooming consultation"), "pawprint")
+        XCTAssertEqual(try symbol("Custom", category: "medicated care"), "drop")
     }
 
     func testOnlyClosedRecordsDoNotCreateAnActiveTracker() throws {
@@ -88,7 +206,10 @@ final class PPOrderHistoryResultsTests: XCTestCase {
         store.searchText = "لولو"
         store.select(.services, status: "requested")
         store.apply(descriptor)
-        XCTAssertEqual(store.results.tracking.map(\.id), ["service:2"])
+        XCTAssertTrue(store.results.tracking.isEmpty)
+        XCTAssertEqual(store.results.remaining.map(\.id), ["service:2"])
+        XCTAssertEqual(store.selectedFilterID, "requested")
+        XCTAssertEqual(store.searchText, "لولو")
         let next = PPOrderHistorySnapshotDescriptor()
         next.customerUID = "second"
         store.apply(next)

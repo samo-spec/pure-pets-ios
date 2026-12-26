@@ -217,16 +217,29 @@ struct PPOrderServiceHistory {
 
 extension PPServiceRequestItem {
     var historySymbol: String {
-        // Stored offer categories include identifiers and the original localized Pro template names.
-        // A legacy request without a category never borrows a user's avatar or a guessed title match.
-        switch category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "grooming", "grooming & bath", "cat grooming", "حلاقة وعناية", "عناية وتنظيف", "حلاقة وعناية متكاملة":
+        // A category takes precedence over a title. For uncategorized legacy rows,
+        // only the exact grooming labels used on the approved screen qualify.
+        let key = category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if key.isEmpty {
+            switch title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "العناية بالمظهر", "grooming": return "scissors"
+            default: return "pawprint"
+            }
+        }
+        switch key {
+        case "grooming", "grooming & bath", "cat grooming", "full grooming & spa",
+             "العناية بالمظهر", "حلاقة وعناية", "عناية وتنظيف", "حلاقة وعناية متكاملة":
             return "scissors"
         case "medicated care", "استحمام طبي وعناية":
             return "drop"
         default:
             return "pawprint"
         }
+    }
+
+    // A request awaiting a reply is visible in history, but care has not started.
+    var isRunningInHistory: Bool {
+        status == "accepted" || status == "in_progress"
     }
 
     var trackingStep: Int? {
@@ -265,6 +278,11 @@ struct PPOrderHistoryResults {
     let tracking: [PPOrderHistoryEntry]
     let remaining: [PPOrderHistoryEntry]
 
+    // Decide only after search and scope filtering. The other rows never affect this choice.
+    var hero: PPOrderHistoryEntry? {
+        tracking.count == 1 ? tracking.first : nil
+    }
+
     func count(for scope: PPOrderHistoryScope) -> Int {
         switch scope {
         case .all: return allCount
@@ -292,19 +310,29 @@ struct PPOrderHistoryResults {
         productCount = orders.count
         serviceCount = requests.count
 
-        // Both owners deliver newest first. Promote only the first matching active
-        // item from each list, then interleave the rest without parsing display dates.
-        if scope == .services { orders.removeAll() }
-        if scope == .products { requests.removeAll() }
-        var featured: [PPOrderHistoryEntry] = []
-        if let index = requests.firstIndex(where: { $0.trackingStep != nil || $0.status == "disputed" }) {
-            featured.append(.service(requests.remove(at: index)))
+        // Keep each owner's existing newest-first order, with services above purchases.
+        // Partition every match, even when several active entries come from one source.
+        var active: [PPOrderHistoryEntry] = []
+        var other: [PPOrderHistoryEntry] = []
+        if scope != .products {
+            for request in requests {
+                if request.isRunningInHistory {
+                    active.append(.service(request))
+                } else {
+                    other.append(.service(request))
+                }
+            }
         }
-        if let index = orders.firstIndex(where: { $0.isActive }) {
-            featured.append(.product(orders.remove(at: index)))
+        if scope != .services {
+            for order in orders {
+                if order.isActive {
+                    active.append(.product(order))
+                } else {
+                    other.append(.product(order))
+                }
+            }
         }
-        tracking = featured
-        let other = orders.map(PPOrderHistoryEntry.product) + requests.map(PPOrderHistoryEntry.service)
+        tracking = active
         remaining = other.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
     }
 
@@ -319,6 +347,43 @@ struct PPOrderHistoryResults {
                 result.append(String(digit))
             } else {
                 result.append(character)
+            }
+        }
+    }
+}
+
+// The history tracker groups the same customer-visible statuses as Order Details.
+// Exceptions and payment holds have no implied fulfillment step.
+@available(iOS 17.0, *)
+struct PPOrderHistoryProgress {
+    let step: Int
+    let nextKey: String
+
+    @MainActor
+    init?(_ entry: PPOrderHistoryEntry) {
+        switch entry {
+        case .service(let request):
+            guard request.isRunningInHistory, let activeStep = request.trackingStep else { return nil }
+            step = activeStep
+            nextKey = activeStep == 1 ? "order_history_next_start" : "order_history_next_completion"
+        case .product(let item):
+            guard item.isActive,
+                  let journey = PPOrderLivingHandoffRail.companionJourney(for: item.statusKey) else { return nil }
+            switch journey.steps[journey.current].key {
+            case "pending":
+                step = 0
+                nextKey = "order_history_preparing"
+            case "preparing_for_shipment":
+                step = 1
+                nextKey = "order_history_next_ready"
+            case "ready_for_delivery", "delivery_partner_assigned":
+                step = 1
+                nextKey = "order_history_next_dispatch"
+            case "on_the_way":
+                step = 2
+                nextKey = "order_history_next_receipt"
+            default:
+                return nil
             }
         }
     }

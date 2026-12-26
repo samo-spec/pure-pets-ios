@@ -11,10 +11,12 @@ static CGFloat PPFormPixel(void) {
     return 1.0 / UIScreen.mainScreen.scale;
 }
 
+static NSString * const PPFormEngineMissingLocalizationSentinel = @"__PP_MISSING__";
+
 static NSString *PPFormEngineLocalizedString(NSString *key, NSString *fallback) {
     if (key.length == 0) return fallback ?: @"";
-    NSString *value = kLang(key);
-    if (![value isKindOfClass:NSString.class] || value.length == 0 || [value isEqualToString:key]) {
+    NSString *value = [Language get:key alter:PPFormEngineMissingLocalizationSentinel];
+    if (![value isKindOfClass:NSString.class] || value.length == 0 || [value isEqualToString:PPFormEngineMissingLocalizationSentinel]) {
         return fallback ?: @"";
     }
     return value;
@@ -85,6 +87,7 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
     style.attachmentThumbSize = 44.0;
     style.groupedMode = NO;
     style.hideAccentStrip = NO;
+    style.layoutAxis = UILayoutConstraintAxisVertical;
 
     return style;
 }
@@ -120,6 +123,7 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
 
     copy.groupedMode = self.groupedMode;
     copy.hideAccentStrip = self.hideAccentStrip;
+    copy.layoutAxis = self.layoutAxis;
 
     copy.accentLeading = self.accentLeading;
     copy.accentTop = self.accentTop;
@@ -456,6 +460,8 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
     if (self.inputType == PPFormInputTypePicker) {
         self.textField.enabled = NO;
         self.textField.tintColor = UIColor.clearColor;
+        self.textField.adjustsFontSizeToFitWidth = YES;
+        self.textField.minimumFontSize = 11.5;
 
         self.pickerButton = [UIButton buttonWithType:UIButtonTypeCustom];
         self.pickerButton.translatesAutoresizingMaskIntoConstraints = NO;
@@ -465,7 +471,7 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
         [self.fieldSurface addSubview:self.pickerButton];
 
         UIImageSymbolConfiguration *iconConfig = [UIImageSymbolConfiguration configurationWithPointSize:12.0 weight:UIImageSymbolWeightSemibold];
-        NSString *symbolName = self.style.groupedMode ? @"chevron.forward" : @"chevron.down";
+        NSString *symbolName = self.style.groupedMode ? (Language.isRTL ? @"chevron.left" : @"chevron.right") : @"chevron.down";
         self.pickerIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbolName withConfiguration:iconConfig]];
         self.pickerIconView.translatesAutoresizingMaskIntoConstraints = NO;
         self.pickerIconView.tintColor = [self.style.secondaryTextColor colorWithAlphaComponent:0.86];
@@ -588,6 +594,11 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
         self.textViewPlaceholderLabel.hidden = self.textView.text.length > 0;
     }
 
+    if (self.pickerButton) {
+        self.pickerButton.accessibilityLabel = config.title ?: @"";
+        self.pickerButton.accessibilityValue = (config.value.length > 0) ? config.value : (config.placeholder ?: @"");
+    }
+
     self.enabled = config.enabled;
     self.hidden = config.hidden;
     self.alpha = config.enabled ? 1.0 : 0.55;
@@ -611,6 +622,9 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
     self.textField.text = safeValue;
     self.textView.text = safeValue;
     self.textViewPlaceholderLabel.hidden = safeValue.length > 0;
+    if (self.pickerButton) {
+        self.pickerButton.accessibilityValue = (safeValue.length > 0) ? safeValue : (self.config.placeholder ?: @"");
+    }
 }
 
 - (void)pp_refreshDynamicLayerColorsAnimated:(BOOL)animated {
@@ -810,10 +824,10 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
         self.stackView = [[UIStackView alloc] init];
         self.stackView.translatesAutoresizingMaskIntoConstraints = NO;
         self.stackView.semanticContentAttribute = PPFormEngineSemanticAttribute();
-        self.stackView.axis = UILayoutConstraintAxisVertical;
+        self.stackView.axis = self.style.layoutAxis;
         self.stackView.spacing = self.style.stackSpacing;
-        self.stackView.alignment = UIStackViewAlignmentFill;
-        self.stackView.distribution = UIStackViewDistributionFill;
+        self.stackView.alignment = (self.style.layoutAxis == UILayoutConstraintAxisHorizontal) ? UIStackViewAlignmentTop : UIStackViewAlignmentFill;
+        self.stackView.distribution = (self.style.layoutAxis == UILayoutConstraintAxisHorizontal) ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
 
         if (self.style.groupedMode) {
             self.deckContainerView = [[UIView alloc] init];
@@ -874,6 +888,12 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
         });
         return;
     }
+
+    self.stackView.semanticContentAttribute = PPFormEngineSemanticAttribute();
+    self.stackView.axis = self.style.layoutAxis;
+    self.stackView.spacing = self.style.stackSpacing;
+    self.stackView.alignment = (self.style.layoutAxis == UILayoutConstraintAxisHorizontal) ? UIStackViewAlignmentTop : UIStackViewAlignmentFill;
+    self.stackView.distribution = (self.style.layoutAxis == UILayoutConstraintAxisHorizontal) ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
 
     for (UIView *view in self.stackView.arrangedSubviews.copy) {
         [self.stackView removeArrangedSubview:view];
@@ -937,7 +957,7 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
             }
         };
 
-        if (self.style.groupedMode && copiedFields.count > 0) {
+        if (self.style.groupedMode && self.style.layoutAxis == UILayoutConstraintAxisVertical && copiedFields.count > 0) {
             UIView *dividerContainer = [[UIView alloc] init];
             dividerContainer.translatesAutoresizingMaskIntoConstraints = NO;
             dividerContainer.backgroundColor = UIColor.clearColor;

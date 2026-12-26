@@ -400,9 +400,48 @@ willConnectToSession:(UISceneSession *)session
     if (route.length == 0) {
         route = [[PPSceneFirstScalarForKeys(meta, @[@"route"]) lowercaseString] copy];
     }
+    if (!route.length && [[PPSceneFirstScalarForKeys(data, @[@"route"]) lowercaseString] isEqual:@"community/adoption/application"]) {
+        route = @"community/adoption/application";
+    }
     NSString *applicationID = PPSceneFirstScalarForKeys(safeUserInfo, @[@"applicationId", @"applicationID"]);
     if (applicationID.length == 0) {
         applicationID = PPSceneFirstScalarForKeys(meta, @[@"applicationId", @"applicationID"]);
+    }
+
+    // V2 customer.chat also carries a conversationId. Never pass an adoption case to the peer router.
+    BOOL caseChat = NO;
+    NSString *contextType = @"";
+    NSString *contextID = @"";
+    for (NSDictionary *layer in @[safeUserInfo, meta, data]) {
+        if ([PPSceneFirstScalarForKeys(layer, @[@"caseChat"]) isEqual:@"1"]) caseChat = YES;
+        if (!contextType.length) contextType = PPSceneFirstScalarForKeys(layer, @[@"contextType"]);
+        if (!contextID.length) contextID = PPSceneFirstScalarForKeys(layer, @[@"contextId"]);
+    }
+    if (caseChat && (![route isEqual:@"community/adoption/application"] ||
+                     (contextType.length && ![contextType isEqual:@"adoption_application"]))) {
+        [PPHUD showError:kLang(@"community_application_unavailable")];
+        return;
+    }
+    if ([route isEqual:@"community/adoption/application"]) {
+        if (!applicationID.length) applicationID = PPSceneFirstScalarForKeys(data, @[@"applicationId", @"applicationID"]);
+        if (!applicationID.length && [contextType isEqual:@"adoption_application"]) applicationID = contextID;
+        NSString *target = PPSceneFirstScalarForKeys(safeUserInfo, @[@"targetUid", @"targetUserID"]);
+        if (!target.length) target = PPSceneFirstScalarForKeys(meta, @[@"targetUid", @"targetUserID"]);
+        if (!target.length) target = PPSceneFirstScalarForKeys(data, @[@"targetUid", @"targetUserID"]);
+        FIRUser *user = [FIRAuth auth].currentUser;
+        if ((caseChat && (!target.length || !applicationID.length)) ||
+            (target.length && user && !user.isAnonymous && ![user.uid isEqualToString:target])) {
+            [PPHUD showError:kLang(@"community_application_unavailable")];
+            return;
+        }
+        // The ID may contain the applicant's UID. Keep it out of the generic notification trace.
+        PPCommunityViewController *controller = [PPCommunityViewController new];
+        controller.initialRoute = route;
+        controller.initialApplicationID = applicationID;
+        controller.initialRecipientUID = target;
+        [self pp_presentCommunityController:controller];
+        if (user && !user.isAnonymous && [target isEqualToString:user.uid]) [self pp_acknowledgeNotificationID:notificationID];
+        return;
     }
 
     NSString *petAdId = PPSceneFirstScalarForKeys(safeUserInfo, @[@"petAdId", @"petAdID", @"adId", @"adID", @"pet_ad_id"]);
@@ -509,6 +548,10 @@ willConnectToSession:(UISceneSession *)session
     PPCommunityViewController *controller = [PPCommunityViewController new];
     controller.initialRoute = PPSceneTrimmedString(route);
     controller.initialApplicationID = PPSceneTrimmedString(applicationID);
+    [self pp_presentCommunityController:controller];
+}
+
+- (void)pp_presentCommunityController:(PPCommunityViewController *)controller {
     UIWindow *window = self.window ?: UIApplication.sharedApplication.keyWindow;
     UIViewController *root = window.rootViewController;
     if (!root) return;

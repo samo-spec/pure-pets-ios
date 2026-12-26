@@ -96,13 +96,7 @@ final class AdoptPetsViewController: UIViewController {
     }
 
     private func openDetails(for pet: AdoptPetModel) {
-        let detailsVC = AdoptPetDetailsViewController(model: pet)
-        if let nav = navigationController {
-            nav.pushViewController(detailsVC, animated: true)
-        } else {
-            detailsVC.modalPresentationStyle = .fullScreen
-            present(detailsVC, animated: true)
-        }
+        AdoptPetDetailsViewController(model: pet).openDetails(from: self)
     }
 
     private func openAddPetForm() {
@@ -164,6 +158,22 @@ final class AdoptPetDetailsViewController: UIViewController {
         super.init(coder: coder)
         self.hidesBottomBarWhenPushed = true
         self.modalPresentationStyle = .fullScreen
+    }
+
+    // Keep the listing underneath the application even for standalone entry points.
+    @objc(openDetailsFrom:)
+    func openDetails(from source: UIViewController) {
+        guard source.presentedViewController == nil, !source.isBeingDismissed else { return }
+        let animated = !UIAccessibility.isReduceMotionEnabled
+        if let navigation = source.navigationController {
+            guard navigation.topViewController === source, navigation.transitionCoordinator == nil,
+                  !navigation.isBeingDismissed else { return }
+            navigation.pushViewController(self, animated: animated)
+        } else {
+            let navigation = PPNavigationController(rootViewController: self)
+            navigation.modalPresentationStyle = .fullScreen
+            source.present(navigation, animated: animated)
+        }
     }
 
     override func viewDidLoad() {

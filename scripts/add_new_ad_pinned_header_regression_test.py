@@ -1,8 +1,10 @@
-"""Source-contract regression for Add New Pet Ad identity and pinned header."""
+"""Source-contract regression for Add New Pet Ad identity, localization, and publish dock motion."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "Pure Pets/MainApp/PetsAdsFiles/New Ad/AddNewAd.m").read_text()
+FORM_ENGINE_H = (ROOT / "Pure Pets/DesignFiles/PP/PPFormEngine/PPFormEngine.h").read_text()
+FORM_ENGINE_M = (ROOT / "Pure Pets/DesignFiles/PP/PPFormEngine/PPFormEngine.m").read_text()
 
 
 def method(signature: str) -> str:
@@ -20,14 +22,14 @@ def check(name: str, condition: bool) -> None:
 init_form = method("- (void)initForm {")
 rebuild_form = method("- (void)pp_rebuildFormFields {")
 category_card = method("- (UIView *)pp_buildCategoryCardView {")
-species_chips = method("- (void)pp_rebuildSpeciesChips {")
-rail_position = method("- (void)pp_scrollSpeciesPickerToLeadingIfNeeded\n{")
-chip_tap = method("- (void)pp_handleDynamicSpeciesChipTapped:(UIButton *)sender {")
+species_picker = method("- (void)pp_presentMainCategoryPickerForConfig:(PPFormFieldConfig *)config {")
+breed_picker = method("- (void)pp_presentSubCategoryPickerForConfig:(PPFormFieldConfig *)config {")
+dock_setup = method("- (void)pp_setupFloatingActionDock {")
+dock_visibility = method("- (void)pp_setPublishDockVisible:(BOOL)visible animated:(BOOL)animated {")
+readiness = method("- (void)pp_updateStudioReadinessRadarAnimated:(BOOL)animated {")
 submit = method("- (void)pp_handleAdSubmitIsEditing:(BOOL)isEditing {")
 language = method("- (void)pp_handleLanguageDidChange:")
-layout_start = SOURCE.index("-(void)viewDidLayoutSubviews")
-layout_end = SOURCE.find("\n- (", layout_start + 1)
-layout = SOURCE[layout_start:layout_end if layout_end >= 0 else len(SOURCE)]
+localize_helper = method("- (NSString *)pp_localizedStringForKey:(NSString *)key fallback:(NSString *)fallback")
 
 check(
     "Pinned header is built and hosted outside the scroll view",
@@ -46,50 +48,70 @@ check(
     'scroll.accessibilityIdentifier = @"addNewAd.formScroll";' in init_form,
 )
 check(
-    "Only the horizontal species chips are visible for main-category selection",
-    "catField.hidden = YES;" in rebuild_form
-    and "setFields:@[catField, subField]" in rebuild_form
-    and "self.studioSpeciesChipsStack" in category_card,
+    "Species and Breed are both visible required PPFormInputTypePicker fields",
+    "PPFormFieldConfig *catField = [PPFormFieldConfig fieldWithIdentifier:kcategory" in rebuild_form
+    and "catField.required = YES;" in rebuild_form
+    and "catField.hidden" not in rebuild_form
+    and "PPFormFieldConfig *subField = [PPFormFieldConfig fieldWithIdentifier:ksubcategory" in rebuild_form
+    and "subField.required = YES;" in rebuild_form
+    and "subField.hidden" not in rebuild_form,
 )
 check(
-    "Breed selector remains visible and required",
-    "subField.required = YES;" in rebuild_form and "subField.hidden" not in rebuild_form,
+    "Species and Breed pickers sit side-by-side in one horizontal row with accessibility vertical reflow",
+    "@property (nonatomic, assign) UILayoutConstraintAxis layoutAxis;" in FORM_ENGINE_H
+    and "UIStackViewDistributionFillEqually" in FORM_ENGINE_M
+    and "pairStyle.layoutAxis = isAccessibilityTextSize ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;" in rebuild_form
+    and "[self.basicFormView setFields:@[catField, subField]];" in rebuild_form
+    and 'self.basicFormView.accessibilityIdentifier = @"addNewAd.speciesBreedRow";' in rebuild_form
+    and '[self.basicFormView rowForIdentifier:kcategory].accessibilityIdentifier = @"addNewAd.speciesPicker";' in rebuild_form
+    and '[self.basicFormView rowForIdentifier:ksubcategory].accessibilityIdentifier = @"addNewAd.breedPicker";' in rebuild_form,
 )
 check(
-    "Category chips still drive the existing category selection flow",
-    "pp_handleDynamicSpeciesChipTapped:" in species_chips
-    and "setValue:matchedKind.KindName forIdentifier:kcategory" in chip_tap
-    and "forIdentifier:ksubcategory" in chip_tap,
+    "Horizontal species chip rail is removed from the Pet identity card",
+    "studioSpeciesChipsScrollView" not in category_card
+    and "studioSpeciesChipsStack" not in category_card
+    and "[UIStackView alloc] initWithArrangedSubviews:@[header, self.basicFormView]" in category_card,
 )
 check(
-    "Hidden category remains explicitly validated from the ad model",
+    "Species picker updates Breed picker state and readiness in place",
+    "[MKM visibleMainKindsSnapshot]" in species_picker
+    and "forIdentifier:kcategory]" in species_picker
+    and "forIdentifier:ksubcategory]" in species_picker
+    and "setFieldEnabled:(kind.SubKindsArray.count > 0) identifier:ksubcategory" in species_picker
+    and "[strongSelf pp_updateStudioReadinessRadarAnimated:YES];" in species_picker
+    and "[strongSelf pp_updateStudioReadinessRadarAnimated:YES];" in breed_picker,
+)
+check(
+    "Category remains explicitly validated before submit",
     "if (self.adModel.category <= 0)" in submit,
 )
 check(
-    "Pinned header localization/RTL state is refreshed when app language changes",
-    "pp_refreshStudioHeaderLocalization" in language,
+    "Localization helper uses missing-key sentinel so equal English keys never fall back to Arabic",
+    '@"__PP_MISSING__"' in localize_helper
+    and "[Language get:key alter:PPMissingLocalizationSentinel]" in localize_helper
+    and "isEqualToString:key" not in localize_helper,
 )
 check(
-    "Species rail retains its own scroll view and logical RTL direction",
-    "self.studioSpeciesChipsScrollView = chipsScroll;" in category_card
-    and "scroll.effectiveUserInterfaceLayoutDirection" in rail_position,
+    "Pinned header and publish dock localization/RTL state refresh on language change",
+    "pp_refreshStudioHeaderLocalization" in language
+    and "pp_refreshFloatingDockLocalization" in language
+    and "pp_rebuildFormFields" in language,
 )
 check(
-    "Initial rail position aligns to the logical leading edge in both directions",
-    "CGFloat minimumOffsetX" in rail_position
-    and "CGFloat maximumOffsetX" in rail_position
-    and "isRTL ? maximumOffsetX : minimumOffsetX" in rail_position,
+    "Publish dock is hidden by default until listing completeness reaches 100%",
+    "self.studioPublishDockVisible = NO;" in dock_setup
+    and "dock.hidden = YES;" in dock_setup
+    and "dock.transform = [self pp_hiddenPublishDockTransform];" in dock_setup,
 )
 check(
-    "Rail waits for taxonomy and applies the offset only once after layout",
-    "availableKinds.count == 0" in rail_position
-    and "studioDidSetInitialSpeciesRailPosition" in rail_position
-    and "[self pp_scrollSpeciesPickerToLeadingIfNeeded];" in layout,
-)
-check(
-    "Rebuilt taxonomy requests layout and language changes re-evaluate direction",
-    "[self.studioSpeciesChipsScrollView setNeedsLayout];" in species_chips
-    and "studioDidSetInitialSpeciesRailPosition = NO;" in language,
+    "Publish dock slides up from bottom at 100% completeness and slides back down when incomplete",
+    "BOOL isComplete = percentage >= 100;" in readiness
+    and "BOOL shouldShowPublishDock = (isComplete && !self.isPrefillInProgress) || self.isSubmittingAd;" in readiness
+    and "[self pp_setPublishDockVisible:shouldShowPublishDock animated:animated];" in readiness
+    and "dock.transform = [self pp_hiddenPublishDockTransform];" in dock_visibility
+    and "dock.transform = CGAffineTransformIdentity;" in dock_visibility
+    and "UIAccessibilityIsReduceMotionEnabled()" in dock_visibility
+    and "studioDockVisibilityAnimationGeneration" in dock_visibility,
 )
 
-print("12/12 Add New Pet Ad source-contract checks passed")
+print("13/13 Add New Pet Ad source-contract checks passed")

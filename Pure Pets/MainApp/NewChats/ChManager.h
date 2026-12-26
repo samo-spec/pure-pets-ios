@@ -97,7 +97,8 @@ typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *mess
                           completion:(void (^)(BOOL available, NSString * _Nullable reason))completion;
 - (void)checkUserAvailabilityForUser:(NSString *)toUserID
                           completion:(void (^)(BOOL available, NSString * _Nullable reason))completion;
-- (void)openSupportChatFromController:(UIViewController *)controller;
+- (void)openSupportChatFromController:(UIViewController *)controller
+    NS_SWIFT_NAME(openSupportChat(from:));
 - (void)openSupportChatFromController:(UIViewController *)controller
                   initialInquiryDraft:(nullable NSString *)initialInquiryDraft;
 - (void)openSupportChatFromController:(UIViewController *)controller

@@ -849,6 +849,15 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 @property (nonatomic, copy) void(^onTextChanged)(NSString *text);
 @end
 
+static NSString *PPAdCellLocalizedString(NSString *key, NSString *fallback) {
+    static NSString * const PPMissingSentinel = @"__PP_MISSING__";
+    NSString *value = key.length > 0 ? [Language get:key alter:PPMissingSentinel] : nil;
+    if ([value isKindOfClass:NSString.class] && value.length > 0 && ![value isEqualToString:PPMissingSentinel]) {
+        return value;
+    }
+    return fallback ?: @"";
+}
+
 @implementation PPAdTextViewCell
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
@@ -903,7 +912,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (void)configureWithField:(PPAdFormField *)field {
     self.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     self.contentView.semanticContentAttribute = PPAdCurrentSemanticAttribute();
-    self.fieldTitleLabel.text = field.title ?: kLang(@"enter_description");
+    self.fieldTitleLabel.text = field.title ?: PPAdCellLocalizedString(@"enter_description", @"Description");
     self.fieldTitleLabel.textAlignment = PPAdCurrentTextAlignment();
     self.textView.textAlignment = PPAdCurrentTextAlignment();
     self.textView.semanticContentAttribute = PPAdCurrentSemanticAttribute();
@@ -989,9 +998,6 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 @property (nonatomic, strong) UIScrollView *studioMediaScrollView;
 @property (nonatomic, strong) UIStackView *studioMediaThumbnailsStack;
 @property (nonatomic, strong) UIView *studioCategoryCardView;
-@property (nonatomic, strong) UIScrollView *studioSpeciesChipsScrollView;
-@property (nonatomic, strong) UIStackView *studioSpeciesChipsStack;
-@property (nonatomic, assign) BOOL studioDidSetInitialSpeciesRailPosition;
 @property (nonatomic, strong) UIView *studioAppearanceCardView;
 @property (nonatomic, strong) UIButton *studioGenderMaleButton;
 @property (nonatomic, strong) UIButton *studioGenderFemaleButton;
@@ -1000,11 +1006,22 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 @property (nonatomic, strong) UIView *studioFloatingDockView;
 @property (nonatomic, strong) UIButton *studioDockHeroButton;
 @property (nonatomic, strong) UIActivityIndicatorView *studioDockSpinner;
+@property (nonatomic, assign) BOOL studioPublishDockVisible;
+@property (nonatomic, assign) BOOL studioDidInitializePublishDockState;
+@property (nonatomic, assign) NSUInteger studioDockVisibilityAnimationGeneration;
+@property (nonatomic, assign) CGFloat activeKeyboardOverlapHeight;
 
 - (void)initBase;
 - (UIView *)pp_buildApexHeaderView;
 - (void)pp_refreshStudioHeaderLocalization;
-- (void)pp_scrollSpeciesPickerToLeadingIfNeeded;
+- (void)pp_refreshFloatingDockLocalization;
+- (void)pp_handleMainKindsUpdated:(NSNotification *)note;
+- (NSString *)pp_localizedKindDisplayName:(nullable MainKindsModel *)kind;
+- (NSString *)pp_localizedSubKindDisplayName:(nullable SubKindModel *)subKind;
+- (BOOL)pp_isListingReadyToPublish;
+- (CGAffineTransform)pp_hiddenPublishDockTransform;
+- (void)pp_setPublishDockVisible:(BOOL)visible animated:(BOOL)animated;
+- (void)pp_updateScrollViewBottomInsetAnimated:(BOOL)animated;
 - (NSArray<PPAdGenderOption *> *)pp_genderSelectorOptions;
 - (nullable PPAdGenderOption *)pp_genderOptionFromValue:(id _Nullable)value;
 - (nullable PPAdGenderOption *)pp_genderOptionForAdModel;
@@ -1150,8 +1167,14 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
                                              selector:@selector(pp_handleLanguageDidChange:)
                                                  name:PPAddNewAdLanguageDidChangeNotification
                                                object:nil];
+    if (![PPLanguageDidChangeNotification isEqualToString:PPAddNewAdLanguageDidChangeNotification]) {
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(pp_handleLanguageDidChange:)
+                                                     name:PPLanguageDidChangeNotification
+                                                   object:nil];
+    }
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(pp_rebuildSpeciesChips)
+                                             selector:@selector(pp_handleMainKindsUpdated:)
                                                  name:PPMainKindsUpdatedNotification
                                                object:nil];
     [self pp_refreshMediaLocalizedText];
@@ -1159,7 +1182,6 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         [self configureForEditingIfNeeded];
     }
     self.isHydratingFormData = NO;
-    [self pp_syncSpeciesChipsState];
     [self pp_syncGenderButtonsState];
     [self pp_refreshStudioMediaThumbnails];
     [self pp_updateStudioReadinessRadarAnimated:NO];
@@ -1185,27 +1207,23 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     CGFloat kbHeight = CGRectGetHeight(self.view.bounds) - convertedFrame.origin.y;
     if (kbHeight < 0) kbHeight = 0;
 
-    CGFloat bottomInset = kbHeight + 20.0;
+    self.activeKeyboardOverlapHeight = kbHeight;
     NSTimeInterval duration = [info[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     UIViewAnimationOptions curve = [info[UIKeyboardAnimationCurveUserInfoKey] unsignedIntegerValue] << 16;
 
     [UIView animateWithDuration:duration delay:0.0 options:curve animations:^{
-        self.scrollView.contentInset = UIEdgeInsetsMake(6.0, 0.0, bottomInset, 0.0);
-        self.scrollView.scrollIndicatorInsets = UIEdgeInsetsMake(6.0, 0.0, bottomInset, 0.0);
+        [self pp_updateScrollViewBottomInsetAnimated:NO];
     } completion:nil];
 }
 
 - (void)pp_keyboardWillHide:(NSNotification *)note {
     NSDictionary *info = note.userInfo;
-    CGFloat dockHeight = CGRectGetHeight(self.studioFloatingDockView.bounds);
-    if (dockHeight <= 0) dockHeight = 112.0;
-    CGFloat bottomInset = dockHeight + 20.0;
+    self.activeKeyboardOverlapHeight = 0.0;
     NSTimeInterval duration = [info[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     UIViewAnimationOptions curve = [info[UIKeyboardAnimationCurveUserInfoKey] unsignedIntegerValue] << 16;
 
     [UIView animateWithDuration:duration delay:0.0 options:curve animations:^{
-        self.scrollView.contentInset = UIEdgeInsetsMake(6.0, 0.0, bottomInset, 0.0);
-        self.scrollView.scrollIndicatorInsets = UIEdgeInsetsMake(6.0, 0.0, bottomInset, 0.0);
+        [self pp_updateScrollViewBottomInsetAnimated:NO];
     } completion:nil];
 }
 
@@ -1215,6 +1233,11 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
             [self pp_updateDynamicBorderColors];
         }
+    }
+    if (previousTraitCollection &&
+        UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) !=
+        UIContentSizeCategoryIsAccessibilityCategory(previousTraitCollection.preferredContentSizeCategory)) {
+        [self pp_rebuildFormFields];
     }
 }
 
@@ -1233,11 +1256,33 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
 - (NSString *)pp_localizedStringForKey:(NSString *)key fallback:(NSString *)fallback
 {
-    NSString *value = key.length ? kLang(key) : nil;
-    if (![value isKindOfClass:NSString.class] || value.length == 0 || [value isEqualToString:key]) {
+    if (key.length == 0) {
+        return fallback ?: @"";
+    }
+    static NSString * const PPMissingLocalizationSentinel = @"__PP_MISSING__";
+    NSString *value = [Language get:key alter:PPMissingLocalizationSentinel];
+    if (![value isKindOfClass:NSString.class] || value.length == 0 || [value isEqualToString:PPMissingLocalizationSentinel]) {
         return fallback ?: @"";
     }
     return value;
+}
+
+- (NSString *)pp_localizedKindDisplayName:(nullable MainKindsModel *)kind
+{
+    if (!kind) return @"";
+    NSString *primary = Language.isRTL ? kind.KindNameAr : kind.KindNameEn;
+    NSString *secondary = Language.isRTL ? kind.KindNameEn : kind.KindNameAr;
+    NSString *resolved = primary.length > 0 ? primary : (secondary.length > 0 ? secondary : kind.KindName);
+    return [PPSafeString(resolved) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
+- (NSString *)pp_localizedSubKindDisplayName:(nullable SubKindModel *)subKind
+{
+    if (!subKind) return @"";
+    NSString *primary = Language.isRTL ? subKind.SubKindNameAr : subKind.SubKindNameEn;
+    NSString *secondary = Language.isRTL ? subKind.SubKindNameEn : subKind.SubKindNameAr;
+    NSString *resolved = primary.length > 0 ? primary : (secondary.length > 0 ? secondary : subKind.SubKindName);
+    return [PPSafeString(resolved) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
 - (void)pp_refreshMediaLocalizedText
@@ -1303,13 +1348,51 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     self.contentStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     self.imageCollectionFooterContainerView.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     [self pp_refreshStudioHeaderLocalization];
+    [self pp_refreshFloatingDockLocalization];
     [self pp_refreshMediaLocalizedText];
     self.uploadProgressTitleLabel.text = [self pp_localizedStringForKey:@"uploading_images" fallback:@"Uploading images..."];
     [self pp_refreshFormHeroContent];
     [self pp_rebuildFormFields];
-    self.studioDidSetInitialSpeciesRailPosition = NO;
-    [self pp_rebuildSpeciesChips];
     [self pp_updateImageCollectionFooterLayoutIfNeeded];
+}
+
+- (void)pp_handleMainKindsUpdated:(NSNotification *)note
+{
+    (void)note;
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self pp_handleMainKindsUpdated:note];
+        });
+        return;
+    }
+
+    NSArray<MainKindsModel *> *kinds = [MKM visibleMainKindsSnapshot];
+    if (kinds.count == 0) {
+        kinds = [MKM.MainKindsArray copy];
+    }
+    if (self.adModel.category > 0) {
+        MainKindsModel *refreshedKind = [MKM mainKindForID:self.adModel.category];
+        if (!refreshedKind) {
+            for (MainKindsModel *candidate in kinds) {
+                if ([candidate isKindOfClass:MainKindsModel.class] && candidate.ID == self.adModel.category) {
+                    refreshedKind = candidate;
+                    break;
+                }
+            }
+        }
+        if (refreshedKind) {
+            self.selectedKind = refreshedKind;
+            [self.basicFormView setValue:[self pp_localizedKindDisplayName:refreshedKind] forIdentifier:kcategory];
+            [self.basicFormView setFieldEnabled:(self.selectedMainKind == nil ? YES : NO) identifier:kcategory];
+            [self.basicFormView setFieldEnabled:(refreshedKind.SubKindsArray.count > 0) identifier:ksubcategory];
+            if (self.adModel.subcategory > 0) {
+                SubKindModel *sub = [refreshedKind subKindForID:self.adModel.subcategory];
+                if (sub) {
+                    [self.basicFormView setValue:[self pp_localizedSubKindDisplayName:sub] forIdentifier:ksubcategory];
+                }
+            }
+        }
+    }
 }
 
 - (NSArray<UIImage *> *)safeMediaOutputArray {
@@ -1354,8 +1437,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     self.prefillLoadingLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.prefillLoadingLabel.font = [GM MidFontWithSize:12];
     self.prefillLoadingLabel.textColor = UIColor.whiteColor;
-    NSString *loadingText = kLang(@"loading_images");
-    self.prefillLoadingLabel.text = loadingText.length ? loadingText : kLang(@"Loading");
+    NSString *loadingText = [self pp_localizedStringForKey:@"loading_images" fallback:@""];
+    self.prefillLoadingLabel.text = loadingText.length ? loadingText : [self pp_localizedStringForKey:@"Loading" fallback:@"Loading..."];
 
     [self.prefillLoadingView addSubview:self.prefillLoadingSpinner];
     [self.prefillLoadingView addSubview:self.prefillLoadingLabel];
@@ -1725,7 +1808,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         ? [self pp_localizedStringForKey:@"EditAdTitle" fallback:@"Refine your listing"]
         : [self pp_localizedStringForKey:@"PostAdTitle" fallback:@"Create a polished ad"];
 
-    NSString *kindName = self.selectedMainKind.KindName ?: self.selectedKind.KindName ?: @"";
+    NSString *kindName = [self pp_localizedKindDisplayName:(self.selectedMainKind ?: self.selectedKind)];
     NSString *subtitle = kindName.length > 0
         ? [NSString stringWithFormat:@"%@%@", kindName, [self pp_localizedStringForKey:@"compose_listing_kind_suffix" fallback:@" listing details and standout visuals come next."]]
         : [self pp_localizedStringForKey:@"compose_listing_hint" fallback:@"Lead with the right details, then add a strong photo set."];
@@ -1809,6 +1892,11 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         return fallback;
     }
 
+    if ([error.domain isEqualToString:PPAddNewAdUploadErrorDomain]) {
+        return [self pp_localizedStringForKey:@"ad_upload_failed_retry"
+                                     fallback:@"We couldn't upload your ad photos right now. Please try again."];
+    }
+
     if ([error.domain isEqualToString:FIRStorageErrorCodeDomain]) {
         if (error.code == FIRStorageErrorCodeUnauthenticated) {
             return [self pp_localizedStringForKey:@"ad_submit_session_required"
@@ -1848,8 +1936,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (visible) {
             self.uploadProgressTitleLabel.text = [self pp_localizedStringForKey:@"uploading_images" fallback:@"Uploading images..."];
-            self.uploadProgressValueLabel.text = @"0%";
             self.uploadCircleProgressView.progress = 0.0;
+            [self pp_updateCircularUploadProgress:0.0];
             [self.view bringSubviewToFront:self.uploadProgressOverlay];
         }
         self.uploadProgressOverlay.hidden = !visible;
@@ -1859,10 +1947,15 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (void)pp_updateCircularUploadProgress:(CGFloat)progress
 {
     CGFloat clampedProgress = MIN(1.0, MAX(0.0, progress));
-    NSInteger percentage = (NSInteger)lrint(clampedProgress * 100.0);
+    NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
+    formatter.numberStyle = NSNumberFormatterPercentStyle;
+    formatter.maximumFractionDigits = 0;
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:(Language.isRTL ? @"ar" : @"en")];
+    NSString *percentText = [formatter stringFromNumber:@(clampedProgress)]
+        ?: [NSString stringWithFormat:@"%ld%%", (long)lrint(clampedProgress * 100.0)];
     dispatch_async(dispatch_get_main_queue(), ^{
         self.uploadCircleProgressView.progress = clampedProgress;
-        self.uploadProgressValueLabel.text = [NSString stringWithFormat:@"%ld%%", (long)percentage];
+        self.uploadProgressValueLabel.text = percentText;
     });
 }
 
@@ -1968,7 +2061,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         self.isPrefillInProgress = NO;
         [self pp_setMediaLoadingVisible:NO textKey:@"loading_images" fallback:@"Loading images..."];
         self.imageCollection.userInteractionEnabled = !self.isSubmittingAd;
-        [self pp_setSubmitEnabled:!self.isSubmittingAd];
+        [self pp_updateStudioReadinessRadarAnimated:YES];
     });
 }
 
@@ -2570,6 +2663,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
             }
             strongSelf.isHydratingMedia = NO;
             [strongSelf pp_setMediaLoadingVisible:NO textKey:@"loading_images" fallback:@"Loading images..."];
+            [strongSelf pp_refreshStudioMediaThumbnails];
+            [strongSelf pp_updateStudioReadinessRadarAnimated:YES];
             [strongSelf pp_refreshFormHeroContent];
         });
     });
@@ -2629,13 +2724,13 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 {
     return @[
         [PPAdGenderOption optionWithStorageValue:PPAdGenderValueMale
-                                  localizedTitle:[self pp_localizedStringForKey:@"Male" fallback:@"ذكر"]
+                                  localizedTitle:[self pp_localizedStringForKey:@"Male" fallback:@"Male"]
                                  systemImageName:@"male"],
         [PPAdGenderOption optionWithStorageValue:PPAdGenderValueFemale
-                                  localizedTitle:[self pp_localizedStringForKey:@"Female" fallback:@"أنثى"]
+                                  localizedTitle:[self pp_localizedStringForKey:@"Female" fallback:@"Female"]
                                  systemImageName:@"female"],
         [PPAdGenderOption optionWithStorageValue:PPAdGenderValueUndefined
-                                  localizedTitle:[self pp_localizedStringForKey:@"no_value" fallback:@"غير محدد"]
+                                  localizedTitle:[self pp_localizedStringForKey:@"ad_gender_unspecified" fallback:@"Unspecified"]
                                  systemImageName:@"questionmark.circle"]
     ];
 }
@@ -2850,13 +2945,13 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 {
     __weak typeof(self) weakSelf = self;
     [PPAlertHelper showThreeActionConfirmationIn:self
-                                           title:kLang(@"form_draft_prompt_title")
-                                        subtitle:kLang(@"form_draft_prompt_message")
-                                   primaryButton:kLang(@"form_draft_save_and_close")
+                                           title:[self pp_localizedStringForKey:@"form_draft_prompt_title" fallback:@"Save your progress?"]
+                                        subtitle:[self pp_localizedStringForKey:@"form_draft_prompt_message" fallback:@"Save to return later. Exiting without saving deletes any saved draft for this form."]
+                                   primaryButton:[self pp_localizedStringForKey:@"form_draft_save_and_close" fallback:@"Save and close"]
                                     primaryStyle:UIAlertActionStyleDefault
-                                 secondaryButton:kLang(@"form_draft_discard")
+                                 secondaryButton:[self pp_localizedStringForKey:@"form_draft_discard" fallback:@"Exit without saving"]
                                   secondaryStyle:UIAlertActionStyleDestructive
-                                  tertiaryButton:kLang(@"form_draft_keep_editing")
+                                  tertiaryButton:[self pp_localizedStringForKey:@"form_draft_keep_editing" fallback:@"Keep editing"]
                                    tertiaryStyle:UIAlertActionStyleCancel
                                     primaryBlock:^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -2994,7 +3089,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         self.adModel.longitude = coordinate.longitude;
         self.adModel.locationName = self.selectedAdLocationName;
 
-        [self.listingFormView setValue:(self.selectedAdLocationName.length ? self.selectedAdLocationName : [self pp_localizedStringForKey:@"select_location" fallback:@"حدد الموقع على الخريطة"]) forIdentifier:kadLocation];
+        [self.listingFormView setValue:(self.selectedAdLocationName.length ? self.selectedAdLocationName : [self pp_localizedStringForKey:@"select_location" fallback:@"Select location on map"]) forIdentifier:kadLocation];
         if (!self.isHydratingFormData) {
             self.hasUserModifiedForm = YES;
         }
@@ -3007,7 +3102,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         CLLocationCoordinate2D coordinate = gmsAddress.coordinate;
         if (!PPIsValidAdCoordinate(coordinate)) {
             [PPAlertHelper showErrorIn:self
-                                 title:[self pp_localizedStringForKey:@"Location" fallback:@"الموقع"]
+                                 title:[self pp_localizedStringForKey:@"Location" fallback:@"Location"]
                               subtitle:[self pp_localizedStringForKey:@"location_invalid"
                                                               fallback:@"Please choose a valid location from the map."]];
             return;
@@ -3244,42 +3339,92 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     [self pp_setSelectorSheetFocusActive:NO forField:nil animated:animated];
 }
 
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
+{
+    (void)presentationController;
+    [self pp_restoreSelectorSheetPresentationFocusAnimated:YES];
+}
+
 - (void)pp_presentMainCategoryPickerForConfig:(PPFormFieldConfig *)config {
+    NSArray<MainKindsModel *> *options = [MKM visibleMainKindsSnapshot];
+    if (options.count == 0) {
+        options = [MKM.MainKindsArray copy];
+    }
+    if (options.count == 0) {
+        __weak typeof(self) weakSelf = self;
+        [MKM loadMainDataCompletionHandler:^(int result) {
+            (void)result;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) strongSelf = weakSelf;
+                if (!strongSelf) return;
+                NSArray<MainKindsModel *> *reloaded = [MKM visibleMainKindsSnapshot];
+                if (reloaded.count == 0) reloaded = [MKM.MainKindsArray copy];
+                if (reloaded.count > 0) {
+                    [strongSelf pp_presentMainCategoryPickerForConfig:config];
+                }
+            });
+        }];
+        return;
+    }
+
     __weak typeof(self) weakSelf = self;
     PPSelectOptionViewController *vc = [[PPSelectOptionViewController alloc]
-        initWithOptions:MKM.MainKindsArray
+        initWithOptions:options
                   title:config.title
                     row:nil
        presentationStyle:PPSelectOptionPresentationSheet
              completion:^(id _Nullable selectedObject) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf pp_restoreSelectorSheetPresentationFocusAnimated:YES];
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            [strongSelf pp_restoreSelectorSheetPresentationFocusAnimated:YES];
             if (![selectedObject isKindOfClass:[MainKindsModel class]]) {
-                weakSelf.selectedKind = nil;
-                weakSelf.adModel.category = 0;
-                [weakSelf pp_rebuildFormFields];
-                return;
+                strongSelf.selectedKind = nil;
+                strongSelf.adModel.category = 0;
+                strongSelf.adModel.subcategory = 0;
+                [strongSelf.basicFormView setValue:@"" forIdentifier:kcategory];
+                [strongSelf.basicFormView setValue:@"" forIdentifier:ksubcategory];
+                [strongSelf.basicFormView setFieldEnabled:NO identifier:ksubcategory];
+            } else {
+                MainKindsModel *kind = (MainKindsModel *)selectedObject;
+                BOOL changedKind = (strongSelf.adModel.category != kind.ID);
+                strongSelf.selectedKind = kind;
+                strongSelf.adModel.category = kind.ID;
+                [strongSelf.basicFormView setValue:[strongSelf pp_localizedKindDisplayName:kind] forIdentifier:kcategory];
+                [strongSelf.basicFormView setErrorText:nil forIdentifier:kcategory];
+                if (changedKind) {
+                    strongSelf.adModel.subcategory = 0;
+                    [strongSelf.basicFormView setValue:@"" forIdentifier:ksubcategory];
+                }
+                [strongSelf.basicFormView setErrorText:nil forIdentifier:ksubcategory];
+                [strongSelf.basicFormView setFieldEnabled:(kind.SubKindsArray.count > 0) identifier:ksubcategory];
             }
-            MainKindsModel *kind = selectedObject;
-            weakSelf.selectedKind = kind;
-            weakSelf.adModel.category = kind.ID;
-            weakSelf.adModel.subcategory = 0;
-            [weakSelf pp_rebuildFormFields];
-            if (!weakSelf.isHydratingFormData) {
-                weakSelf.hasUserModifiedForm = YES;
+            if (!strongSelf.isHydratingFormData) {
+                strongSelf.hasUserModifiedForm = YES;
             }
+            [strongSelf pp_refreshFormHeroContent];
+            [strongSelf pp_updateStudioReadinessRadarAnimated:YES];
         });
     }];
     vc.selectedOption = self.selectedKind;
+    vc.optionTitleProvider = ^NSString * _Nonnull(id option) {
+        if ([option isKindOfClass:[MainKindsModel class]]) {
+            return [weakSelf pp_localizedKindDisplayName:(MainKindsModel *)option] ?: @"";
+        }
+        return @"";
+    };
+    vc.onDismiss = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf pp_restoreSelectorSheetPresentationFocusAnimated:YES];
+        });
+    };
     vc.modalPresentationStyle = UIModalPresentationPageSheet;
     vc.presentationController.delegate = self;
     if (@available(iOS 15.0, *)) {
         vc.sheetPresentationController.delegate = self;
     }
     [self pp_prepareSelectorSheetPresentationForField:config.identifier];
-    
     [PPFunc presentSheetFrom:self sheetVC:vc detentStyle:PPSheetDetentStyle80];
-   // [self presentViewController:vc animated:YES completion:nil];
 }
 
 - (void)pp_presentSubCategoryPickerForConfig:(PPFormFieldConfig *)config {
@@ -3292,14 +3437,18 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
        presentationStyle:PPSelectOptionPresentationSheet
              completion:^(id _Nullable selectedObject) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf pp_restoreSelectorSheetPresentationFocusAnimated:YES];
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            [strongSelf pp_restoreSelectorSheetPresentationFocusAnimated:YES];
             if (![selectedObject isKindOfClass:[SubKindModel class]]) return;
-            SubKindModel *sub = selectedObject;
-            weakSelf.adModel.subcategory = sub.ID;
-            [weakSelf pp_rebuildFormFields];
-            if (!weakSelf.isHydratingFormData) {
-                weakSelf.hasUserModifiedForm = YES;
+            SubKindModel *sub = (SubKindModel *)selectedObject;
+            strongSelf.adModel.subcategory = sub.ID;
+            [strongSelf.basicFormView setValue:[strongSelf pp_localizedSubKindDisplayName:sub] forIdentifier:ksubcategory];
+            [strongSelf.basicFormView setErrorText:nil forIdentifier:ksubcategory];
+            if (!strongSelf.isHydratingFormData) {
+                strongSelf.hasUserModifiedForm = YES;
             }
+            [strongSelf pp_updateStudioReadinessRadarAnimated:YES];
         });
     }];
     SubKindModel *currentSub = nil;
@@ -3307,13 +3456,24 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         currentSub = [self.selectedKind subKindForID:self.adModel.subcategory];
     }
     vc.selectedOption = currentSub;
+    vc.optionTitleProvider = ^NSString * _Nonnull(id option) {
+        if ([option isKindOfClass:[SubKindModel class]]) {
+            return [weakSelf pp_localizedSubKindDisplayName:(SubKindModel *)option] ?: @"";
+        }
+        return @"";
+    };
+    vc.onDismiss = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf pp_restoreSelectorSheetPresentationFocusAnimated:YES];
+        });
+    };
     vc.modalPresentationStyle = UIModalPresentationPageSheet;
     vc.presentationController.delegate = self;
     if (@available(iOS 15.0, *)) {
         vc.sheetPresentationController.delegate = self;
     }
     [self pp_prepareSelectorSheetPresentationForField:config.identifier];
-    [self presentViewController:vc animated:YES completion:nil];
+    [PPFunc presentSheetFrom:self sheetVC:vc detentStyle:PPSheetDetentStyle80];
 }
 
 - (void)pp_presentGenderPickerForConfig:(PPFormFieldConfig *)config {
@@ -3338,6 +3498,11 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     vc.selectedOption = [self pp_genderOptionForAdModel];
     vc.showSearchBar = NO;
     vc.isGenderSelector = YES;
+    vc.onDismiss = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf pp_restoreSelectorSheetPresentationFocusAnimated:YES];
+        });
+    };
 
     // Keep UIKit's floating sheet chrome direction-neutral. The option
     // controller continues to apply Arabic/English semantics to its own
@@ -3371,10 +3536,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     scroll.showsHorizontalScrollIndicator = NO;
     scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     scroll.accessibilityIdentifier = @"addNewAd.formScroll";
-    // The solid dock is 112pt above the home indicator; keep an extra 20pt
-    // of scroll clearance so the final field can never sit beneath the CTA.
-    scroll.contentInset = UIEdgeInsetsMake(6, 0, 132, 0);
-    scroll.scrollIndicatorInsets = UIEdgeInsetsMake(6, 0, 132, 0);
+    scroll.contentInset = UIEdgeInsetsMake(6, 0, 28, 0);
+    scroll.scrollIndicatorInsets = UIEdgeInsetsMake(6, 0, 28, 0);
     [self.view addSubview:scroll];
     self.scrollView = scroll;
 
@@ -3541,8 +3704,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     titleLabel.textColor = PPAdFormPrimaryTextColor();
     titleLabel.numberOfLines = 2;
     titleLabel.text = (self.mode == AdEditorModeEdit)
-        ? [self pp_localizedStringForKey:@"EditAdTitle" fallback:@"تعديل الإعلان"]
-        : [self pp_localizedStringForKey:@"addNewAd" fallback:@"إنشاء إعلان حيوان"];
+        ? [self pp_localizedStringForKey:@"EditAdTitle" fallback:@"Edit Ad"]
+        : [self pp_localizedStringForKey:@"addNewAd" fallback:@"Add New Ad"];
     titleLabel.textAlignment = PPAdCurrentTextAlignment();
     self.studioHeaderTitleLabel = titleLabel;
 
@@ -3556,7 +3719,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     UIImageSymbolConfiguration *closeConfig = [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightSemibold];
     [closeButton setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:closeConfig] forState:UIControlStateNormal];
     closeButton.tintColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
-    closeButton.accessibilityLabel = [self pp_localizedStringForKey:@"Cancel" fallback:@"إلغاء"];
+    closeButton.accessibilityLabel = [self pp_localizedStringForKey:@"Cancel" fallback:@"Cancel"];
     closeButton.accessibilityHint = [self pp_localizedStringForKey:@"ad_close_accessibility_hint" fallback:@"Close the pet ad editor"];
     closeButton.accessibilityIdentifier = @"addNewAd.closeButton";
     [closeButton addTarget:self action:@selector(pp_handleBackNavigation) forControlEvents:UIControlEventTouchUpInside];
@@ -3663,14 +3826,14 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     self.studioReadinessProgressView.semanticContentAttribute = semantic;
 
     self.studioHeaderTitleLabel.text = (self.mode == AdEditorModeEdit)
-        ? [self pp_localizedStringForKey:@"EditAdTitle" fallback:@"تعديل الإعلان"]
-        : [self pp_localizedStringForKey:@"addNewAd" fallback:@"إنشاء إعلان حيوان"];
+        ? [self pp_localizedStringForKey:@"EditAdTitle" fallback:@"Edit Ad"]
+        : [self pp_localizedStringForKey:@"addNewAd" fallback:@"Add New Ad"];
     self.studioHeaderSubtitleLabel.text =
         [self pp_localizedStringForKey:@"ad_create_subtitle" fallback:@"Help the right person discover your pet."];
     self.studioHeaderProgressTitleLabel.text =
         [self pp_localizedStringForKey:@"ad_progress_title" fallback:@"Listing completeness"];
     self.studioHeaderCloseButton.accessibilityLabel =
-        [self pp_localizedStringForKey:@"Cancel" fallback:@"إلغاء"];
+        [self pp_localizedStringForKey:@"Cancel" fallback:@"Cancel"];
     self.studioHeaderCloseButton.accessibilityHint =
         [self pp_localizedStringForKey:@"ad_close_accessibility_hint" fallback:@"Close the pet ad editor"];
     self.studioReadinessProgressView.accessibilityLabel =
@@ -3711,8 +3874,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     UIView *header = [self pp_createStudioCardHeaderWithIcon:@"photo.stack.fill"
                                                    iconColor:PPAdFormAccentColor()
         iconBgColor:[PPAdFormAccentColor() colorWithAlphaComponent:0.10]
-                                                       title:[self pp_localizedStringForKey:@"ad_media_title" fallback:@"وسائط موثقة"]
-                                                    subtitle:[self pp_localizedStringForKey:@"ad_media_guidance" fallback:@"تخضع الصور ومقاطع الفيديو للفحص والمراجعة قبل العرض العام."]
+                                                       title:[self pp_localizedStringForKey:@"ad_media_title" fallback:@"Pet photos"]
+                                                    subtitle:[self pp_localizedStringForKey:@"ad_media_guidance" fallback:@"Add clear photos from different angles. Your first photo becomes the cover."]
                                                 trailingView:countBadge];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -3758,7 +3921,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     footnoteLabel.font = PPAdScaledFont([GM fontWithSize:11.5] ?: [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular], UIFontTextStyleFootnote);
     footnoteLabel.adjustsFontForContentSizeCategory = YES;
     footnoteLabel.textColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
-    footnoteLabel.text = [self pp_localizedStringForKey:@"community_media_safe_inspection" fallback:@"تخضع الوسائط للفحص الأمني لضمان دقة الإعلانات وسلامة المجتمع"];
+    footnoteLabel.text = [self pp_localizedStringForKey:@"community_media_safe_inspection" fallback:@"Media undergoes security verification for community safety"];
     footnoteLabel.numberOfLines = 2;
 
     UIStackView *footnoteStack = [[UIStackView alloc] initWithArrangedSubviews:@[shieldIcon, footnoteLabel]];
@@ -3852,7 +4015,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         addLabel.textColor = PPAdFormAccentColor();
         addLabel.textAlignment = NSTextAlignmentCenter;
         addLabel.numberOfLines = 2;
-        addLabel.text = [self pp_localizedStringForKey:@"community_add_media" fallback:@"إضافة صور أو فيديو"];
+        addLabel.text = [self pp_localizedStringForKey:@"community_add_media" fallback:@"Add photos or video"];
 
         UIStackView *buttonContent = [[UIStackView alloc] initWithArrangedSubviews:@[cameraCircle, addLabel]];
         buttonContent.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3929,7 +4092,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
             coverLabel.font = PPAdScaledFont([GM boldFontWithSize:10.0] ?: [UIFont systemFontOfSize:10.0 weight:UIFontWeightBold], UIFontTextStyleCaption2);
             coverLabel.adjustsFontForContentSizeCategory = YES;
             coverLabel.textColor = UIColor.whiteColor;
-            coverLabel.text = [self pp_localizedStringForKey:@"community_media_cover_badge" fallback:@"الصورة الرئيسية"];
+            coverLabel.text = [self pp_localizedStringForKey:@"community_media_cover_badge" fallback:@"Cover photo"];
             [coverPill addSubview:coverLabel];
             [thumbnail addSubview:coverPill];
 
@@ -4007,52 +4170,24 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     UIView *header = [self pp_createStudioCardHeaderWithIcon:@"pawprint.fill"
                                                    iconColor:PPAdFormAccentColor()
         iconBgColor:[PPAdFormAccentColor() colorWithAlphaComponent:0.10]
-                                                       title:[self pp_localizedStringForKey:@"ad_pet_identity_title" fallback:@"تصنيف الحيوان"]
-                                                    subtitle:[self pp_localizedStringForKey:@"ad_pet_identity_subtitle" fallback:@"حدد فئة وسلالة الحيوان لتسهيل الوصول إليه."]
+                                                       title:[self pp_localizedStringForKey:@"ad_pet_identity_title" fallback:@"Pet identity"]
+                                                    subtitle:[self pp_localizedStringForKey:@"ad_pet_identity_subtitle" fallback:@"Choose the species and breed."]
                                                 trailingView:nil];
 
-    UIScrollView *chipsScroll = [[UIScrollView alloc] init];
-    chipsScroll.translatesAutoresizingMaskIntoConstraints = NO;
-    chipsScroll.showsHorizontalScrollIndicator = NO;
-    chipsScroll.alwaysBounceHorizontal = YES;
-    chipsScroll.semanticContentAttribute = PPAdCurrentSemanticAttribute();
-    self.studioSpeciesChipsScrollView = chipsScroll;
-
-    UIStackView *chipsStack = [[UIStackView alloc] init];
-    chipsStack.translatesAutoresizingMaskIntoConstraints = NO;
-    chipsStack.axis = UILayoutConstraintAxisHorizontal;
-    chipsStack.spacing = 8.0;
-    chipsStack.alignment = UIStackViewAlignmentCenter;
-    chipsStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
-    self.studioSpeciesChipsStack = chipsStack;
-    self.studioSpeciesChipsStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
-    [chipsScroll addSubview:chipsStack];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [chipsStack.topAnchor constraintEqualToAnchor:chipsScroll.contentLayoutGuide.topAnchor],
-        [chipsStack.bottomAnchor constraintEqualToAnchor:chipsScroll.contentLayoutGuide.bottomAnchor],
-        [chipsStack.leadingAnchor constraintEqualToAnchor:chipsScroll.contentLayoutGuide.leadingAnchor],
-        [chipsStack.trailingAnchor constraintEqualToAnchor:chipsScroll.contentLayoutGuide.trailingAnchor],
-        [chipsStack.heightAnchor constraintEqualToAnchor:chipsScroll.frameLayoutGuide.heightAnchor]
-    ]];
-
-    [self pp_rebuildSpeciesChips];
-
-    UIStackView *cardStack = [[UIStackView alloc] initWithArrangedSubviews:@[header, chipsScroll, self.basicFormView]];
+    UIStackView *cardStack = [[UIStackView alloc] initWithArrangedSubviews:@[header, self.basicFormView]];
     cardStack.translatesAutoresizingMaskIntoConstraints = NO;
     cardStack.axis = UILayoutConstraintAxisVertical;
-    cardStack.spacing = 14.0;
+    cardStack.spacing = 12.0;
+    cardStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     [card addSubview:cardStack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [chipsScroll.heightAnchor constraintEqualToConstant:44.0],
         [cardStack.topAnchor constraintEqualToAnchor:card.topAnchor constant:16.0],
         [cardStack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
         [cardStack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
         [cardStack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16.0]
     ]];
 
-    [self pp_syncSpeciesChipsState];
     return card;
 }
 
@@ -4087,199 +4222,6 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     return @"pawprint.fill";
 }
 
-- (void)pp_rebuildSpeciesChips {
-    if (!self.studioSpeciesChipsStack) return;
-
-    for (UIView *v in [self.studioSpeciesChipsStack.arrangedSubviews copy]) {
-        [self.studioSpeciesChipsStack removeArrangedSubview:v];
-        [v removeFromSuperview];
-    }
-
-    NSArray<MainKindsModel *> *kinds = [MKM visibleMainKindsSnapshot];
-    if (kinds.count == 0) {
-        kinds = [MKM.MainKindsArray copy];
-    }
-
-    if (kinds.count == 0) {
-        __weak typeof(self) weakSelf = self;
-        [MKM loadMainDataCompletionHandler:^(int result) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf pp_rebuildSpeciesChips];
-            });
-        }];
-    }
-
-    UIImageSymbolConfiguration *symConfig = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
-
-    for (MainKindsModel *kind in kinds) {
-        if (![kind isKindOfClass:MainKindsModel.class]) continue;
-        UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-        btn.translatesAutoresizingMaskIntoConstraints = NO;
-        btn.layer.cornerRadius = 18.0;
-        btn.layer.cornerCurve = kCACornerCurveContinuous;
-        btn.layer.borderWidth = 0.8;
-        btn.layer.borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-            return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-                ? [UIColor colorWithWhite:1.0 alpha:0.1]
-                : [UIColor colorWithWhite:0.0 alpha:0.08];
-        }].CGColor;
-        btn.tag = kind.ID;
-        btn.accessibilityIdentifier = [NSString stringWithFormat:@"addNewAd.speciesChip.%ld", (long)kind.ID];
-
-        NSString *title = kind.KindName ?: (Language.isRTL ? kind.KindNameAr : kind.KindNameEn);
-        [btn setTitle:title forState:UIControlStateNormal];
-        [btn setTitleColor:PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-        btn.titleLabel.font = PPAdScaledFont([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold], UIFontTextStyleSubheadline);
-        btn.titleLabel.adjustsFontForContentSizeCategory = YES;
-
-        NSString *symName = [self pp_symbolForMainKind:kind];
-        UIImage *symImg = [UIImage systemImageNamed:symName withConfiguration:symConfig] ?: [UIImage systemImageNamed:@"pawprint.fill" withConfiguration:symConfig];
-        [btn setImage:[symImg imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
-        btn.tintColor = PPAdFormPrimaryTextColor();
-        btn.contentEdgeInsets = UIEdgeInsetsMake(8, 14, 8, 14);
-        btn.imageEdgeInsets = UIEdgeInsetsMake(0, Language.isRTL ? 6 : -6, 0, Language.isRTL ? -6 : 6);
-
-        [btn addTarget:self action:@selector(pp_handleDynamicSpeciesChipTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [self.studioSpeciesChipsStack addArrangedSubview:btn];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [btn.heightAnchor constraintEqualToConstant:44.0]
-        ]];
-    }
-
-    // Append "Other" chip at the end
-    UIButton *otherBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    otherBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    otherBtn.layer.cornerRadius = 18.0;
-    otherBtn.layer.cornerCurve = kCACornerCurveContinuous;
-    otherBtn.layer.borderWidth = 0.8;
-    otherBtn.layer.borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.1]
-            : [UIColor colorWithWhite:0.0 alpha:0.08];
-    }].CGColor;
-    otherBtn.tag = -999;
-    otherBtn.accessibilityIdentifier = @"addNewAd.speciesChip.other";
-
-    NSString *otherTitle = [self pp_localizedStringForKey:@"community_species_other" fallback:@"أخرى"];
-    [otherBtn setTitle:otherTitle forState:UIControlStateNormal];
-    [otherBtn setTitleColor:PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-    otherBtn.titleLabel.font = PPAdScaledFont([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold], UIFontTextStyleSubheadline);
-    otherBtn.titleLabel.adjustsFontForContentSizeCategory = YES;
-
-    UIImage *otherSym = [UIImage systemImageNamed:@"sparkles" withConfiguration:symConfig];
-    [otherBtn setImage:[otherSym imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
-    otherBtn.tintColor = PPAdFormPrimaryTextColor();
-    otherBtn.contentEdgeInsets = UIEdgeInsetsMake(8, 14, 8, 14);
-    otherBtn.imageEdgeInsets = UIEdgeInsetsMake(0, Language.isRTL ? 6 : -6, 0, Language.isRTL ? -6 : 6);
-
-    [otherBtn addTarget:self action:@selector(pp_handleDynamicSpeciesChipTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [self.studioSpeciesChipsStack addArrangedSubview:otherBtn];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [otherBtn.heightAnchor constraintEqualToConstant:44.0]
-    ]];
-
-    [self pp_syncSpeciesChipsState];
-    [self.studioSpeciesChipsScrollView setNeedsLayout];
-    [self.view setNeedsLayout];
-}
-
-- (void)pp_scrollSpeciesPickerToLeadingIfNeeded
-{
-    if (self.studioDidSetInitialSpeciesRailPosition) return;
-
-    UIScrollView *scroll = self.studioSpeciesChipsScrollView;
-    UIStackView *stack = self.studioSpeciesChipsStack;
-    if (!scroll || !stack || CGRectGetWidth(scroll.bounds) <= 0.0) return;
-
-    NSArray<MainKindsModel *> *availableKinds = [MKM visibleMainKindsSnapshot];
-    if (availableKinds.count == 0) {
-        availableKinds = [MKM.MainKindsArray copy];
-    }
-    // Wait for taxonomy to arrive; otherwise the temporary "Other" chip can
-    // mark the initial position as settled before the real rail is populated.
-    if (availableKinds.count == 0) return;
-
-    [scroll layoutIfNeeded];
-    [stack layoutIfNeeded];
-
-    CGFloat minimumOffsetX = -scroll.adjustedContentInset.left;
-    CGFloat maximumOffsetX = MAX(
-        minimumOffsetX,
-        scroll.contentSize.width - CGRectGetWidth(scroll.bounds) + scroll.adjustedContentInset.right
-    );
-    BOOL isRTL = (scroll.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft);
-    CGFloat leadingOffsetX = isRTL ? maximumOffsetX : minimumOffsetX;
-
-    [scroll setContentOffset:CGPointMake(leadingOffsetX, scroll.contentOffset.y) animated:NO];
-    self.studioDidSetInitialSpeciesRailPosition = YES;
-}
-
-- (void)pp_syncSpeciesChipsState {
-    if (!self.studioSpeciesChipsStack) return;
-
-    NSInteger selectedKindID = self.selectedKind ? self.selectedKind.ID : self.adModel.category;
-    BOOL isKindInVisibleChips = NO;
-    for (UIView *subview in self.studioSpeciesChipsStack.arrangedSubviews) {
-        if ([subview isKindOfClass:UIButton.class] && subview.tag > 0 && subview.tag == selectedKindID) {
-            isKindInVisibleChips = YES;
-            break;
-        }
-    }
-
-    for (UIView *subview in self.studioSpeciesChipsStack.arrangedSubviews) {
-        if (![subview isKindOfClass:UIButton.class]) continue;
-        UIButton *button = (UIButton *)subview;
-        BOOL selected = (button.tag > 0 && button.tag == selectedKindID) ||
-            (button.tag == -999 && selectedKindID > 0 && !isKindInVisibleChips);
-        button.backgroundColor = selected ? PPAdFormAccentColor() : PPAdFormMutedSurfaceColor();
-        button.layer.borderColor = PPAdFormBorderColor().CGColor;
-        button.layer.borderWidth = selected ? 0.0 : 1.0;
-        [button setTitleColor:selected ? UIColor.whiteColor : PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-        button.tintColor = selected ? UIColor.whiteColor : PPAdFormPrimaryTextColor();
-        button.accessibilityTraits = selected ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
-    }
-}
-
-- (void)pp_handleDynamicSpeciesChipTapped:(UIButton *)sender {
-    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [haptic impactOccurred];
-
-    if (sender.tag == -999) {
-        PPFormFieldConfig *catConfig = [self.basicFormView configForIdentifier:kcategory];
-        [self pp_presentMainCategoryPickerForConfig:catConfig];
-        return;
-    }
-
-    NSInteger kindID = sender.tag;
-    MainKindsModel *matchedKind = [MKM mainKindForID:kindID];
-    if (!matchedKind) {
-        for (MainKindsModel *kind in MKM.MainKindsArray) {
-            if (kind.ID == kindID) {
-                matchedKind = kind;
-                break;
-            }
-        }
-    }
-
-    if (matchedKind) {
-        self.selectedKind = matchedKind;
-        self.adModel.category = matchedKind.ID;
-        self.adModel.subcategory = 0;
-        [self.basicFormView setValue:matchedKind.KindName forIdentifier:kcategory];
-        [self.basicFormView setValue:@"" forIdentifier:ksubcategory];
-        [self.basicFormView setFieldEnabled:YES identifier:ksubcategory];
-
-        self.hasUserModifiedForm = YES;
-        [self pp_syncSpeciesChipsState];
-        [self pp_updateStudioReadinessRadarAnimated:YES];
-    } else {
-        PPFormFieldConfig *catConfig = [self.basicFormView configForIdentifier:kcategory];
-        [self pp_presentMainCategoryPickerForConfig:catConfig];
-    }
-}
-
 - (UIView *)pp_buildAppearanceCardView {
     UIView *card = [self pp_createStudioCardContainer];
     self.studioAppearanceCardView = card;
@@ -4288,8 +4230,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     UIView *header = [self pp_createStudioCardHeaderWithIcon:@"sparkles"
                                                    iconColor:PPAdFormAccentColor()
         iconBgColor:[PPAdFormAccentColor() colorWithAlphaComponent:0.10]
-                                                       title:[self pp_localizedStringForKey:@"ad_pet_details_title" fallback:@"الصفات الظاهرية"]
-                                                    subtitle:[self pp_localizedStringForKey:@"ad_pet_details_subtitle" fallback:@"أضف علامات تساعد على تمييز الحيوان."]
+                                                       title:[self pp_localizedStringForKey:@"ad_pet_details_title" fallback:@"Pet details"]
+                                                    subtitle:[self pp_localizedStringForKey:@"ad_pet_details_subtitle" fallback:@"Add the age; gender can remain unspecified if unknown."]
                                                 trailingView:nil];
 
     UILabel *genderTitleLabel = [[UILabel alloc] init];
@@ -4297,7 +4239,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     genderTitleLabel.font = PPAdScaledFont([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold], UIFontTextStyleSubheadline);
     genderTitleLabel.adjustsFontForContentSizeCategory = YES;
     genderTitleLabel.textColor = PPAdFormPrimaryTextColor();
-    genderTitleLabel.text = [self pp_localizedStringForKey:@"Gender" fallback:@"الجنس"];
+    genderTitleLabel.textAlignment = PPAdCurrentTextAlignment();
+    genderTitleLabel.text = [self pp_localizedStringForKey:@"Gender" fallback:@"Gender"];
 
     UIStackView *genderPillsStack = [[UIStackView alloc] init];
     genderPillsStack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4306,13 +4249,13 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     genderPillsStack.spacing = 8.0;
     genderPillsStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
 
-    self.studioGenderMaleButton = [self pp_createGenderButtonWithTitle:[self pp_localizedStringForKey:@"Male" fallback:@"ذكر"]
+    self.studioGenderMaleButton = [self pp_createGenderButtonWithTitle:[self pp_localizedStringForKey:@"Male" fallback:@"Male"]
                                                                 symbol:@"figure.stand"
                                                                    tag:1];
-    self.studioGenderFemaleButton = [self pp_createGenderButtonWithTitle:[self pp_localizedStringForKey:@"Female" fallback:@"أنثى"]
+    self.studioGenderFemaleButton = [self pp_createGenderButtonWithTitle:[self pp_localizedStringForKey:@"Female" fallback:@"Female"]
                                                                   symbol:@"figure.stand.dress"
                                                                      tag:2];
-    self.studioGenderUndefinedButton = [self pp_createGenderButtonWithTitle:[self pp_localizedStringForKey:@"no_value" fallback:@"غير محدد"]
+    self.studioGenderUndefinedButton = [self pp_createGenderButtonWithTitle:[self pp_localizedStringForKey:@"ad_gender_unspecified" fallback:@"Unspecified"]
                                                                      symbol:@"questionmark"
                                                                         tag:3];
 
@@ -4409,8 +4352,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     UIView *header = [self pp_createStudioCardHeaderWithIcon:@"tag.fill"
                                                    iconColor:PPAdFormAccentColor()
         iconBgColor:[PPAdFormAccentColor() colorWithAlphaComponent:0.10]
-                                                       title:[self pp_localizedStringForKey:@"ad_listing_details_title" fallback:@"تفاصيل العرض والموقع"]
-                                                    subtitle:[self pp_localizedStringForKey:@"ad_listing_details_subtitle" fallback:@"حدد عنوان الإعلان والسعر وموقع المعاينة."]
+                                                       title:[self pp_localizedStringForKey:@"ad_listing_details_title" fallback:@"Listing details"]
+                                                    subtitle:[self pp_localizedStringForKey:@"ad_listing_details_subtitle" fallback:@"Set the title, price, pickup area, and description."]
                                                 trailingView:nil];
 
     UIStackView *cardStack = [[UIStackView alloc] initWithArrangedSubviews:@[header, self.listingFormView]];
@@ -4517,7 +4460,6 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     publishButton.layer.cornerCurve = kCACornerCurveContinuous;
     publishButton.clipsToBounds = YES;
     publishButton.adjustsImageWhenHighlighted = NO;
-    publishButton.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     publishButton.contentEdgeInsets = UIEdgeInsetsMake(0.0, 18.0, 0.0, 18.0);
     publishButton.titleLabel.font = PPAdScaledFont([GM boldFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
     publishButton.titleLabel.adjustsFontForContentSizeCategory = YES;
@@ -4525,20 +4467,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     publishButton.titleLabel.minimumScaleFactor = 0.85;
     publishButton.titleLabel.textAlignment = NSTextAlignmentCenter;
     [publishButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-
-    NSString *title = (self.mode == AdEditorModeEdit)
-        ? [self pp_localizedStringForKey:@"Save" fallback:@"حفظ التعديلات"]
-        : [self pp_localizedStringForKey:@"ad_publish" fallback:@"نشر الإعلان"];
-    [publishButton setTitle:title forState:UIControlStateNormal];
-
-    UIImageSymbolConfiguration *symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
-    NSString *symbolName = (self.mode == AdEditorModeEdit) ? @"checkmark" : @"paperplane.fill";
-    [publishButton setImage:[UIImage systemImageNamed:symbolName withConfiguration:symbolConfig] forState:UIControlStateNormal];
     publishButton.tintColor = UIColor.whiteColor;
-    publishButton.imageEdgeInsets = UIEdgeInsetsMake(0.0, Language.isRTL ? 8.0 : -8.0, 0.0, Language.isRTL ? -8.0 : 8.0);
-    publishButton.accessibilityLabel = title;
-    publishButton.accessibilityHint = [self pp_localizedStringForKey:@"ad_publish_accessibility_hint" fallback:@"Publish the pet ad after completing the required details."];
-    publishButton.accessibilityIdentifier = @"addNewAd.publishButton";
     [publishButton addTarget:self action:@selector(saveFormData:) forControlEvents:UIControlEventTouchUpInside];
     [publishButton addTarget:self action:@selector(pp_publishButtonTouchDown:) forControlEvents:UIControlEventTouchDown];
     [publishButton addTarget:self action:@selector(pp_publishButtonTouchUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
@@ -4552,6 +4481,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     [publishButton addSubview:spinner];
     self.studioDockSpinner = spinner;
 
+    [self pp_refreshFloatingDockLocalization];
 
     [NSLayoutConstraint activateConstraints:@[
         [dock.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
@@ -4572,28 +4502,194 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         [spinner.trailingAnchor constraintEqualToAnchor:publishButton.trailingAnchor constant:-16.0],
         [spinner.centerYAnchor constraintEqualToAnchor:publishButton.centerYAnchor]
     ]];
+
+    // Hidden by default until completeness reaches 100%.
+    self.studioPublishDockVisible = NO;
+    self.studioDidInitializePublishDockState = YES;
+    dock.hidden = YES;
+    dock.alpha = 0.0;
+    dock.userInteractionEnabled = NO;
+    dock.accessibilityElementsHidden = YES;
+    dock.transform = [self pp_hiddenPublishDockTransform];
+}
+
+- (void)pp_refreshFloatingDockLocalization {
+    UIButton *publishButton = self.studioDockHeroButton;
+    if (!publishButton) return;
+
+    self.studioFloatingDockView.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    publishButton.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+
+    NSString *title = (self.mode == AdEditorModeEdit)
+        ? [self pp_localizedStringForKey:@"ad_save_changes" fallback:@"Save changes"]
+        : [self pp_localizedStringForKey:@"ad_publish" fallback:@"Publish ad"];
+    [publishButton setTitle:title forState:UIControlStateNormal];
+
+    if (!self.isSubmittingAd) {
+        UIImageSymbolConfiguration *symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
+        NSString *symbolName = (self.mode == AdEditorModeEdit) ? @"checkmark" : @"paperplane.fill";
+        [publishButton setImage:[UIImage systemImageNamed:symbolName withConfiguration:symbolConfig] forState:UIControlStateNormal];
+    }
+    publishButton.imageEdgeInsets = UIEdgeInsetsMake(0.0, Language.isRTL ? 8.0 : -8.0, 0.0, Language.isRTL ? -8.0 : 8.0);
+    publishButton.accessibilityLabel = title;
+    publishButton.accessibilityHint = [self pp_localizedStringForKey:@"ad_publish_accessibility_hint" fallback:@"Publish the pet ad after completing the required details."];
+}
+
+- (CGAffineTransform)pp_hiddenPublishDockTransform {
+    CGFloat dockHeight = CGRectGetHeight(self.studioFloatingDockView.bounds);
+    if (dockHeight < 78.0) {
+        dockHeight = 78.0 + self.view.safeAreaInsets.bottom;
+    }
+    return CGAffineTransformMakeTranslation(0.0, dockHeight + 20.0);
+}
+
+- (void)pp_updateScrollViewBottomInsetAnimated:(BOOL)animated {
+    if (!self.scrollView) return;
+
+    CGFloat dockHeight = 0.0;
+    if (self.studioPublishDockVisible) {
+        dockHeight = CGRectGetHeight(self.studioFloatingDockView.bounds);
+        if (dockHeight < 78.0) {
+            dockHeight = 78.0 + self.view.safeAreaInsets.bottom;
+        }
+    }
+    CGFloat bottomObstacle = MAX(self.activeKeyboardOverlapHeight, dockHeight);
+    CGFloat bottomInset = bottomObstacle + 24.0;
+    UIEdgeInsets targetInsets = UIEdgeInsetsMake(6.0, 0.0, bottomInset, 0.0);
+    if (UIEdgeInsetsEqualToEdgeInsets(self.scrollView.contentInset, targetInsets)) {
+        return;
+    }
+
+    void (^applyInsets)(void) = ^{
+        self.scrollView.contentInset = targetInsets;
+        self.scrollView.scrollIndicatorInsets = targetInsets;
+    };
+
+    if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
+        [UIView animateWithDuration:0.28
+                              delay:0.0
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseInOut
+                         animations:applyInsets
+                         completion:nil];
+    } else {
+        applyInsets();
+    }
+}
+
+- (void)pp_setPublishDockVisible:(BOOL)visible animated:(BOOL)animated {
+    UIView *dock = self.studioFloatingDockView;
+    if (!dock) return;
+
+    if (self.studioDidInitializePublishDockState && self.studioPublishDockVisible == visible) {
+        if (!visible && dock.hidden) {
+            dock.transform = [self pp_hiddenPublishDockTransform];
+        }
+        return;
+    }
+
+    self.studioDidInitializePublishDockState = YES;
+    self.studioPublishDockVisible = visible;
+    NSUInteger generation = ++self.studioDockVisibilityAnimationGeneration;
+
+    dock.userInteractionEnabled = visible;
+    dock.accessibilityElementsHidden = !visible;
+    [self pp_updateScrollViewBottomInsetAnimated:animated];
+
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+
+    if (visible) {
+        BOOL wasHidden = dock.hidden;
+        dock.hidden = NO;
+        [self.view bringSubviewToFront:dock];
+        if (self.uploadProgressOverlay && !self.uploadProgressOverlay.hidden) {
+            [self.view bringSubviewToFront:self.uploadProgressOverlay];
+        }
+
+        if (!animated) {
+            dock.transform = CGAffineTransformIdentity;
+            dock.alpha = 1.0;
+            return;
+        }
+
+        if (reduceMotion) {
+            dock.transform = CGAffineTransformIdentity;
+            if (wasHidden) dock.alpha = 0.0;
+            [UIView animateWithDuration:0.18
+                                  delay:0.0
+                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut
+                             animations:^{
+                dock.alpha = 1.0;
+            } completion:nil];
+            return;
+        }
+
+        if (wasHidden) {
+            [self.view layoutIfNeeded];
+            dock.transform = [self pp_hiddenPublishDockTransform];
+            dock.alpha = 0.0;
+        }
+        [UIView animateWithDuration:0.38
+                              delay:0.0
+             usingSpringWithDamping:0.86
+              initialSpringVelocity:0.25
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                         animations:^{
+            dock.transform = CGAffineTransformIdentity;
+            dock.alpha = 1.0;
+        } completion:nil];
+    } else {
+        if (!animated) {
+            dock.transform = [self pp_hiddenPublishDockTransform];
+            dock.alpha = 0.0;
+            dock.hidden = YES;
+            return;
+        }
+
+        CGAffineTransform hiddenTransform = reduceMotion ? CGAffineTransformIdentity : [self pp_hiddenPublishDockTransform];
+        NSTimeInterval duration = reduceMotion ? 0.18 : 0.26;
+        [UIView animateWithDuration:duration
+                              delay:0.0
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseInOut
+                         animations:^{
+            dock.transform = hiddenTransform;
+            dock.alpha = 0.0;
+        } completion:^(BOOL finished) {
+            (void)finished;
+            if (self.studioDockVisibilityAnimationGeneration == generation && !self.studioPublishDockVisible) {
+                dock.hidden = YES;
+            }
+        }];
+    }
 }
 
 - (NSInteger)pp_calculateReadinessPercentage {
     NSInteger completedRequirements = 0;
+    NSString *trimmedTitle = [PPSafeString(self.adModel.adTitle) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *trimmedDesc = [PPSafeString(self.adModel.adDescription) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     // Media is required on create; editing an existing listing may retain its current media.
     if (self.mode == AdEditorModeEdit || [self safeMediaOutputCount] > 0) completedRequirements += 1;
     if (self.adModel.category > 0) completedRequirements += 1;
     if (self.adModel.subcategory > 0) completedRequirements += 1;
     if (self.adModel.petAgeMonths != nil && self.adModel.petAgeMonths.integerValue > 0) completedRequirements += 1;
-    if (self.adModel.adTitle.length > 0) completedRequirements += 1;
+    if (trimmedTitle.length > 0) completedRequirements += 1;
     if (self.adModel.price.doubleValue > 0.0) completedRequirements += 1;
     if (self.hasSelectedAdCoordinate && PPIsValidAdCoordinate(self.selectedAdCoordinate)) completedRequirements += 1;
-    if (self.adModel.adDescription.length > 0) completedRequirements += 1;
+    if (trimmedDesc.length > 0) completedRequirements += 1;
     return (completedRequirements * 100) / 8;
 }
 
+- (BOOL)pp_isListingReadyToPublish {
+    return [self pp_calculateReadinessPercentage] >= 100;
+}
+
 - (NSString *)pp_currentReadinessAdvice {
+    NSString *trimmedTitle = [PPSafeString(self.adModel.adTitle) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *trimmedDesc = [PPSafeString(self.adModel.adDescription) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (self.mode != AdEditorModeEdit && [self safeMediaOutputCount] == 0) {
         return [self pp_localizedStringForKey:@"ad_advice_add_photo" fallback:@"Add a clear photo of your pet."];
     }
     if (self.adModel.category <= 0) {
-        return [self pp_localizedStringForKey:@"ad_advice_select_category" fallback:@"Choose the pet category."];
+        return [self pp_localizedStringForKey:@"ad_advice_select_species" fallback:@"Choose the pet species."];
     }
     if (self.adModel.subcategory <= 0) {
         return [self pp_localizedStringForKey:@"ad_advice_select_breed" fallback:@"Choose the pet breed."];
@@ -4601,7 +4697,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     if (self.adModel.petAgeMonths == nil || self.adModel.petAgeMonths.integerValue <= 0) {
         return [self pp_localizedStringForKey:@"ad_advice_enter_age" fallback:@"Enter the pet's age in months."];
     }
-    if (self.adModel.adTitle.length == 0) {
+    if (trimmedTitle.length == 0) {
         return [self pp_localizedStringForKey:@"ad_advice_enter_title" fallback:@"Add a clear listing title."];
     }
     if (self.adModel.price.doubleValue <= 0.0) {
@@ -4610,7 +4706,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     if (!self.hasSelectedAdCoordinate || !PPIsValidAdCoordinate(self.selectedAdCoordinate)) {
         return [self pp_localizedStringForKey:@"ad_advice_select_location" fallback:@"Choose a valid location on the map."];
     }
-    if (self.adModel.adDescription.length == 0) {
+    if (trimmedDesc.length == 0) {
         return [self pp_localizedStringForKey:@"ad_advice_enter_description" fallback:@"Add a short description of your pet."];
     }
     return [self pp_localizedStringForKey:@"ad_advice_complete" fallback:@"All required details are complete."];
@@ -4639,7 +4735,9 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     self.studioRadarAdviceLabel.textColor = isComplete ? UIColor.systemGreenColor : (UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor);
     self.studioReadinessProgressView.accessibilityValue = percentText;
 
-    // The next requirement is shown once in the header; no duplicate dock guidance is created.
+    BOOL shouldShowPublishDock = (isComplete && !self.isPrefillInProgress) || self.isSubmittingAd;
+    [self pp_setPublishDockVisible:shouldShowPublishDock animated:animated];
+    [self pp_setSubmitEnabled:(isComplete && !self.isSubmittingAd && !self.isPrefillInProgress)];
 }
 
 - (void)pp_rebuildFormFields {
@@ -4652,42 +4750,46 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     __weak typeof(self) weakSelf = self;
     PPFormStyle *style = [self pp_adFormStyle];
 
-    // Build Form Views
-    self.basicFormView = [[PPFormEngineView alloc] initWithStyle:style];
+    // Build Form Views: Species and Breed sit side-by-side in one row (reflowing vertically at Accessibility text sizes).
+    PPFormStyle *pairStyle = [style copy];
+    BOOL isAccessibilityTextSize = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    pairStyle.layoutAxis = isAccessibilityTextSize ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    pairStyle.stackSpacing = 12.0;
+    self.basicFormView = [[PPFormEngineView alloc] initWithStyle:pairStyle];
+    self.basicFormView.accessibilityIdentifier = @"addNewAd.speciesBreedRow";
     self.petFormView = [[PPFormEngineView alloc] initWithStyle:style];
     self.listingFormView = [[PPFormEngineView alloc] initWithStyle:style];
 
-    // 1. Basic fields (category & subcategory)
+    // 1. Basic fields (species & breed pickers side-by-side)
     PPFormFieldConfig *catField = [PPFormFieldConfig fieldWithIdentifier:kcategory
-                                                                  title:[self pp_localizedStringForKey:@"Species" fallback:@"الفئة"]
-                                                            placeholder:[self pp_localizedStringForKey:@"ad_select_category" fallback:@"اختر الفئة"]
+                                                                  title:[self pp_localizedStringForKey:@"ad_species_field_title" fallback:@"Species"]
+                                                            placeholder:[self pp_localizedStringForKey:@"ad_select_species" fallback:@"Select Species"]
                                                               inputType:PPFormInputTypePicker];
     catField.required = YES;
-    // Keep the model-backed category field for state and validation routing, but
-    // let the species chips be the single visible main-category picker.
-    catField.hidden = YES;
     catField.pickerTapBlock = ^(PPFormFieldConfig *config, PPFormFieldRowView *row) {
+        (void)row;
         [weakSelf pp_presentMainCategoryPickerForConfig:config];
     };
 
     PPFormFieldConfig *subField = [PPFormFieldConfig fieldWithIdentifier:ksubcategory
-                                                                  title:[self pp_localizedStringForKey:@"Breed" fallback:@"السلالة"]
-                                                            placeholder:[self pp_localizedStringForKey:@"ad_select_breed" fallback:@"اختر السلالة"]
+                                                                  title:[self pp_localizedStringForKey:@"Breed" fallback:@"Breed"]
+                                                            placeholder:[self pp_localizedStringForKey:@"ad_select_breed" fallback:@"Select Breed"]
                                                               inputType:PPFormInputTypePicker];
     subField.required = YES;
     subField.pickerTapBlock = ^(PPFormFieldConfig *config, PPFormFieldRowView *row) {
+        (void)row;
         [weakSelf pp_presentSubCategoryPickerForConfig:config];
     };
 
     if (self.selectedMainKind) {
         weakSelf.selectedKind = self.selectedMainKind;
         weakSelf.adModel.category = self.selectedMainKind.ID;
-        catField.value = self.selectedMainKind.KindName;
+        catField.value = [self pp_localizedKindDisplayName:self.selectedMainKind];
         catField.enabled = NO;
-        subField.enabled = YES;
+        subField.enabled = (self.selectedMainKind.SubKindsArray.count > 0);
     } else if (self.selectedKind) {
-        catField.value = self.selectedKind.KindName;
-        subField.enabled = YES;
+        catField.value = [self pp_localizedKindDisplayName:self.selectedKind];
+        subField.enabled = (self.selectedKind.SubKindsArray.count > 0);
     } else {
         subField.enabled = NO;
     }
@@ -4700,19 +4802,22 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
             }
         }
         if (sub) {
-            subField.value = sub.SubKindName;
+            subField.value = [self pp_localizedSubKindDisplayName:sub];
         }
     }
 
     [self.basicFormView setFields:@[catField, subField]];
+    [self.basicFormView rowForIdentifier:kcategory].accessibilityIdentifier = @"addNewAd.speciesPicker";
+    [self.basicFormView rowForIdentifier:ksubcategory].accessibilityIdentifier = @"addNewAd.breedPicker";
 
     // 2. Pet detail fields (age)
     PPFormFieldConfig *ageField = [PPFormFieldConfig fieldWithIdentifier:kpetAge
-                                                                   title:[self pp_localizedStringForKey:@"age_months" fallback:@"العمر (بالأشهر)"]
-                                                             placeholder:[self pp_localizedStringForKey:@"enter_pet_age_in_months" fallback:@"أدخل عمر الحيوان بالأشهر"]
+                                                                   title:[self pp_localizedStringForKey:@"age_months" fallback:@"Age (months)"]
+                                                             placeholder:[self pp_localizedStringForKey:@"enter_pet_age_in_months" fallback:@"Enter pet age in months"]
                                                                inputType:PPFormInputTypeNumber];
     ageField.required = YES;
     ageField.textChangeBlock = ^(PPFormFieldConfig *config, NSString *value) {
+        (void)config;
         weakSelf.adModel.petAgeMonths = value.length > 0 ? @(value.integerValue) : nil;
         if (!weakSelf.isHydratingFormData) weakSelf.hasUserModifiedForm = YES;
         [weakSelf pp_updateStudioReadinessRadarAnimated:YES];
@@ -4724,11 +4829,12 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
     // 3. Listing detail fields (title, price, location, desc)
     PPFormFieldConfig *titleField = [PPFormFieldConfig fieldWithIdentifier:@"adTitle"
-                                                                    title:[self pp_localizedStringForKey:@"adTitle" fallback:@"عنوان او اسم الإعلان"]
-                                                              placeholder:[self pp_localizedStringForKey:@"enter_title" fallback:@"أدخل عنواناً جذاباً ومختصراً"]
+                                                                    title:[self pp_localizedStringForKey:@"ad_title_field" fallback:@"Listing title"]
+                                                              placeholder:[self pp_localizedStringForKey:@"ad_title_placeholder" fallback:@"Enter a clear, concise title"]
                                                                 inputType:PPFormInputTypeText];
     titleField.required = YES;
     titleField.textChangeBlock = ^(PPFormFieldConfig *config, NSString *value) {
+        (void)config;
         weakSelf.adModel.adTitle = value;
         if (!weakSelf.isHydratingFormData) weakSelf.hasUserModifiedForm = YES;
         [weakSelf pp_updateStudioReadinessRadarAnimated:YES];
@@ -4738,8 +4844,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     }
 
     PPFormFieldConfig *priceField = [PPFormFieldConfig fieldWithIdentifier:kprice
-                                                                    title:[self pp_localizedStringForKey:@"price" fallback:@"السعر (ر.ق)"]
-                                                              placeholder:[self pp_localizedStringForKey:@"enter_price" fallback:@"0"]
+                                                                    title:[self pp_localizedStringForKey:@"ad_price_qar_title" fallback:@"Price (QAR)"]
+                                                              placeholder:[self pp_localizedStringForKey:@"ad_price_placeholder" fallback:@"Enter price"]
                                                                 inputType:PPFormInputTypeNumber];
     priceField.keyboardType = UIKeyboardTypeDecimalPad;
     priceField.required = YES;
@@ -4753,8 +4859,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     }
 
     PPFormFieldConfig *locationField = [PPFormFieldConfig fieldWithIdentifier:kadLocation
-                                                                        title:[self pp_localizedStringForKey:@"adLocation" fallback:@"موقع الإعلان"]
-                                                                  placeholder:[self pp_localizedStringForKey:@"select_location" fallback:@"حدد الموقع على الخريطة"]
+                                                                        title:[self pp_localizedStringForKey:@"adLocation" fallback:@"Location"]
+                                                                  placeholder:[self pp_localizedStringForKey:@"select_location" fallback:@"Select location on map"]
                                                                     inputType:PPFormInputTypePicker];
     locationField.required = YES;
     locationField.pickerTapBlock = ^(PPFormFieldConfig *config, PPFormFieldRowView *row) {
@@ -4765,8 +4871,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     }
 
     PPFormFieldConfig *descField = [PPFormFieldConfig fieldWithIdentifier:kdesc
-                                                                   title:[self pp_localizedStringForKey:@"ad_description_title" fallback:@"تفاصيل ووصف الإعلان"]
-                                                             placeholder:[self pp_localizedStringForKey:@"ad_description_placeholder" fallback:@"اكتب تفاصيل واضحة عن الحيوان، حالته الصحية، والتطعيمات..."]
+                                                                   title:[self pp_localizedStringForKey:@"ad_description_title" fallback:@"Listing description"]
+                                                             placeholder:[self pp_localizedStringForKey:@"ad_description_placeholder" fallback:@"Share clear details about your pet, health status, and vaccinations..."]
                                                                inputType:PPFormInputTypeTextView];
     descField.required = YES;
     descField.textChangeBlock = ^(PPFormFieldConfig *config, NSString *value) {
@@ -4831,7 +4937,6 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     self.hasSelectedAdCoordinate = PPIsValidAdCoordinate(self.selectedAdCoordinate);
 
     [self pp_rebuildFormFields];
-    [self pp_syncSpeciesChipsState];
     [self pp_syncGenderButtonsState];
     [self pp_refreshStudioMediaThumbnails];
     [self pp_updateStudioReadinessRadarAnimated:NO];
@@ -4903,7 +5008,6 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 {
     [super viewDidLayoutSubviews];
 
-    [self pp_scrollSpeciesPickerToLeadingIfNeeded];
     self.scrollView.alpha = 1;
 
     if (self.backgroundGlowViewTop.layer.sublayers.firstObject) {
@@ -4911,11 +5015,10 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     }
     if (self.studioFloatingDockView) {
         [self.view bringSubviewToFront:self.studioFloatingDockView];
-        CGFloat dockHeight = CGRectGetHeight(self.studioFloatingDockView.bounds);
-        if (dockHeight > 10.0 && self.scrollView.contentInset.bottom < dockHeight + 10.0) {
-            self.scrollView.contentInset = UIEdgeInsetsMake(6.0, 0.0, dockHeight + 20.0, 0.0);
-            self.scrollView.scrollIndicatorInsets = UIEdgeInsetsMake(6.0, 0.0, dockHeight + 20.0, 0.0);
+        if (!self.studioPublishDockVisible && self.studioFloatingDockView.hidden) {
+            self.studioFloatingDockView.transform = [self pp_hiddenPublishDockTransform];
         }
+        [self pp_updateScrollViewBottomInsetAnimated:NO];
     }
     if (self.uploadProgressOverlay) {
         [self.view bringSubviewToFront:self.uploadProgressOverlay];
@@ -4992,12 +5095,12 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         return;
     }
 
-    // The visible category chips own this required value now that its duplicate
-    // form row is hidden by design.
     if (self.adModel.category <= 0) {
-        NSString *title = [self pp_localizedStringForKey:@"error" fallback:@"خطأ"];
-        NSString *subtitle = [self pp_localizedStringForKey:@"ad_advice_select_category"
-                                                    fallback:@"Choose the pet category."];
+        NSString *title = [self pp_localizedStringForKey:@"error" fallback:@"Error"];
+        NSString *subtitle = [self pp_localizedStringForKey:@"ad_advice_select_species"
+                                                    fallback:@"Choose the pet species."];
+        PPFormFieldRowView *speciesRow = [self.basicFormView rowForIdentifier:kcategory];
+        [self pp_animateInvalidFormRow:speciesRow];
         [PPAlertHelper showErrorIn:self title:title subtitle:subtitle];
         return;
     }
@@ -5126,7 +5229,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (BOOL)pp_validateAdLocationBeforeSubmit
 {
     if (!self.hasSelectedAdCoordinate || !PPIsValidAdCoordinate(self.selectedAdCoordinate)) {
-        NSString *title = [self pp_localizedStringForKey:@"Location" fallback:@"الموقع"];
+        NSString *title = [self pp_localizedStringForKey:@"Location" fallback:@"Location"];
         NSString *subtitle = [self pp_localizedStringForKey:@"location_invalid"
                                                     fallback:@"Please choose a valid location from the map."];
         [PPAlertHelper showErrorIn:self title:title subtitle:subtitle];
@@ -5477,7 +5580,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
             [self pp_setMediaLoadingVisible:NO textKey:@"uploading_images" fallback:@"Uploading images..."];
         }
 
-        [self pp_setSubmitEnabled:!self.isPrefillInProgress];
+        [self pp_updateStudioReadinessRadarAnimated:YES];
 
         [self pp_hideUploadIndicatorOnNavBar];
     });
@@ -5547,10 +5650,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     }
 
     [self pp_refreshStudioMediaThumbnails];
-    [self pp_syncSpeciesChipsState];
     [self pp_syncGenderButtonsState];
     [self pp_updateStudioReadinessRadarAnimated:NO];
-    [self pp_setSubmitEnabled:!self.isSubmittingAd && !self.isPrefillInProgress];
 }
 
 - (void)pp_setPremiumTabDockHidden:(BOOL)hidden animated:(BOOL)animated
@@ -5724,8 +5825,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 -(void)ios26Bar
 {
     NSString *buttonTitle = (self.mode == AdEditorModeEdit)
-        ? [self pp_localizedStringForKey:@"saveChanges" fallback:@"حفظ التعديلات"]
-        : [self pp_localizedStringForKey:@"postAd" fallback:@"نشر الإعلان"];
+        ? [self pp_localizedStringForKey:@"saveChanges" fallback:@"Save changes"]
+        : [self pp_localizedStringForKey:@"postAd" fallback:@"Publish ad"];
 
     UIButton *savBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     [savBtn setTitle:buttonTitle forState:UIControlStateNormal];

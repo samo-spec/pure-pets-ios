@@ -117,3 +117,86 @@ final class PPMessagingRetryReconciliationTests: XCTestCase {
         XCTAssertNil(state.message(withID: messageID)?.failureText)
     }
 }
+
+@MainActor
+final class PPMessagingAdoptionContextTests: XCTestCase {
+    private func header(for state: PPMessagingScreenState) -> PPMessagingHeader {
+        PPMessagingHeader(state: state, relay: PPMessagingActionRelay(), onExpansionChanged: { _ in })
+    }
+
+    func testReopenedReviewUsesApplicationIDAndLocalizedCopyWithoutPrivateSnapshot() {
+        let thread = ChatThreadModel(dictionary: [
+            "contextType": "adoption_application",
+            "contextId": "listing_applicant",
+            "listingId": "listing",
+            "contextSnapshot": ["title": "private answer", "detail": "private response"]
+        ])
+        thread.id = "applicant_owner"
+        let state = PPMessagingScreenState()
+        state.configure(thread: thread, isModal: false)
+
+        guard case .listing(let review)? = header(for: state).headerContext else {
+            return XCTFail("The protected conversation must have a review action in the header.")
+        }
+        XCTAssertEqual(review.id, "listing_applicant")
+        XCTAssertEqual(review.eyebrow, PPAdoptLang("community_adoption_title"))
+        XCTAssertEqual(review.title, PPAdoptLang("community_application_review_title"))
+        XCTAssertEqual(review.actionTitle, PPAdoptLang("community_application_open_details"))
+        XCTAssertEqual(review.detail, PPAdoptLang("community_application_protected_review_note"))
+        XCTAssertNil(review.thumbnailURL)
+        XCTAssertEqual(state.contextSnapshot.count, 0)
+    }
+
+    func testSupportLaunchIsConsumedOnceAndKeepsCanonicalCustomerContext() {
+        let thread = ChatThreadModel(dictionary: [
+            "supportThread": true,
+            "supportUserId": ChatThreadModel.purePetsOfficialSupportUserID(),
+            "contextType": "support",
+            "contextId": "customer"
+        ])
+        thread.id = "customer_support"
+        thread.launchAdoptionApplicationID = "listing_customer"
+        let state = PPMessagingScreenState()
+        state.configure(thread: thread, isModal: true)
+        XCTAssertTrue(state.isSupportThread)
+        XCTAssertEqual(header(for: state).headerContext?.backendID, "listing_customer")
+        XCTAssertEqual(thread.contextType, "support")
+        XCTAssertEqual(thread.contextId, "customer")
+        XCTAssertNil(thread.launchAdoptionApplicationID)
+
+        state.configure(thread: thread, isModal: true)
+        XCTAssertNil(state.adoptionApplicationID)
+        guard case .support(let support)? = header(for: state).headerContext else {
+            return XCTFail("Opening general support must restore its own context.")
+        }
+        XCTAssertEqual(support.id, thread.id)
+    }
+
+    func testInvalidReviewCannotOpenAListingOrAnUnrelatedDocument() {
+        let state = PPMessagingScreenState()
+        for id in ["", " ", ".", "..", "a/b", "__reserved__", "thread", String(repeating: "a", count: 201)] {
+            let thread = ChatThreadModel(dictionary: [
+                "context_type": "adoption_application", "context_id": id, "listingId": "other-listing"
+            ])
+            thread.id = "thread"
+            state.configure(thread: thread, isModal: false)
+            XCTAssertTrue(state.isAdoptionReview)
+            XCTAssertNil(header(for: state).headerContext)
+        }
+    }
+
+    func testReconfiguringWithPetAdDropsReviewForSameParticipants() {
+        let thread = ChatThreadModel(dictionary: [
+            "contextType": "adoption_application", "contextId": "listing_applicant"
+        ])
+        thread.id = "applicant_owner"
+        let state = PPMessagingScreenState()
+        state.configure(thread: thread, isModal: false)
+        XCTAssertEqual(state.adoptionApplicationID, "listing_applicant")
+        thread.contextType = "pet_ad"
+        thread.contextId = "current-ad"
+        state.configure(thread: thread, isModal: false)
+        XCTAssertNil(state.adoptionApplicationID)
+        XCTAssertEqual(header(for: state).headerContext?.backendID, "current-ad")
+    }
+}
