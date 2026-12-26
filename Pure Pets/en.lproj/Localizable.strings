@@ -7522,6 +7522,13 @@
 "svc_signin" = "Sign in to continue.";
 "svc_stale" = "This request changed. Check its latest status.";
 "svc_detail" = "Request details";
+"svc_other_requests" = "Other requests for this service";
+"svc_reference" = "Request number";
+"svc_last_update" = "Last updated";
+"svc_updated_at" = "Updated · %@";
+"svc_confirm_request" = "Confirm “%1$@” for request %2$@?";
+"svc_reason_limit" = "Use up to 600 characters.";
+"svc_missing_request" = "Details for this request are unavailable. You can still check your other requests.";
 "svc_send" = "Send request";
 "svc_done" = "Done";
 "svc_decision" = "Resolution";
@@ -7544,8 +7551,15 @@
 "svc_checking" = "Checking service and price…";
 "svc_quote_changed" = "The offer changed. Refresh and review the price before sending.";
 "svc_quote_unavailable" = "We couldn’t check the service price. No request was sent.";
+"svc_customer_required" = "A customer account is required";
+"svc_staff_booking_hint" = "You’re using a staff account. To request this service, sign out from your profile and sign in with a customer account.";
+"svc_booking_denied" = "This account can’t request the service. Use an active customer account or contact support.";
 "svc_verification_unavailable" = "We couldn’t confirm this action. Check your request status before trying again.";
 "svc_retry_quote" = "Check price again";
+"svc_retry_quote_hint" = "Checks the price again and keeps your details without sending the request.";
+"svc_pet_name_prompt" = "Your pet’s name";
+"svc_saved_pet" = "Choose a saved pet";
+"svc_notes_prompt" = "What helps your pet feel comfortable?";
 "svc_notes_count" = "%1$@ of %2$@ characters";
 
 "product_company_pharmacy" = "Pharmacy";

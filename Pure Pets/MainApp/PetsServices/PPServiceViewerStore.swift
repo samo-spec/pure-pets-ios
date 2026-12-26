@@ -54,6 +54,10 @@ public final class PPServiceViewerStore: ObservableObject {
     @Published private(set) var ownReviewChecked = false
     @Published private(set) var reviewerAllowed = false
     @Published private(set) var reviewerChecking = false
+    // Staff can review a listing, but cannot place a customer booking.
+    // All other account and offer decisions stay with serviceRequestCommand.
+    enum RequestAccount { case checking, staff, verifyOnServer }
+    @Published private(set) var requestAccount: RequestAccount = .checking
 
     // Kept for existing callers; the new composition uses semantic brand colors.
     @Published public var heroTopColor: UIColor?
@@ -278,6 +282,7 @@ public final class PPServiceViewerStore: ObservableObject {
         if previous != uid {
             lifetime.profile?.remove()
             lifetime.profile = nil
+            requestAccount = .checking
             privateOwnerProfile = nil
             privateOwnerUID = nil
             privateOwnerContactAllowed = false
@@ -315,6 +320,8 @@ public final class PPServiceViewerStore: ObservableObject {
                     self.reviewerChecking = false
                     self.reviewerAllowed = error == nil && Self.accountCanReview(document?.data())
                     let data = document?.data() ?? [:]
+                    let type = (data["accountType"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    self.requestAccount = error == nil && type == "staff" ? .staff : .verifyOnServer
                     let name = (UserModel(dict: data).bestDisplayName() ?? "")
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     self.reviewerName = name.isEmpty ? Auth.auth().currentUser?.displayName ?? "" : name
