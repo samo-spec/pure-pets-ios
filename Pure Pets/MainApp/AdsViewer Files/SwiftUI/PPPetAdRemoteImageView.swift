@@ -10,6 +10,7 @@ struct PPPetAdRemoteImageView: View {
     let cacheKey: String?
     let displaySize: CGSize?
     let usesPetFocus: Bool
+    let avatarName: String?
 
     init(
         urlString: String?,
@@ -19,7 +20,8 @@ struct PPPetAdRemoteImageView: View {
         showsRetryOnFailure: Bool = true,
         cacheKey: String? = nil,
         displaySize: CGSize? = nil,
-        usesPetFocus: Bool = false
+        usesPetFocus: Bool = false,
+        avatarName: String? = nil
     ) {
         self.urlString = urlString
         self.blurHash = blurHash
@@ -29,6 +31,7 @@ struct PPPetAdRemoteImageView: View {
         self.cacheKey = cacheKey
         self.displaySize = displaySize
         self.usesPetFocus = usesPetFocus
+        self.avatarName = avatarName
     }
 
     var body: some View {
@@ -39,7 +42,8 @@ struct PPPetAdRemoteImageView: View {
             showsRetryOnFailure: showsRetryOnFailure,
             cacheKey: cacheKey,
             displaySize: displaySize,
-            usesPetFocus: usesPetFocus
+            usesPetFocus: usesPetFocus,
+            avatarName: avatarName
         )
         .id(contentIdentity)
         .accessibilityElement(children: .combine)
@@ -82,6 +86,7 @@ private struct PPPetAdRemoteImageContent: View {
     let cacheKey: String?
     let displaySize: CGSize?
     let usesPetFocus: Bool
+    let avatarName: String?
 
     @State private var blurHashImage: UIImage?
     @State private var loadedImage: UIImage?
@@ -99,20 +104,23 @@ private struct PPPetAdRemoteImageContent: View {
                 }
             ) {
                 ZStack {
-                    placeholder
-                    if let blurHashImage {
+                    if let avatarName {
+                        PPPeekabooAvatar(name: avatarName)
+                    } else if let blurHashImage {
                         Image(uiImage: blurHashImage)
                             .resizable()
                             .aspectRatio(contentMode: contentMode)
-                    }
-                    ProgressView()
-                        .tint(Color.ppPrimary)
-                        .accessibilityLabel(
-                            PPPetAdLocalization.text(
-                                "loading_images",
-                                fallback: "Loading image"
+                        ProgressView()
+                            .tint(Color.ppPrimary)
+                            .accessibilityLabel(
+                                PPPetAdLocalization.text(
+                                    "loading_images",
+                                    fallback: "Loading image"
+                                )
                             )
-                        )
+                    } else {
+                        PPPeekabooMedia(kind: .photo)
+                    }
                 }
             } failurePlaceholder: {
                 if showsRetryOnFailure {

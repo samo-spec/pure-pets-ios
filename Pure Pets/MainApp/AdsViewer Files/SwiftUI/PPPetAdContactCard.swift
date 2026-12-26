@@ -64,7 +64,8 @@ struct PPPetAdTrustSellerSection: View {
                     contentMode: .fill,
                     accessibilityLabel: model.sellerDisplayName,
                     showsRetryOnFailure: false,
-                    displaySize: CGSize(width: 72, height: 72)
+                    displaySize: CGSize(width: 72, height: 72),
+                    avatarName: model.sellerDisplayName
                 )
                 .frame(width: 72, height: 72)
                 .clipShape(Circle())

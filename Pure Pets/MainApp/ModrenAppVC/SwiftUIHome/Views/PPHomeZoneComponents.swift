@@ -4751,7 +4751,7 @@ struct PPCompanionStewardCard: View {
                             showsRetryAction: false,
                             onImageLoaded: { _ in }
                         ) {
-                            Color.clear
+                            PPPeekabooPet()
                         } failurePlaceholder: {
                             fallbackAvatar
                         }

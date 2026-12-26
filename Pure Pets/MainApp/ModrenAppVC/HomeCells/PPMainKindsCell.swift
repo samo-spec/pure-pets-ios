@@ -633,9 +633,14 @@ public final class PPMainKindsCell: UICollectionViewCell {
     private func configurePrimaryArtwork(for content: PPMainKindsContent) {
         cancelPrimaryImageRequest()
         let placeholder = resolvedPlaceholder(for: content)
-        artworkView.image = placeholder.image?.withRenderingMode(
-            placeholder.isTemplate ? .alwaysTemplate : .alwaysOriginal
-        )
+        let usesPeekaboo = !content.isAll && !content.imageURL.isEmpty && resolvedLocalArtwork(for: content) == nil
+        if usesPeekaboo, let peekaboo = UIImage(named: "PPPeekabooPet") {
+            artworkView.image = peekaboo.withRenderingMode(.alwaysOriginal)
+        } else {
+            artworkView.image = placeholder.image?.withRenderingMode(
+                placeholder.isTemplate ? .alwaysTemplate : .alwaysOriginal
+            )
+        }
         updateLargeContentImage()
         guard !content.isAll, !content.imageURL.isEmpty else { return }
 
@@ -658,7 +663,15 @@ public final class PPMainKindsCell: UICollectionViewCell {
                       self.boundCellID == expectedCellID,
                       self.content?.imageURL == expectedURL else { return }
                 self.primaryImageRequestView = nil
-                guard let image else { return }
+                guard let image else {
+                    if usesPeekaboo {
+                        self.artworkView.image = placeholder.image?.withRenderingMode(
+                            placeholder.isTemplate ? .alwaysTemplate : .alwaysOriginal
+                        )
+                        self.updateLargeContentImage()
+                    }
+                    return
+                }
                 self.artworkView.image = image.withRenderingMode(.alwaysOriginal)
                 self.updateLargeContentImage()
             }

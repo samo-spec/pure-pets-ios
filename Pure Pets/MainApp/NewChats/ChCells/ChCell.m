@@ -1044,11 +1044,12 @@ static UIColor *PPChatResolvedColor(UIColor *color,
         ? PPImageTransitionStyleNone
         : PPImageTransitionStyleCrossDissolve;
     [[PPImageLoaderManager shared]
-        setImageOnImageView:self.avatarView.imageView
-                        url:avatarURL
-                placeholder:placeholder
-            transitionStyle:transitionStyle
-                 complation:nil];
+        setAvatarOnImageView:self.avatarView.imageView
+                         url:avatarURL
+                        name:avatarName
+                 placeholder:placeholder
+             transitionStyle:transitionStyle
+                  complation:nil];
 }
 
 #pragma mark - Copy Formatting

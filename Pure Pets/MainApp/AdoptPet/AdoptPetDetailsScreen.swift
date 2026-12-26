@@ -1121,18 +1121,15 @@ struct AdoptPetRemoteImageView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .accessibilityHidden(true)
-            } else if didFailToLoad {
-                if allowsRetry {
+            } else if didFailToLoad || url == nil {
+                if didFailToLoad && allowsRetry {
                     retryView
                 } else {
                     placeholderView
                 }
             } else {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .ppTextTertiary))
+                PPPeekabooMedia(kind: .photo)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.ppSecondarySurface)
-                    .accessibilityLabel(PPAdoptLang("adopt_detail_media_loading"))
             }
         }
         .onAppear(perform: loadImageIfNeeded)

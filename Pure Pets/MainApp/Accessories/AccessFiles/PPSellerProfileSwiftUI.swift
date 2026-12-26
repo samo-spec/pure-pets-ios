@@ -1048,7 +1048,7 @@ private struct PPSellerProfileScreen: View {
                     displaySize: CGSize(width: 76, height: 76),
                     contentMode: .fill,
                     showsRetryAction: false,
-                    placeholder: { portraitFallback },
+                    placeholder: { PPPeekabooAvatar(name: store.sellerDisplayName) },
                     failurePlaceholder: { portraitFallback }
                 )
                 .frame(width: 76, height: 76)
@@ -1347,7 +1347,7 @@ private struct PPSellerProfileSmartTitle: View {
                         displaySize: CGSize(width: 34, height: 34),
                         contentMode: .fill,
                         showsRetryAction: false,
-                        placeholder: { avatarFallback },
+                        placeholder: { PPPeekabooAvatar(name: store.sellerDisplayName) },
                         failurePlaceholder: { avatarFallback }
                     )
                     .frame(width: 34, height: 34)
@@ -1764,7 +1764,7 @@ private struct PPSellerProfileCompatibilityProductCard: View {
                 contentMode: .fill,
                 showsRetryAction: false,
                 placeholder: {
-                    Color.clear
+                    PPPeekabooMedia(kind: .photo)
                 },
                 failurePlaceholder: {
                     Color.clear

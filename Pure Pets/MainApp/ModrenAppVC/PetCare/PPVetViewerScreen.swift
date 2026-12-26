@@ -290,7 +290,8 @@ struct PPVetViewerScreen: View {
     private func portrait(url: String, size: CGSize) -> some View {
         AppRemoteImage(urlString: url, displaySize: size,
                        contentMode: snapshot.isCompany ? .fit : .fill) {
-            imagePlaceholder(size: size, loading: true)
+            PPPeekabooMedia(kind: .photo)
+                .frame(width: size.width, height: size.height)
         } failurePlaceholder: {
             imagePlaceholder(size: size, loading: false)
         }

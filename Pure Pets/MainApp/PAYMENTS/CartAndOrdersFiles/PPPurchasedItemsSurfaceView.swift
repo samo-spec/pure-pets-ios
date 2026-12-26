@@ -252,11 +252,14 @@ struct PPPurchasedItemsScreen: View {
                                 image
                                     .resizable()
                                     .aspectRatio(contentMode: .fill)
+                            case .empty:
+                                PPPeekabooMedia(kind: .photo)
                             default:
                                 Image(systemName: "shippingbox.fill")
                                     .foregroundStyle(Color.ppTextSecondary.opacity(0.5))
                             }
                         }
+                        .id(url)
                     } else {
                         Image(systemName: "shippingbox.fill")
                             .foregroundStyle(Color.ppTextSecondary.opacity(0.5))
@@ -487,12 +490,15 @@ struct PPPurchasedItemsScreen: View {
                                     image
                                         .resizable()
                                         .aspectRatio(contentMode: .fill)
+                                case .empty:
+                                    PPPeekabooMedia(kind: .photo)
                                 default:
                                     Image(systemName: "shippingbox.fill")
                                         .font(.system(size: 30))
                                         .foregroundStyle(Color.ppTextSecondary.opacity(0.4))
                                 }
                             }
+                            .id(url)
                         } else {
                             Image(systemName: "shippingbox.fill")
                                 .font(.system(size: 30))

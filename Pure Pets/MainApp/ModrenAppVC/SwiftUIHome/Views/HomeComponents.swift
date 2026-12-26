@@ -6905,7 +6905,6 @@ struct PureLensCardV2: View {
     @State private var hasAcquiredFocus = false
 
     var body: some View {
-        let eyebrow = Language.get("pure_lens_account_section", alter: nil) ?? ""
         let title = Language.get("pure_lens_account_title", alter: nil) ?? ""
         let purpose = Language.get("home_pure_lens_subtitle", alter: nil) ?? ""
         let openCamera = Language.get("home_pure_lens_action", alter: nil) ?? ""
@@ -6916,7 +6915,6 @@ struct PureLensCardV2: View {
             action()
         } label: {
             HomeLensCardLabel(
-                eyebrow: eyebrow,
                 title: title,
                 purpose: purpose,
                 openCamera: openCamera,
@@ -6969,13 +6967,13 @@ struct PureLensCardV2: View {
 /// Colors stay local to the Home launcher.
 private enum HomeLensPalette {
     static let accent = Color.ppPrimary
+    static let focusMarker = Color(red: 1, green: 0.651, blue: 0.741)
     static let lightSurface = Color.white
     static let darkSurface = Color.ppSurfaceElevated
 }
 
 @available(iOS 16.0, *)
 private struct HomeLensCardLabel: View {
-    let eyebrow: String
     let title: String
     let purpose: String
     let openCamera: String
@@ -7002,24 +7000,32 @@ private struct HomeLensCardLabel: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 6, style: .continuous)
-        Group {
-            if typeSize.isAccessibilitySize {
-                copyAndAction
-                    .padding(PPSpace.lg)
-            } else if typeSize >= .xxLarge {
-                compactCard
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HomeLensSplitLayout(minimumCopyWidth: minimumCopyWidth + PPSpace.lg + PPSpace.md) {
-                        copyAndAction
-                            .padding(.leading, PPSpace.lg)
-                            .padding(.trailing, PPSpace.md)
-                            .padding(.vertical, PPSpace.base)
-                        HomeLensPortrait(focused: hasAcquiredFocus, pressed: activePressFeedback)
+        VStack(spacing: 0) {
+            if !typeSize.isAccessibilitySize {
+                Color.clear.aspectRatio(3.65, contentMode: .fit)
+                    .frame(maxWidth: .infinity, minHeight: 82, maxHeight: 132)
+                    .overlay {
+                        HomeLensFocusStrip(focused: hasAcquiredFocus, pressed: activePressFeedback,
+                                           tracksContact: motionReady && !reduceMotion)
                     }
-                    compactCard
+            }
+            Group {
+                if typeSize >= .xxLarge {
+                    copyAndAction
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: PPSpace.md) {
+                            titleBlock.frame(minWidth: minimumCopyWidth, idealWidth: minimumCopyWidth,
+                                             maxWidth: .infinity, alignment: .leading)
+                            cameraAction.fixedSize()
+                        }
+                        copyAndAction
+                    }
                 }
             }
+            .padding(.horizontal, 18)
+            .padding(.top, 11)
+            .padding(.bottom, 14)
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
@@ -7038,44 +7044,14 @@ private struct HomeLensCardLabel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Give the action the full row when the side-by-side treatment would crowd the text.
-    private var compactCard: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            HStack(alignment: .top, spacing: PPSpace.md) {
-                titleBlock
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                HomeLensPortrait(focused: hasAcquiredFocus, pressed: activePressFeedback, compact: true)
-                    .frame(width: 80, height: 80)
-            }
-            cameraAction
-        }
-        .padding(PPSpace.base)
-    }
-
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: PPSpace.xs) {
-            HStack(spacing: 5) {
-                Image(systemName: "viewfinder")
-                    .font(.system(size: 16, weight: .semibold))
-                Text(verbatim: eyebrow)
-                    .font(HomeFont.bold(13.5))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText)
-            .accessibilityHidden(true)
-
-            ViewThatFits(in: .horizontal) {
-                Text(verbatim: title)
-                    .font(HomeFont.black(34))
-                    .fixedSize()
-                Text(verbatim: title)
-                    .font(HomeFont.black(26))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(Color.ppTextPrimary)
-
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: title)
+                .font(HomeFont.black(26))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: purpose)
-                .font(HomeFont.medium(16))
+                .font(HomeFont.medium(15))
                 .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -7083,7 +7059,7 @@ private struct HomeLensCardLabel: View {
 
     /// A visual cue inside the single native button, including its pressed state.
     private var cameraAction: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 5) {
             Image(systemName: "camera")
                 .font(.system(size: 18, weight: .semibold))
             Text(verbatim: openCamera)
@@ -7092,13 +7068,13 @@ private struct HomeLensCardLabel: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(actionInk)
-        .padding(.horizontal, PPSpace.md)
+        .padding(.horizontal, 11)
         .padding(.vertical, 7)
-        .frame(minHeight: 34)
+        .frame(minHeight: 44)
         .background {
-            Capsule().fill(contrast == .increased || reduceTransparency
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(contrast == .increased || reduceTransparency
                 ? Color.ppSecondarySurface
-                : HomeLensPalette.accent.opacity(isPressed ? 0.16 : 0.09))
+                : HomeLensPalette.accent.opacity(isPressed || isDark ? 0.16 : 0.09))
         }
         .scaleEffect(activePressFeedback ? 0.965 : 1)
     }
@@ -7123,118 +7099,68 @@ private struct HomeLensCardLabel: View {
     }
 }
 
-/// The copy sets the card height. The portrait fills the trailing edge without
-/// changing the measured height of a scrolling Home row.
-@available(iOS 16.0, *)
-private struct HomeLensSplitLayout: Layout {
-    let minimumCopyWidth: CGFloat
-    private static let portraitFraction: CGFloat = 0.41
-
-    private func portraitWidth(in width: CGFloat) -> CGFloat {
-        min(width * Self.portraitFraction, 224)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 2 else { return .zero }
-        // ViewThatFits requests the ideal width before committing to the split.
-        let minimumWidth = (minimumCopyWidth / (1 - Self.portraitFraction)).rounded(.up)
-        let proposedWidth = proposal.width ?? minimumWidth
-        let width = proposedWidth.isFinite ? max(minimumWidth, proposedWidth) : minimumWidth
-        let copyWidth = width - portraitWidth(in: width)
-        let copy = subviews[0].sizeThatFits(ProposedViewSize(width: copyWidth, height: nil))
-        return CGSize(width: width, height: max(172, copy.height))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        let artWidth = portraitWidth(in: bounds.width)
-        let copyWidth = bounds.width - artWidth
-        // Layout mirrors these logical positions in Arabic.
-        subviews[0].place(
-            at: CGPoint(x: bounds.minX, y: bounds.midY),
-            anchor: .leading,
-            proposal: ProposedViewSize(width: copyWidth, height: nil)
-        )
-        subviews[1].place(
-            at: CGPoint(x: bounds.minX + copyWidth, y: bounds.minY),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: artWidth, height: bounds.height)
-        )
-    }
-}
-
-@available(iOS 16.0, *)
-private struct HomeLensPortrait: View {
+/// Keep the optics in physical photo coordinates while the footer follows the app language.
+private struct HomeLensFocusStrip: View {
     let focused: Bool
     let pressed: Bool
-    var compact = false
-
-    @Environment(\.layoutDirection) private var direction
+    let tracksContact: Bool
     @Environment(\.colorSchemeContrast) private var contrast
+    @GestureState private var contactX: CGFloat? = nil
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let rtl = direction == .rightToLeft
-            // A small overscan leaves the outside edge covered through the press.
-            let bleed = compact ? 0 : size.width * 0.073
-            let width = size.width + bleed
-            let slide: CGFloat = compact ? 0 : (pressed ? -5 : (focused ? 0 : 6))
-
-            Image(decorative: "homeLensFalcon")
-                .resizable()
-                .scaledToFill()
-                .frame(width: width, height: size.height, alignment: .top)
-                .offset(y: -max(0, width - size.height) * 0.31)
-                .scaleEffect(pressed ? 1.097 : (focused ? 1.035 : 1.085),
-                             anchor: UnitPoint(x: 0.5, y: 0.33))
-                .overlay {
-                    HomeLensFocusBrackets()
-                        .stroke(Color.white, style: StrokeStyle(
-                            lineWidth: contrast == .increased ? 2.5 : 2,
-                            lineCap: .round, lineJoin: .round
-                        ))
-                        .frame(width: width * 0.57, height: size.height * 0.47)
-                        .shadow(color: .black.opacity(0.48), radius: 2, y: 1)
-                        .scaleEffect(pressed ? 0.864 : (focused ? 1 : 1.145))
-                        .opacity(contrast == .increased || pressed ? 1 : (focused ? 0.88 : 0.30))
-                        .offset(y: -size.height * 0.10)
+            let side = max(size.width, size.height)
+            let center = size.width / 2
+            let travel = tracksContact ? min(1, max(-1, ((contactX ?? center) - center) / max(center, 1))) : 0
+            let markerX = center + size.width * 0.23 * (travel - (focused ? 0 : 1))
+            ZStack {
+                Image(decorative: "homeLensFalcon")
+                    .resizable()
+                    .frame(width: side, height: side)
+                    .position(x: center, y: side / 2 - (side - size.height) * 0.25)
+                    .scaleEffect(pressed ? 1.06 : (focused ? 1.015 : 1.085),
+                                 anchor: UnitPoint(x: 0.5, y: 0.33))
+                HomeLensFocusBrackets()
+                    .stroke(.white, style: StrokeStyle(lineWidth: contrast == .increased ? 3 : 2,
+                                                       lineCap: .round, lineJoin: .round))
+                    .frame(width: size.width * 0.504, height: size.height * 0.68)
+                    .scaleEffect(x: pressed ? 0.8125 : (focused ? 1 : 1.179), y: 1)
+                    .shadow(color: .black.opacity(0.55), radius: 1)
+                    .position(x: center + travel * 12, y: size.height * 0.47)
+                VStack(spacing: 0) {
+                    marker
+                    Spacer(minLength: 0)
+                    marker.rotationEffect(.degrees(180))
                 }
-                .clipShape(HomeLensPortraitEdge(isRTL: rtl, compact: compact))
-                .offset(x: (rtl ? -1 : 1) * (slide + bleed / 2))
-                .frame(width: size.width, height: size.height)
-                .environment(\.layoutDirection, .leftToRight)
+                .frame(height: size.height)
+                .position(x: markerX, y: size.height / 2)
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 12).updating($contactX) { value, state, _ in
+                let horizontal = abs(value.translation.width) > abs(value.translation.height)
+                state = tracksContact && horizontal ? value.location.x : nil
+            })
         }
+        .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
-        .allowsHitTesting(false)
     }
-}
 
-/// Curve only the edge next to the copy. The photo itself never flips.
-private struct HomeLensPortraitEdge: Shape {
-    let isRTL: Bool
-    let compact: Bool
-
-    func path(in rect: CGRect) -> Path {
-        if compact { return Path(ellipseIn: rect) }
-        let edge = isRTL ? rect.maxX : rect.minX
-        let outside = isRTL ? rect.minX : rect.maxX
-        let inset = rect.width * (isRTL ? -0.27 : 0.27)
-        let end = edge + inset
-        let control = edge + inset * 0.45
-        let rise = rect.height * 0.276
-        var path = Path()
-        path.move(to: CGPoint(x: outside, y: rect.minY))
-        path.addLine(to: CGPoint(x: end, y: rect.minY))
-        path.addCurve(to: CGPoint(x: edge, y: rect.midY),
-                      control1: CGPoint(x: control, y: rect.minY),
-                      control2: CGPoint(x: edge, y: rect.midY - rise))
-        path.addCurve(to: CGPoint(x: end, y: rect.maxY),
-                      control1: CGPoint(x: edge, y: rect.midY + rise),
-                      control2: CGPoint(x: control, y: rect.maxY))
-        path.addLine(to: CGPoint(x: outside, y: rect.maxY))
-        path.closeSubpath()
-        return path
+    private var marker: some View {
+        VStack(spacing: 0) {
+            Path { path in
+                path.move(to: .zero)
+                path.addLine(to: CGPoint(x: 8, y: 0))
+                path.addLine(to: CGPoint(x: 4, y: 6))
+                path.closeSubpath()
+            }
+            .fill(contrast == .increased ? Color.white : HomeLensPalette.focusMarker)
+            .frame(width: 8, height: 6)
+            LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom)
+                .frame(width: 2, height: 17)
+        }
     }
 }
 
@@ -7264,7 +7190,7 @@ private struct HomeLensPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .environment(\.homePureLensIsPressed, configuration.isPressed)
-            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.81),
+            .animation(reduceMotion ? nil : .spring(response: 0.293, dampingFraction: 0.886),
                        value: configuration.isPressed)
     }
 }

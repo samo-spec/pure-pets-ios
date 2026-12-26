@@ -39,7 +39,7 @@ class HomePureLensContract(unittest.TestCase):
         self.assertIn("typeSize.isAccessibilitySize", self.card)
         self.assertIn("ViewThatFits(in: .horizontal)", self.card)
         self.assertIn("accessibilityInputLabels", self.card)
-        for key in ("pure_lens_account_section", "pure_lens_account_title",
+        for key in ("pure_lens_account_title",
                     "home_pure_lens_subtitle", "home_pure_lens_action", "home_pure_lens_a11y"):
             self.assertIn(f'Language.get("{key}"', self.card)
             self.assertIn(f'"{key}"', self.ar)
@@ -55,12 +55,12 @@ class HomePureLensContract(unittest.TestCase):
                       "isDark ? HomeLensPalette.darkSurface : HomeLensPalette.lightSurface",
                       "contrast == .increased", "reduceTransparency", "HomeVisualTokens.cardCorner"):
             self.assertIn(token, self.card)
-        for token in ("Gradient", "14606B", "91D5DD", "E8F4F5", "102C35"):
+        for token in ("14606B", "91D5DD", "E8F4F5", "102C35"):
             self.assertNotIn(token, self.card)
         self.assertEqual(self.card.count("strokeBorder("), 1)
 
     def test_camera_cue_stays_with_copy_in_one_button(self):
-        copy = self.card.split("private var copyAndAction: some View", 1)[1].split("private var compactCard", 1)[0]
+        copy = self.card.split("private var copyAndAction: some View", 1)[1].split("private var titleBlock", 1)[0]
         self.assertIn("titleBlock", copy)
         self.assertIn("cameraAction", copy)
         self.assertIn('Image(systemName: "camera")', self.card)
@@ -70,16 +70,11 @@ class HomePureLensContract(unittest.TestCase):
         self.assertNotIn("cameraFooter", self.card)
         self.assertNotIn("chevron.forward", self.card)
 
-    def test_trailing_portrait_does_not_crowd_accessibility_text(self):
-        accessible = self.card.split("if typeSize.isAccessibilitySize {", 1)[1].split("} else", 1)[0]
-        self.assertIn("copyAndAction", accessible)
-        self.assertNotIn("HomeLensPortrait", accessible)
-        self.assertIn("HomeLensSplitLayout", self.card)
-        self.assertIn("compactCard", self.card)
-        self.assertIn("HomeLensPortraitEdge(isRTL: rtl", self.card)
-        self.assertIn("direction == .rightToLeft", self.card)
-        self.assertIn("HomeLensFocusBrackets()", self.card)
-        self.assertNotIn("HomeLensOpticalContour", self.card)
+    def test_focus_strip_above_copy(self):
+        self.assertLess(self.card.index("if !typeSize.isAccessibilitySize"), self.card.index("if typeSize >= .xxLarge"))
+        for cue in ("HomeLensFocusStrip", "HomeLensFocusBrackets()", "marker.rotationEffect", "contactX"):
+            self.assertIn(cue, self.card)
+        self.assertNotIn("HomeLensSplitLayout", self.card)
         self.assertNotIn(".lineLimit(1)", self.card)
 
     def test_motion_is_bounded_and_accessible(self):

@@ -3212,8 +3212,18 @@ private struct PPUniversalServiceCard: View {
         HStack(alignment: .center, spacing: 10) {
             if let avatar = ownerAvatarURL, let url = URL(string: avatar) {
                 AppRemoteImage(url: url, cacheKey: note.ownerID,
-                               displaySize: CGSize(width: 32, height: 32), contentMode: .fill)
-                    .frame(width: 32, height: 32).clipShape(Circle()).accessibilityHidden(true)
+                               displaySize: CGSize(width: 32, height: 32), contentMode: .fill,
+                               showsRetryAction: false) {
+                    PPPeekabooAvatar(name: name)
+                } failurePlaceholder: {
+                    ZStack {
+                        Color.ppSurfaceRaised
+                        Text(PPPeekabooPolicy.avatarInitial(for: name))
+                            .font(HomeFont.bold(13))
+                            .foregroundStyle(Color.ppTextSecondary)
+                    }
+                }
+                .frame(width: 32, height: 32).clipShape(Circle()).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(HomeFont.bold(14)).foregroundStyle(Color.ppTextPrimary)
@@ -6421,7 +6431,7 @@ private struct PPUniversalCardRenderer: View {
                         contentMode: .fill,
                         showsRetryAction: false
                     ) {
-                        petAdAdvertiserAvatarPlaceholder
+                        PPPeekabooAvatar(name: ownerName ?? "")
                     } failurePlaceholder: {
                         petAdAdvertiserAvatarPlaceholder
                     }
@@ -6658,7 +6668,7 @@ private struct PPUniversalCardRenderer: View {
                         contentMode: .fill,
                         showsRetryAction: false
                     ) {
-                        providerAvatarPlaceholder
+                        PPPeekabooAvatar(name: ownerName ?? "")
                     } failurePlaceholder: {
                         providerAvatarPlaceholder
                     }
@@ -6809,7 +6819,7 @@ private struct PPUniversalCardRenderer: View {
                         contentMode: .fill,
                         showsRetryAction: false
                     ) {
-                        ownerAvatarPlaceholder
+                        PPPeekabooAvatar(name: name)
                     } failurePlaceholder: {
                         ownerAvatarPlaceholder
                     }

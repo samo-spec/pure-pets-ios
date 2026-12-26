@@ -214,13 +214,21 @@ struct PPProviderProfileHero: View {
             .overlay {
                 Group {
                     if let url = store.avatarURL {
-                        AsyncImage(url: url) { image in
-                            image
-                                .resizable()
-                                .aspectRatio(contentMode: .fill)
-                        } placeholder: {
-                            ProgressView()
+                        AsyncImage(url: url) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                            case .empty:
+                                PPPeekabooAvatar(name: store.providerName)
+                            default:
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: avatarDiameter * 0.5, weight: .semibold))
+                                    .foregroundStyle(Color.ppTextTertiary)
+                            }
                         }
+                        .id(url)
                     } else {
                         Image(systemName: "person.fill")
                             .font(.system(size: avatarDiameter * 0.5, weight: .semibold))

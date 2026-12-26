@@ -825,12 +825,16 @@ struct PPMyAdsCardView: View {
         ZStack(alignment: .topTrailing) {
             if let url = item.imageURL {
                 AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase {
+                    switch phase {
+                    case .success(let image):
                         image.resizable().scaledToFill()
-                    } else {
+                    case .empty:
+                        PPPeekabooMedia(kind: .photo)
+                    default:
                         thumbnailPlaceholder
                     }
                 }
+                .id(url)
             } else {
                 thumbnailPlaceholder
             }

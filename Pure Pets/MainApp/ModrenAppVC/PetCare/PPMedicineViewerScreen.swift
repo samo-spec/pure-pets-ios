@@ -131,9 +131,9 @@ struct PPMedicineViewerScreen: View {
                     fadeDuration: 0.18,
                     showsRetryAction: true
                 ) {
-                    ProgressView()
-                        .tint(Color.ppCareAccent)
+                    PPPeekabooMedia(kind: .photo)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 } failurePlaceholder: {
                     imageFallback(retry: true)
                 }

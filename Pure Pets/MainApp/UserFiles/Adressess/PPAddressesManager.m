@@ -4,6 +4,7 @@
 //
 
 #import "PPAddressesManager.h"
+#import "Language.h"
 #import "UserManager.h"
 @import FirebaseAuth;
 
@@ -319,8 +320,13 @@ static NSString *const PPAddressesErrorDomain = @"PPAddressesManager";
         return;
     }
 
+    NSString *owner = collection.parent.documentID;
     [[collection queryOrderedByField:@"isDefault" descending:YES]
      getDocumentsWithCompletion:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
+        if (![owner isEqualToString:[self currentAuthenticatedUserID]]) {
+            if (completion) completion(nil, [self pp_errorWithCode:401 description:kLang(@"pet_editor_session_changed_message")]);
+            return;
+        }
         if (error || !snapshot) {
             if (completion) completion(nil, error);
             return;

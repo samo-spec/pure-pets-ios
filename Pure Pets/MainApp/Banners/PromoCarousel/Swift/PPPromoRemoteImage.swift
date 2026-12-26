@@ -30,6 +30,7 @@ struct PPPromoRemoteImage: View {
             fallbackImage
           }
         }
+        .id(url)
       } else {
         fallbackImage
       }
@@ -38,12 +39,8 @@ struct PPPromoRemoteImage: View {
   }
 
   private var placeholder: some View {
-    RoundedRectangle(cornerRadius: 22, style: .continuous)
-      .fill(Color.white.opacity(0.38))
-      .overlay {
-        ProgressView()
-          .tint(PPPromoTheme.brandPrimary)
-      }
+    PPPeekabooMedia(kind: .photo)
+      .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
       .padding(16)
       .accessibilityHidden(true)
   }

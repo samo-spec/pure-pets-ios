@@ -90,6 +90,13 @@ NS_ASSUME_NONNULL_BEGIN
                completion:(void (^)(NSString * _Nullable, NSError * _Nullable))completion
     NS_SWIFT_NAME(submitCareRequest(_:provider:petID:name:notes:preferredMs:quoteID:commandID:completion:));
 
+- (void)submitCareRequest:(NSString *)serviceID provider:(NSString *)providerUID
+                addressID:(NSString *)addressID addressFingerprint:(NSString *)addressFingerprint
+                    petID:(NSString *)petID name:(NSString *)petName notes:(NSString *)notes
+              preferredMs:(nullable NSNumber *)preferredMs quoteID:(NSString *)quoteID commandID:(NSString *)commandID
+               completion:(void (^)(NSString * _Nullable, NSError * _Nullable))completion
+    NS_SWIFT_NAME(submitCareRequest(_:provider:addressID:addressFingerprint:petID:name:notes:preferredMs:quoteID:commandID:completion:));
+
 - (nullable id)listenCustomerHistory:(NSInteger)limit requestID:(nullable NSString *)requestID completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> *, NSError * _Nullable))completion
     NS_SWIFT_NAME(listenCustomerHistory(_:requestID:completion:));
 

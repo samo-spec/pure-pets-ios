@@ -1107,7 +1107,7 @@ private struct PPProviderCompanySwiftUICard: View {
             if !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 AppRemoteImage(urlString: url, displaySize: CGSize(width: width ?? 140, height: height),
                     contentMode: .fill, showsRetryAction: false,
-                    placeholder: { Color.clear }, failurePlaceholder: { Color.clear })
+                    placeholder: { PPPeekabooMedia(kind: .photo) }, failurePlaceholder: { Color.clear })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }

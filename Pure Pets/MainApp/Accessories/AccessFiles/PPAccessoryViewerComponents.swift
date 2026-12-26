@@ -1178,7 +1178,7 @@ struct PPAccessoryPetFitCard: View {
                 contentMode: .fit,
                 showsRetryAction: false
             ) {
-                pawPlaceholder
+                PPPeekabooPet()
             } failurePlaceholder: {
                 pawPlaceholder
             }

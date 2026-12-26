@@ -22,7 +22,7 @@ extern NSString * const PPAddressesDidChangeNotification;
 @interface PPAddressesManager : NSObject
 
 /// Singleton
-+ (instancetype)sharedManager;
++ (instancetype)sharedManager NS_SWIFT_NAME(shared());
 
 /// The Firestore collection reference for the current user's addresses.
 @property (nonatomic, readonly, nullable) FIRCollectionReference *userAddressesCollection;
@@ -30,7 +30,7 @@ extern NSString * const PPAddressesDidChangeNotification;
 - (NSString * _Nullable)currentAuthenticatedUserID;
 
 /// Get all addresses for the current user
-- (void)getAllAddressesWithCompletion:(PPAddressesCompletion _Nullable)completion;
+- (void)getAllAddressesWithCompletion:(PPAddressesCompletion _Nullable)completion NS_SWIFT_NAME(getAllAddresses(completion:));
 
 /// Add a new address
 - (void)addAddress:(PPAddressModel *)address completion:(PPAddressCompletion _Nullable)completion;

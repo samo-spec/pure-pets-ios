@@ -614,20 +614,22 @@ private struct PPPetAdHeroImageView: View {
                 }
             ) {
                 ZStack(alignment: .top) {
-                    heroPlaceholder
                     if let blurHashImage {
+                        heroPlaceholder
                         Image(uiImage: blurHashImage)
                             .resizable()
                             .scaledToFill()
-                    }
-                    ProgressView()
-                        .tint(.white)
-                        .accessibilityLabel(
-                            PPPetAdLocalization.text(
-                                "loading_images",
-                                fallback: "Loading image"
+                        ProgressView()
+                            .tint(.white)
+                            .accessibilityLabel(
+                                PPPetAdLocalization.text(
+                                    "loading_images",
+                                    fallback: "Loading image"
+                                )
                             )
-                        )
+                    } else {
+                        PPPeekabooMedia(kind: .photo)
+                    }
                 }
             } failurePlaceholder: {
                 retryLabel

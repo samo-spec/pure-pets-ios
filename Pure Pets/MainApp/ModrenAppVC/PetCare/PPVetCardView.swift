@@ -344,7 +344,13 @@ private struct PPVetCardIdentityImage: View {
             if let url = profile.logoURL, !isMeasuring {
                 AppRemoteImage(urlString: url, displaySize: CGSize(width: width, height: height),
                                contentMode: .fit, showsRetryAction: false,
-                               placeholder: { placeholder }, failurePlaceholder: { placeholder })
+                               placeholder: {
+                                   if profile.isCompany {
+                                       PPPeekabooMedia(kind: .photo)
+                                   } else {
+                                       PPPeekabooAvatar(name: profile.title)
+                                   }
+                               }, failurePlaceholder: { placeholder })
             } else {
                 placeholder
             }

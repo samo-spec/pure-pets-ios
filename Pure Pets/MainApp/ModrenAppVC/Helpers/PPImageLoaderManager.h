@@ -55,6 +55,14 @@ typedef NS_ENUM(NSInteger, PPImageTransitionStyle) {
                  complation:(nullable PPImageLoaderManagerComplation)complation
     NS_SWIFT_NAME(setImage(on:url:placeholder:transitionStyle:completion:));
 
+/// Avatar image loader displaying temporary Peekaboo avatar artwork while fetching
+- (void)setAvatarOnImageView:(UIImageView *)imageView
+                         url:(nullable NSString *)urlString
+                        name:(nullable NSString *)name
+                 placeholder:(nullable UIImage *)placeholder
+             transitionStyle:(PPImageTransitionStyle)transitionStyle
+                  complation:(nullable PPImageLoaderManagerComplation)complation;
+
 /// Cancel loading safely (cell reuse)
 - (void)cancelImageLoadForImageView:(UIImageView *)imageView
     NS_SWIFT_NAME(cancelImageLoad(for:));

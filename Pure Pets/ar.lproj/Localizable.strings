@@ -2150,6 +2150,13 @@
 "payment_add_method_subtitle" = "احفظ بطاقة جديدة لتجربة دفع أسرع في المرات القادمة.";
 "payment_add_method_badge" = "دفع أسرع";
 "payment_method_selected_badge" = "محدد";
+"payment_single_row_select_pill" = "اختيار";
+"payment_single_row_cod_eyebrow" = "الدفع نقداً عند التسليم";
+"payment_single_row_card_eyebrow" = "بوابة دفع مشفّرة · QIB";
+"payment_single_row_saved_card_eyebrow" = "بطاقة محفوظة · دفع آمن";
+"payment_single_row_digital_eyebrow" = "دفع رقمي موثّق";
+"payment_single_row_cod_cue" = "نقداً";
+"payment_single_row_card_cue" = "بطاقات · QIB";
 "payment_method_builtin_badge" = "مدمجة";
 "payment_method_saved_badge" = "طريقة محفوظة";
 "payment_builtin_remove_blocked" = "طريقة الدفع هذه مدمجة ولا يمكن حذفها.";
@@ -7584,6 +7591,7 @@
 "svc_details_optional" = "اختيارية";
 "svc_select_pet" = "اختيار";
 "svc_no_pet" = "دون تحديد أليف";
+"svc_pet_missing" = "الأليف غير متاح";
 "svc_reload_pets" = "إعادة تحميل الحيوانات الأليفة";
 "svc_pet_unavailable" = "راجع الأليف الذي اخترته. يمكنك اختيار أليف آخر أو إدخال اسمه يدويًا.";
 "svc_edit_notes" = "تعديل";
@@ -7597,3 +7605,10 @@
 
 "ppsvc_chat" = "راسل مقدّم الخدمة";
 "ppsvc_chat_opening" = "جارٍ فتح المحادثة…";
+
+"svc_location" = "موقع الخدمة";
+"svc_choose_location" = "اختر عنوانًا";
+"svc_location_unavailable" = "تعذّر استخدام العنوان. اختر عنوانًا مرة أخرى.";
+"svc_location_hint" = "استخدم هذا العنوان لموعد الخدمة.";
+"svc_location_empty" = "أضف عنوانًا لتحديد موقع الخدمة.";
+"svc_location_load_failed" = "تعذّر تحميل العناوين المحفوظة. حاول مرة أخرى.";

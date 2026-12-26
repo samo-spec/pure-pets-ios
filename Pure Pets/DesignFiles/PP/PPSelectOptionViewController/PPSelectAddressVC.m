@@ -65,7 +65,6 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     self.chooseButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.chooseButton.translatesAutoresizingMaskIntoConstraints = NO;
     self.chooseButton.isAccessibilityElement = YES;
-    self.chooseButton.accessibilityHint = kLang(@"address_picker_choose_hint");
     [self.chooseButton addTarget:self action:@selector(chooseAddress) forControlEvents:UIControlEventTouchUpInside];
 
     self.selectionMark = [UIImageView new];
@@ -390,7 +389,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     self.headerTitleLabel.adjustsFontForContentSizeCategory = YES;
     self.headerTitleLabel.numberOfLines = 0;
     self.headerTitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    self.headerTitleLabel.text = kLang(@"address_picker_title");
+    self.headerTitleLabel.text = self.usesServiceLocation ? self.title : kLang(@"address_picker_title");
     self.headerTitleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
 
     self.closeButton = [self pp_ButtonWithSystemName:@"xmark" action:@selector(pp_closeSheet)];
@@ -551,9 +550,11 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
 - (void)pp_updateSheetState
 {
     if (!self.isViewLoaded) return;
-    self.headerSubtitleLabel.text = self.allOptions.count == 0 ? kLang(@"address_picker_empty") :
+    NSString *emptyKey = self.usesServiceLocation ? @"svc_location_empty" : @"address_picker_empty";
+    self.headerSubtitleLabel.text = self.allOptions.count == 0 ? kLang(emptyKey) :
         (self.filteredOptions.count == 0 ? kLang(@"address_picker_no_results") : kLang(@"address_picker_hint"));
-    self.refreshStatusLabel.text = self.addressRefreshFailed ? kLang(@"checkout_address_refresh_failed") : kLang(@"checkout_loading_addresses");
+    NSString *failureKey = self.usesServiceLocation ? @"svc_location_load_failed" : @"checkout_address_refresh_failed";
+    self.refreshStatusLabel.text = self.addressRefreshFailed ? kLang(failureKey) : kLang(@"checkout_loading_addresses");
     self.refreshStatusLabel.hidden = !self.isRefreshingAddresses && !self.addressRefreshFailed;
     self.refreshRetryButton.hidden = !self.addressRefreshFailed;
     [self.view setNeedsLayout];
@@ -644,7 +645,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
         NSString *value = [self pp_trimAddressPart:candidate];
         if (value.length) return value;
     }
-    return kLang(@"checkout_complete_address");
+    return self.usesServiceLocation ? kLang(@"svc_location") : kLang(@"checkout_complete_address");
 }
 
 - (NSString *)pp_detailsForAddress:(PPAddressModel *)address street:(NSString *)street
@@ -732,7 +733,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
             if (error) {
                 [self pp_updateSheetState];
                 if (self.view.window && !self.presentedViewController) {
-                    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, kLang(@"checkout_address_refresh_failed"));
+                    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, self.refreshStatusLabel.text);
                 }
                 return;
             }
@@ -831,6 +832,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
                 recipient:[self pp_isolatedAddressPart:recipient]
                 isDefault:address.isDefault chosen:[self pp_isAddressSelected:address]];
     cell.chooseButton.accessibilityIdentifier = @"addressPicker.chooseSavedAddress";
+    cell.chooseButton.accessibilityHint = self.usesServiceLocation ? kLang(@"svc_location_hint") : kLang(@"address_picker_choose_hint");
     cell.editButton.accessibilityIdentifier = @"addressPicker.editSavedAddress";
     __weak typeof(self) weakSelf = self;
     cell.onChoose = ^{ [weakSelf pp_completeWithAddress:address]; };
@@ -925,6 +927,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
         PPAddressModel *selected = (PPAddressModel *)self.selectedOption;
         if ([[self pp_effectiveAddressID:selected] isEqualToString:deletedID]) {
             self.selectedOption = nil;
+            if (self.onSelectedAddressDeleted) self.onSelectedAddressDeleted(deletedID);
         }
     }
 

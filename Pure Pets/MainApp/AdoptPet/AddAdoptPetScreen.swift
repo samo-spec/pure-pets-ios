@@ -3106,11 +3106,17 @@ private struct AdoptLiveListingPreviewCard: View {
                             .frame(height: 200)
                             .clipped()
                     } else if let urlStr = firstItem.remoteURL, let url = URL(string: urlStr) {
-                        AsyncImage(url: url) { image in
-                            image.resizable().aspectRatio(contentMode: .fill)
-                        } placeholder: {
-                            Color.gray.opacity(0.2)
+                        AsyncImage(url: url) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image.resizable().aspectRatio(contentMode: .fill)
+                            case .empty:
+                                PPPeekabooMedia(kind: .photo)
+                            default:
+                                Color.gray.opacity(0.2)
+                            }
                         }
+                        .id(url)
                         .frame(height: 200)
                         .clipped()
                     }
@@ -3309,12 +3315,16 @@ private struct AdoptMediaThumbnailCard: View {
                         .aspectRatio(contentMode: .fill)
                 } else if let urlStr = item.remoteURL, let url = URL(string: urlStr) {
                     AsyncImage(url: url) { phase in
-                        if let image = phase.image {
+                        switch phase {
+                        case .success(let image):
                             image.resizable().aspectRatio(contentMode: .fill)
-                        } else {
+                        case .empty:
+                            PPPeekabooMedia(kind: .photo)
+                        default:
                             Color.gray.opacity(0.2)
                         }
                     }
+                    .id(url)
                 } else if item.assetID != nil {
                     ZStack {
                         Color.gray.opacity(0.2)

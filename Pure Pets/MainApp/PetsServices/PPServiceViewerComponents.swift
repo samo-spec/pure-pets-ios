@@ -437,7 +437,8 @@ struct PPServiceViewerProvider: View {
         if let url = snapshot.ownerAvatarURL, !url.isEmpty {
             PPAccessoryRemoteImageView(
                 urlString: url, blurHash: nil, contentMode: .fill,
-                accessibilityLabel: snapshot.ownerName, cacheKey: snapshot.ownerID,
+                accessibilityLabel: snapshot.ownerName, isAvatar: true,
+                fallbackInitials: snapshot.ownerName, cacheKey: snapshot.ownerID,
                 displaySize: CGSize(width: 96, height: 96)
             )
             .frame(width: 48, height: 48)
@@ -504,7 +505,8 @@ struct PPServiceViewerReviewRow: View {
                !dynamicTypeSize.isAccessibilitySize {
                 PPAccessoryRemoteImageView(
                     urlString: avatar, blurHash: nil, contentMode: .fill,
-                    accessibilityLabel: item.userName, isAvatar: true, cacheKey: item.id,
+                    accessibilityLabel: item.userName, isAvatar: true,
+                    fallbackInitials: item.userName, cacheKey: item.id,
                     displaySize: CGSize(width: 72, height: 72))
                     .frame(width: 36, height: 36).clipShape(Circle())
                     .accessibilityHidden(true)

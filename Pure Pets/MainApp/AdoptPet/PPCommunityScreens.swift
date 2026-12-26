@@ -1607,9 +1607,11 @@ private struct CommunityRemoteMedia: View {
                     switch phase {
                     case .success(let image): image.resizable().scaledToFill()
                     case .failure: fallback
-                    default: ProgressView()
+                    case .empty: PPPeekabooMedia(kind: .photo)
+                    @unknown default: fallback
                     }
                 }
+                .id(url)
             } else { fallback }
         }
         .clipped()

@@ -696,7 +696,7 @@ private struct PPOrderHistoryJourneyCard: View {
                 displaySize: CGSize(width: side, height: side),
                 contentMode: .fill, showsRetryAction: false
             ) {
-                PPOrderHistoryImagePlaceholder()
+                PPPeekabooMedia(kind: .photo)
             } failurePlaceholder: {
                 PPOrderHistoryImagePlaceholder()
             }

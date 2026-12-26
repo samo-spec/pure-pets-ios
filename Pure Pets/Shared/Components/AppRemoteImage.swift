@@ -257,19 +257,8 @@ struct AppRemoteImage: View {
     }
 
     private static var defaultLoadingPlaceholder: some View {
-        ZStack {
-            Color(uiColor: .secondarySystemBackground)
-            ProgressView()
-                .accessibilityLabel(
-                    Text(
-                        NSLocalizedString(
-                            "loading_images",
-                            comment: "Remote image loading state"
-                        )
-                    )
-                )
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        PPPeekabooMedia(kind: .photo)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private static var defaultFailurePlaceholder: some View {

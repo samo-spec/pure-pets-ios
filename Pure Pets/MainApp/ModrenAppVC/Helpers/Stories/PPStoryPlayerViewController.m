@@ -1898,10 +1898,12 @@ shouldChangeTextInRange:(NSRange)range
     self.storyTimeLabel.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
 
     if (story.userImageURL) {
-        [PPImageLoaderManager.shared setImageOnImageView:self.userAvatarView
+        [PPImageLoaderManager.shared setAvatarOnImageView:self.userAvatarView
                                                       url:story.userImageURL.absoluteString
-                                               placeholder:[PPModernAvatarRenderer avatarImageForName:story.userName size:32]
-                                                complation:nil];
+                                                     name:story.userName
+                                              placeholder:[PPModernAvatarRenderer avatarImageForName:story.userName size:32]
+                                          transitionStyle:PPImageTransitionStyleCrossDissolve
+                                               complation:nil];
     } else {
         self.userAvatarView.image = [PPModernAvatarRenderer avatarImageForName:story.userName size:32];
     }

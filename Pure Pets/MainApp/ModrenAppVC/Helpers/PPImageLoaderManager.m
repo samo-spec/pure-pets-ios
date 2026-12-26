@@ -14,8 +14,28 @@
 #import <SDWebImage/SDWebImage.h>
 #import <os/signpost.h>
 #import <objc/runtime.h>
+#import <Pure_Pets-Swift.h>
 
 static const void *PPImageRequestIdentityKey = &PPImageRequestIdentityKey;
+static const void *PPImagePeekabooOverlayKey = &PPImagePeekabooOverlayKey;
+
+static void PPImageRemovePeekabooOverlay(UIImageView *imageView) {
+    if (!imageView) return;
+    UIView *existing = objc_getAssociatedObject(imageView, PPImagePeekabooOverlayKey);
+    if (existing) {
+        [existing removeFromSuperview];
+        objc_setAssociatedObject(imageView, PPImagePeekabooOverlayKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void PPImageAttachPeekabooOverlay(UIImageView *imageView, UIView *overlay) {
+    if (!imageView || !overlay) return;
+    PPImageRemovePeekabooOverlay(imageView);
+    overlay.frame = imageView.bounds;
+    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [imageView addSubview:overlay];
+    objc_setAssociatedObject(imageView, PPImagePeekabooOverlayKey, overlay, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 static os_log_t PPImagePerformanceLog(void) {
     static os_log_t log;
@@ -112,6 +132,40 @@ static os_log_t PPImagePerformanceLog(void) {
                 placeholder:(nullable UIImage *)placeholder
            transitionStyle:(PPImageTransitionStyle)transitionStyle
                  complation:(nullable PPImageLoaderManagerComplation)complation {
+    [self pp_loadOnImageView:imageView
+                         url:urlString
+                 placeholder:placeholder
+             transitionStyle:transitionStyle
+                  avatarName:nil
+               useAvatarMode:NO
+        suppressPhotoOverlay:NO
+                  complation:complation];
+}
+
+- (void)setAvatarOnImageView:(UIImageView *)imageView
+                         url:(nullable NSString *)urlString
+                        name:(nullable NSString *)name
+                 placeholder:(nullable UIImage *)placeholder
+             transitionStyle:(PPImageTransitionStyle)transitionStyle
+                  complation:(nullable PPImageLoaderManagerComplation)complation {
+    [self pp_loadOnImageView:imageView
+                         url:urlString
+                 placeholder:placeholder
+             transitionStyle:transitionStyle
+                  avatarName:name
+               useAvatarMode:YES
+        suppressPhotoOverlay:NO
+                  complation:complation];
+}
+
+- (void)pp_loadOnImageView:(UIImageView *)imageView
+                       url:(nullable NSString *)urlString
+               placeholder:(nullable UIImage *)placeholder
+           transitionStyle:(PPImageTransitionStyle)transitionStyle
+                avatarName:(nullable NSString *)avatarName
+             useAvatarMode:(BOOL)useAvatarMode
+      suppressPhotoOverlay:(BOOL)suppressPhotoOverlay
+                complation:(nullable PPImageLoaderManagerComplation)complation {
 
     if (!imageView) return;
     imageView.layer.actions = @{
@@ -147,6 +201,15 @@ static os_log_t PPImagePerformanceLog(void) {
         return;
     }
 
+    NSString *cacheKey = [[SDWebImageManager sharedManager] cacheKeyForURL:url];
+    BOOL inMemory = cacheKey.length > 0 && [[SDImageCache sharedImageCache] imageFromMemoryCacheForKey:cacheKey] != nil;
+    if (!inMemory && imageView.superview != nil && !suppressPhotoOverlay) {
+        UIView *overlay = useAvatarMode
+            ? [[PPPeekabooAvatarView alloc] initWithName:avatarName]
+            : [[PPPeekabooPhotoLoadingView alloc] initWithFrame:imageView.bounds];
+        PPImageAttachPeekabooOverlay(imageView, overlay);
+    }
+
     os_log_t log = PPImagePerformanceLog();
     os_signpost_id_t imageSignpostID = os_signpost_id_generate(log);
     os_signpost_interval_begin(log, imageSignpostID, "image.fetch");
@@ -173,6 +236,7 @@ static os_log_t PPImagePerformanceLog(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             UIImageView *boundView = weakImageView;
             if (!boundView || objc_getAssociatedObject(boundView, PPImageRequestIdentityKey) != requestIdentity) return;
+            PPImageRemovePeekabooOverlay(boundView);
             if (!image) {
                 if (complation) complation(nil, completedURLString);
                 return;
@@ -198,19 +262,25 @@ static os_log_t PPImagePerformanceLog(void) {
     [self cancelImageLoadForImageView:imageView];
 
     // 1️⃣ BlurHash placeholder (instant, lightweight)
-    if (blurHash.length > 0) {
+    BOOL hasBlurHash = blurHash.length > 0;
+    if (hasBlurHash) {
         [PPBlurHashBridge setImageFrom:blurHash into:imageView size:imageView.size duration:0.0];
     }
 
     // 2️⃣ Continue with normal image loading pipeline
-    [self setImageOnImageView:imageView
-                          url:urlString
-                  placeholder:blurHash.length > 0 ? nil : PPImage(@"placeholder")
-              transitionStyle:transitionStyle complation:nil];
+    [self pp_loadOnImageView:imageView
+                         url:urlString
+                 placeholder:hasBlurHash ? nil : PPImage(@"placeholder")
+             transitionStyle:transitionStyle
+                  avatarName:nil
+               useAvatarMode:NO
+        suppressPhotoOverlay:hasBlurHash
+                  complation:complation];
 }
 
 - (void)cancelImageLoadForImageView:(UIImageView *)imageView {
     objc_setAssociatedObject(imageView, PPImageRequestIdentityKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    PPImageRemovePeekabooOverlay(imageView);
     [imageView sd_cancelCurrentImageLoad];
 }
 

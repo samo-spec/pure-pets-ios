@@ -1763,7 +1763,13 @@ struct PPMarketplaceProviderSheet: View {
                     displaySize: CGSize(width: 96, height: 96),
                     contentMode: .fill,
                     showsRetryAction: false
-                )
+                ) {
+                    PPPeekabooAvatar(name: title)
+                } failurePlaceholder: {
+                    Image(systemName: icon)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(Color(uiColor: store.accentColor))
+                }
             } else {
                 Image(systemName: icon)
                     .font(.system(size: 19, weight: .bold))

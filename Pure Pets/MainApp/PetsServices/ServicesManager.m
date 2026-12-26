@@ -557,6 +557,13 @@ static BOOL PPServiceRequestNeedsCredentialRetry(NSError *error) {
 
 static NSError *PPServiceRequestPublicError(NSError *error, NSString *operation) {
     BOOL preview = [operation isEqual:@"preview"];
+    if ([operation isEqual:@"createAtAddress"]) {
+        NSDictionary *details = error.userInfo[@"details"];
+        if ([details isKindOfClass:NSDictionary.class] && [details[@"reason"] isEqual:@"address_unavailable"]) {
+            return PPServiceWriteError(-43, @"svc_location_unavailable");
+        }
+        operation = @"create";
+    }
     // A transport-level 401 can occur before the callable receives the token.
     // Only a failed local refresh should be described as a session refresh failure.
     if (PPServiceRequestNeedsCredentialRetry(error)) {
@@ -692,6 +699,16 @@ static NSError *PPServiceRequestPublicError(NSError *error, NSString *operation)
                     petID:(NSString *)petID name:(NSString *)petName notes:(NSString *)notes
               preferredMs:(NSNumber *)preferredMs quoteID:(NSString *)quoteID commandID:(NSString *)commandID
                completion:(void (^)(NSString *, NSError *))completion {
+    [self submitCareRequest:serviceID provider:providerUID addressID:@"" addressFingerprint:@""
+                    petID:petID name:petName notes:notes
+                preferredMs:preferredMs quoteID:quoteID commandID:commandID completion:completion];
+}
+
+- (void)submitCareRequest:(NSString *)serviceID provider:(NSString *)providerUID
+                addressID:(NSString *)addressID addressFingerprint:(NSString *)addressFingerprint
+                    petID:(NSString *)petID name:(NSString *)petName notes:(NSString *)notes
+              preferredMs:(NSNumber *)preferredMs quoteID:(NSString *)quoteID commandID:(NSString *)commandID
+               completion:(void (^)(NSString *, NSError *))completion {
     NSString *uid = [self currentAuthenticatedUserID];
     if (!uid.length) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -706,10 +723,14 @@ static NSError *PPServiceRequestPublicError(NSError *error, NSString *operation)
     NSMutableDictionary *payload = [@{@"serviceId":trimmedServiceID, @"petName":trimmedPetName ?: @"",
         @"notes":trimmedNotes ?: @""} mutableCopy];
     if (providerUID.length) payload[@"expectedProviderUid"] = providerUID;
+    if (addressID.length) {
+        payload[@"addressId"] = addressID;
+        payload[@"addressFingerprint"] = addressFingerprint;
+    }
     if (petID.length) payload[@"petId"] = petID;
     if (preferredMs) payload[@"preferredDateMs"] = preferredMs;
     if (quoteID.length) payload[@"quoteID"] = quoteID;
-    NSDictionary *envelope = @{@"operation":@"create", @"commandID":commandID, @"payload":payload};
+    NSDictionary *envelope = @{@"operation":addressID.length ? @"createAtAddress" : @"create", @"commandID":commandID, @"payload":payload};
     [self sendServiceRequestEnvelope:envelope uid:uid refreshCredentials:NO completion:^(NSDictionary *data, NSError *error) {
         NSString *requestID = [data[@"requestId"] isKindOfClass:NSString.class] ? data[@"requestId"] : nil;
         if (![data[@"ok"] isEqual:@YES] || ![data[@"serviceId"] isEqual:trimmedServiceID] ||
@@ -824,6 +845,7 @@ static NSError *PPServiceRequestPublicError(NSError *error, NSString *operation)
                 @"statusReason": [d[@"statusReason"] isKindOfClass:NSString.class] ? d[@"statusReason"] : @"",
                 @"disputeReason": [d[@"disputeReason"] isKindOfClass:NSString.class] ? d[@"disputeReason"] : @"",
                 @"resolutionNote": [d[@"resolutionNote"] isKindOfClass:NSString.class] ? d[@"resolutionNote"] : @"",
+                @"locationText": [d[@"locationText"] isKindOfClass:NSString.class] ? d[@"locationText"] : @"",
                 @"preferredDateMs": d[@"preferredDateMs"] ?: NSNull.null,
                 @"quotedPrice": d[@"quotedPrice"] ?: NSNull.null,
                 @"currency": d[@"currency"] ?: @"QAR",

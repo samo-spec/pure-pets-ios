@@ -2172,6 +2172,13 @@
 "payment_add_method_subtitle" = "Save a new card for faster checkout next time.";
 "payment_add_method_badge" = "Faster checkout";
 "payment_method_selected_badge" = "Selected";
+"payment_single_row_select_pill" = "Select";
+"payment_single_row_cod_eyebrow" = "Pay upon delivery";
+"payment_single_row_card_eyebrow" = "Encrypted gateway · QIB";
+"payment_single_row_saved_card_eyebrow" = "Saved card · Secure pay";
+"payment_single_row_digital_eyebrow" = "Verified digital pay";
+"payment_single_row_cod_cue" = "Cash";
+"payment_single_row_card_cue" = "Cards · QIB";
 "payment_method_builtin_badge" = "Built in";
 "payment_method_saved_badge" = "Saved method";
 "payment_builtin_remove_blocked" = "This payment method is built in and cannot be removed.";
@@ -7599,6 +7606,7 @@
 "svc_details_optional" = "Optional";
 "svc_select_pet" = "Choose";
 "svc_no_pet" = "No pet selected";
+"svc_pet_missing" = "Pet unavailable";
 "svc_reload_pets" = "Reload saved pets";
 "svc_pet_unavailable" = "Check the selected pet. You can choose another pet or enter a name.";
 "svc_edit_notes" = "Edit";
@@ -7612,3 +7620,10 @@
 
 "ppsvc_chat" = "Chat with provider";
 "ppsvc_chat_opening" = "Opening chat…";
+
+"svc_location" = "Service location";
+"svc_choose_location" = "Choose an address";
+"svc_location_unavailable" = "Address unavailable. Select an address again.";
+"svc_location_hint" = "Use this address for the service visit.";
+"svc_location_empty" = "Add an address for the service visit.";
+"svc_location_load_failed" = "Couldn’t load saved addresses. Try again.";

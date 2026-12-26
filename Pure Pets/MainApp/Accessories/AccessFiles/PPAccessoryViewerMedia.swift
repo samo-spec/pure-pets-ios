@@ -181,24 +181,27 @@ struct PPAccessoryRemoteImageView: View {
 
     private var loadingPlaceholder: some View {
         ZStack {
-            placeholder
-            if let blurHashImage {
+            if isAvatar {
+                PPPeekabooAvatar(name: fallbackInitials ?? accessibilityLabel ?? "")
+            } else if let blurHashImage {
                 Image(uiImage: blurHashImage)
                     .resizable()
                     .aspectRatio(
-                        contentMode: usesAdaptiveProductMedia && !isAvatar
+                        contentMode: usesAdaptiveProductMedia
                             ? .fill
                             : resolvedContentMode
                     )
-            }
-            if isRemoteLoadingEnabled && !isAvatar {
-                ProgressView()
-                    .tint(accentTheme.ink)
-                    .accessibilityLabel(
-                        PPAccessoryViewerL10n.text(
-                            "accessory_view_loading_image"
+                if isRemoteLoadingEnabled {
+                    ProgressView()
+                        .tint(accentTheme.ink)
+                        .accessibilityLabel(
+                            PPAccessoryViewerL10n.text(
+                                "accessory_view_loading_image"
+                            )
                         )
-                    )
+                }
+            } else {
+                PPPeekabooMedia(kind: .photo)
             }
         }
     }

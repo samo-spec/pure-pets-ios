@@ -20,6 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, nullable) UIView *searchContainer;
 
 @property (nonatomic, copy, nullable) PPSelectOptionBlock onSelectOption;
+/// The same saved-address controls can also select a service visit location.
+@property (nonatomic, assign) BOOL usesServiceLocation;
+@property (nonatomic, copy, nullable) void (^onSelectedAddressDeleted)(NSString *addressID);
 
 - (instancetype)initWithCompletion:(PPSelectOptionBlock _Nullable)completion;
 - (instancetype)initWithOptions:(NSArray *)options

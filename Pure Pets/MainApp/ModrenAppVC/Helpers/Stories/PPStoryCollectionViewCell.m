@@ -353,11 +353,12 @@ static NSString *const kRingRotationKey    = @"pp_ringRotation";
 
     // Load avatar
     if (story.userImageURL) {
-        [PPImageLoaderManager.shared setImageOnImageView:self.imageView
-                                                     url:story.userImageURL.absoluteString
+        [PPImageLoaderManager.shared setAvatarOnImageView:self.imageView
+                                                      url:story.userImageURL.absoluteString
+                                                     name:story.userName
                                               placeholder:[PPModernAvatarRenderer avatarImageForName:story.userName size:PPStoryAvatarSize]
-                                               complation:^(UIImage * _Nullable image, NSString * _Nullable urlString) {
-        }];
+                                          transitionStyle:PPImageTransitionStyleCrossDissolve
+                                               complation:nil];
     } else {
         self.imageView.image = [PPModernAvatarRenderer avatarImageForName:story.userName size:PPStoryAvatarSize];
     }

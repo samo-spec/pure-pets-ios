@@ -828,7 +828,7 @@ struct PPOrderDetailsMissionControlScreen: View {
                         fadeDuration: 0.18,
                         showsRetryAction: false
                     ) {
-                        courierAvatarFallback
+                        PPPeekabooAvatar(name: store.state.deliveryDriverName)
                     } failurePlaceholder: {
                         courierAvatarFallback
                     }
