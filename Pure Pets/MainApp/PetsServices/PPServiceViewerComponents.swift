@@ -548,14 +548,15 @@ struct PPServiceViewerReviewRow: View {
 }
 
 enum PPServiceContactAction: Equatable {
-    case none, signIn, loading, call, retry
+    case none, signIn, loading, openingChat, chat, retry
 
     var label: String {
         switch self {
         case .none: return ""
         case .signIn: return PPServiceViewerL10n.text("service_note_sign_in_contact")
         case .loading: return PPServiceViewerL10n.text("service_note_contact_loading")
-        case .call: return PPServiceViewerL10n.text("ppsvc_call")
+        case .openingChat: return PPServiceViewerL10n.text("ppsvc_chat_opening")
+        case .chat: return PPServiceViewerL10n.text("ppsvc_chat")
         case .retry: return PPServiceViewerL10n.text("ppsvc_retry")
         }
     }
@@ -571,10 +572,10 @@ struct PPServiceViewerActionBar: View {
     private var control: some View {
         Button(action: onTap) {
             HStack(spacing: PPSpace.sm) {
-                if action == .loading {
+                if (action == .loading || action == .openingChat) {
                     ProgressView().tint(Color.ppTextSecondary)
-                } else if action == .call {
-                    Image(systemName: "phone.fill").accessibilityHidden(true)
+                } else if action == .chat {
+                    Image(systemName: "bubble.left.fill").accessibilityHidden(true)
                 }
                 Text(action.label)
                     .font(PPAccessoryTypography.bodyBold)
@@ -584,11 +585,11 @@ struct PPServiceViewerActionBar: View {
             .padding(.horizontal, PPSpace.md)
             .padding(.vertical, PPSpace.sm)
             .frame(maxWidth: .infinity, minHeight: PPBottomDecisionBarGeometry.controlHeight)
-            .foregroundStyle(action == .loading ? Color.ppTextSecondary : Color.white)
-            .background(action == .loading ? Color.ppSecondarySurface : Color.ppPrimary,
+            .foregroundStyle((action == .loading || action == .openingChat) ? Color.ppTextSecondary : Color.white)
+            .background((action == .loading || action == .openingChat) ? Color.ppSecondarySurface : Color.ppPrimary,
                         in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
         }
-        .disabled(action == .loading)
+        .disabled((action == .loading || action == .openingChat))
         .buttonStyle(PPServiceViewerPressStyle())
     }
 

@@ -639,10 +639,10 @@ struct PPAccessoryViewerOwner {
     let ratingValue: Double
     let reviewCount: Int
 
-    init(user: UserModel, companyProfileImageURL: String? = nil) {
+    init(user: UserModel, companyProfileImageURL: String? = nil, companyName: String? = nil) {
         self.user = user
-        name = PPAccessoryViewerLegacyBridge.displayName(for: user)
-        avatarURL = PPAccessoryViewerLegacyBridge.avatarURL(for: user)
+        name = companyName ?? PPAccessoryViewerLegacyBridge.displayName(for: user)
+        avatarURL = companyName == nil ? PPAccessoryViewerLegacyBridge.avatarURL(for: user) : nil
         let cleanCompanyImageURL =
             companyProfileImageURL?.trimmingCharacters(
                 in: .whitespacesAndNewlines

@@ -1,3 +1,5 @@
+@import FirebaseFunctions;
+#import "Language.h"
 #import "PPProviderStorefrontDataBridge.h"
 #import "PPAccessoryViewerLegacyBridge.h"
 
@@ -291,62 +293,26 @@ static NSArray<PPUniversalCellViewModel *> *PPStorefrontBuildModels(
         return;
     }
 
-    NSString *providerType = PPProviderStorefrontIsPharmacyCategory(categoryIdentifier)
-        ? @"pharmacy"
-        : @"marketplace";
-    NSString *profileID = [NSString stringWithFormat:@"%@_%@", record.ownerID, providerType];
-    FIRDocumentReference *reference =
-        [[[FIRFirestore firestore] collectionWithPath:@"providerProfiles"] documentWithPath:profileID];
-    [reference getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
-        if (!error && snapshot.exists) {
-            [self pp_applyProviderProfileData:snapshot.data ?: @{} toRecord:record];
-        }
+    NSString *productID = record.items.firstObject.accessoryID;
+    if (!productID.length || [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:record.ownerID].length) {
         completion();
-    }];
-}
-
-+ (void)pp_applyProviderProfileData:(NSDictionary *)data
-                            toRecord:(PPProviderStorefrontProviderRecord *)record
-{
-    if (![data isKindOfClass:NSDictionary.class]) {
         return;
     }
-
-    NSDictionary *form = [data[@"form"] isKindOfClass:NSDictionary.class] ? data[@"form"] : @{};
-    NSDictionary *userSummary = [data[@"userSummary"] isKindOfClass:NSDictionary.class] ? data[@"userSummary"] : @{};
-
-    NSString *displayName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:record.ownerID]
-        ?: PPProviderStorefrontTrimmedString(form[@"fullName"]);
-    if (displayName.length == 0) {
-        displayName = PPProviderStorefrontTrimmedString(userSummary[@"displayName"]);
-    }
-    if (displayName.length == 0) {
-        displayName = PPProviderStorefrontTrimmedString(data[@"displayName"]);
-    }
-    if (displayName.length > 0) {
-        record.displayName = displayName;
-    }
-
-    record.cityText = PPProviderStorefrontCityText(form[@"city"] ?: data[@"city"]);
-
-    NSArray<NSString *> *coverURLs = PPProviderStorefrontURLArray(form[@"imageRefs"]);
-    if (coverURLs.count == 0) {
-        coverURLs = PPProviderStorefrontURLArray(data[@"coverImageUrls"]);
-    }
-    if (coverURLs.count > 0) {
-        record.coverURLString = coverURLs.firstObject;
-    }
-
-    NSString *avatarURL = PPProviderStorefrontTrimmedString(userSummary[@"photoURL"]);
-    if (avatarURL.length == 0) {
-        avatarURL = PPProviderStorefrontTrimmedString(data[@"avatarURL"]);
-    }
-    if (avatarURL.length == 0) {
-        avatarURL = PPProviderStorefrontTrimmedString(data[@"photoURL"]);
-    }
-    if (avatarURL.length > 0) {
-        record.avatarURLString = avatarURL;
-    }
+    record.displayName = PPProviderStorefrontIsPharmacyCategory(categoryIdentifier)
+        ? [Language get:@"product_company_pharmacy" alter:nil] : [Language get:@"accessory_view_seller_title" alter:nil];
+    record.avatarURLString = @"";
+    FIRHTTPSCallable *callable = [[FIRFunctions functionsForRegion:@"us-central1"] HTTPSCallableWithName:@"getProductCompanyIdentity"];
+    [callable callWithObject:@{@"productId":productID} completion:^(FIRHTTPSCallableResult *result, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSDictionary *data = [result.data isKindOfClass:NSDictionary.class] ? result.data : nil;
+            if (!error && [data[@"sellerId"] isEqual:record.ownerID]) {
+                NSString *name = PPProviderStorefrontTrimmedString(data[@"name"]);
+                if (name.length) record.displayName = name;
+                record.avatarURLString = PPProviderStorefrontTrimmedString(data[@"logoUrl"]);
+            }
+            completion();
+        });
+    }];
 }
 
 + (void)pp_refreshRecordPresentation:(PPProviderStorefrontProviderRecord *)record
@@ -355,13 +321,12 @@ static NSArray<PPUniversalCellViewModel *> *PPStorefrontBuildModels(
     NSString *officialName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:record.ownerID];
     if (officialName.length > 0) {
         record.displayName = officialName;
+        if (!record.avatarURLString.length) record.avatarURLString = PPProviderStorefrontTrimmedString(user.UserImageUrl.absoluteString);
     } else if (record.displayName.length == 0) {
         record.displayName = PPProviderStorefrontDisplayNameForUser(user);
     }
     record.aboutText = PPProviderStorefrontTrimmedString(user.UserAbout);
-    if (record.avatarURLString.length == 0) {
-        record.avatarURLString = PPProviderStorefrontTrimmedString(user.UserImageUrl.absoluteString);
-    }
+
     if (record.coverURLString.length == 0 && user.coverImageUrls.count > 0) {
         record.coverURLString = PPProviderStorefrontTrimmedString(user.coverImageUrls.firstObject);
     }

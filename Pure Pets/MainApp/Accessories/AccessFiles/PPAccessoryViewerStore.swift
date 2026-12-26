@@ -1,4 +1,5 @@
 import Foundation
+import FirebaseFunctions
 import UIKit
 
 @MainActor
@@ -1136,18 +1137,16 @@ final class PPAccessoryViewerStore: ObservableObject {
                 guard let self, self.sellerRequestID == requestID,
                       self.accessory?.ownerID == sellerID else { return }
                 if let user {
-                    let baseAvatarURL =
-                        PPAccessoryViewerLegacyBridge.avatarURL(for: user) ??
-                        "<nil>"
-                    print(
-                        "[PPAccessoryViewer][SellerImage] Loaded owner model. ownerID=\(accessory.ownerID) baseAvatarURL=\(baseAvatarURL)"
-                    )
-                    self.owner = PPAccessoryViewerOwner(user: user)
-                    self.ownerPhase = .loaded
-                    self.loadProviderProfileImageIfNeeded(
-                        for: user,
-                        ownerID: accessory.ownerID
-                    )
+                    let isBusiness = (accessory.source == "provider_marketplace" || accessory.ownerType == "partner" ||
+                        self.snapshot?.isMedicine == true) &&
+                        PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: sellerID) == nil
+                    if isBusiness {
+                        self.loadCompanyIdentity(user: user, productID: accessory.accessoryID, sellerID: sellerID,
+                            operation: requestID, isMedicine: self.snapshot?.isMedicine == true)
+                    } else {
+                        self.owner = PPAccessoryViewerOwner(user: user)
+                        self.ownerPhase = .loaded
+                    }
                 } else if error != nil {
                     self.owner = nil
                     self.ownerPhase = .failed(
@@ -1163,61 +1162,21 @@ final class PPAccessoryViewerStore: ObservableObject {
         }
     }
 
-    private func loadProviderProfileImageIfNeeded(
-        for user: UserModel,
-        ownerID: String
-    ) {
-        guard snapshot?.isProviderMarketplace == true else {
-            print(
-                "[PPAccessoryViewer][SellerImage] Skipping provider profile image fetch because accessory is not marketplace. ownerID=\(ownerID)"
-            )
-            return
-        }
-        let cleanOwnerID = ownerID.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-        guard !cleanOwnerID.isEmpty else {
-            print(
-                "[PPAccessoryViewer][SellerImage] Skipping provider profile image fetch because ownerID is empty."
-            )
-            return
-        }
-
-        PPAccessoryViewerLegacyBridge.fetchProviderProfileImageURL(
-            ownerID: cleanOwnerID
-        ) { [weak self] imageURL in
-            Task { @MainActor in
-                guard let self else { return }
-                let currentOwnerID = self.accessory?.ownerID.trimmingCharacters(
-                    in: .whitespacesAndNewlines
-                )
-                guard currentOwnerID == cleanOwnerID else {
-                    print(
-                        "[PPAccessoryViewer][SellerImage] Dropping provider profile image result because owner changed. expected=\(cleanOwnerID) current=\(currentOwnerID ?? "<nil>")"
-                    )
-                    return
+    private func loadCompanyIdentity(user: UserModel, productID: String, sellerID: String,
+                                     operation: UUID, isMedicine: Bool) {
+        Functions.functions(region: "us-central1").httpsCallable("getProductCompanyIdentity")
+            .call(["productId": productID]) { [weak self] result, _ in
+                Task { @MainActor in
+                    guard let self, self.sellerRequestID == operation,
+                          self.accessory?.accessoryID == productID, self.accessory?.ownerID == sellerID else { return }
+                    let data = result?.data as? [String: Any]
+                    let business = data?["sellerId"] as? String == sellerID ? data : nil
+                    let name = (business?["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.owner = PPAccessoryViewerOwner(user: user, companyProfileImageURL: business?["logoUrl"] as? String,
+                        companyName: name.isEmpty ? PPAccessoryViewerL10n.text(isMedicine ? "product_company_pharmacy" : "accessory_view_seller_title") : name)
+                    self.ownerPhase = .loaded
                 }
-                guard let imageURL = imageURL?.trimmingCharacters(
-                    in: .whitespacesAndNewlines
-                ), !imageURL.isEmpty else {
-                    let fallbackAvatarURL =
-                        PPAccessoryViewerLegacyBridge.avatarURL(for: user) ??
-                        "<nil>"
-                    print(
-                        "[PPAccessoryViewer][SellerImage] Provider profile image missing; keeping fallback avatar. ownerID=\(cleanOwnerID) fallbackAvatarURL=\(fallbackAvatarURL)"
-                    )
-                    return
-                }
-
-                print(
-                    "[PPAccessoryViewer][SellerImage] Applying provider profile image. ownerID=\(cleanOwnerID) imageURL=\(imageURL)"
-                )
-                self.owner = PPAccessoryViewerOwner(
-                    user: user,
-                    companyProfileImageURL: imageURL
-                )
             }
-        }
     }
 
     private func loadSuggestions() {

@@ -80,6 +80,19 @@ NS_ASSUME_NONNULL_BEGIN
                               completion:(void (^)(NSString * _Nullable requestID, NSError * _Nullable error))completion
     NS_SWIFT_NAME(createServiceRequest(forServiceID:petName:notes:commandID:completion:));
 
+- (void)previewCareRequest:(NSString *)serviceID provider:(NSString *)providerUID
+                completion:(void (^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion
+    NS_SWIFT_NAME(previewCareRequest(_:provider:completion:));
+
+- (void)submitCareRequest:(NSString *)serviceID provider:(NSString *)providerUID
+                    petID:(NSString *)petID name:(NSString *)petName notes:(NSString *)notes
+              preferredMs:(nullable NSNumber *)preferredMs quoteID:(NSString *)quoteID commandID:(NSString *)commandID
+               completion:(void (^)(NSString * _Nullable, NSError * _Nullable))completion
+    NS_SWIFT_NAME(submitCareRequest(_:provider:petID:name:notes:preferredMs:quoteID:commandID:completion:));
+
+- (nullable id)listenCustomerHistory:(NSInteger)limit requestID:(nullable NSString *)requestID completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> *, NSError * _Nullable))completion
+    NS_SWIFT_NAME(listenCustomerHistory(_:requestID:completion:));
+
 - (void)transitionServiceRequestID:(NSString *)requestID
                          operation:(NSString *)operation
                   expectedRevision:(NSInteger)expectedRevision

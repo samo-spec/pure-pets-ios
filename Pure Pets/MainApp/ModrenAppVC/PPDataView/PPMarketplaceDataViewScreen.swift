@@ -153,6 +153,9 @@ struct PPMarketplaceDataViewScreen: View {
                             .zIndex(contextForegroundZIndex)
 
                             Section {
+                                if store.currentSection == .services, ServicesManager.sharedInstance().currentAuthenticatedUserID()?.isEmpty == false {
+                                    PPCustomerRequestsEntry().padding(.horizontal, horizontalContentInset)
+                                }
                                 PPMarketplaceContent(
                                     store: store,
                                     availableWidth: proxy.size.width,

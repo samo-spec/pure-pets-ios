@@ -423,6 +423,29 @@ willConnectToSession:(UISceneSession *)session
           petAdId ?: @"",
           accessoryId ?: @"");
 
+    if ([route isEqualToString:@"service_request"]) {
+        NSString *uid = PPSceneFirstScalarForKeys(safeUserInfo, @[@"targetUid", @"targetUserID"]);
+        NSString *requestID = PPSceneFirstScalarForKeys(safeUserInfo, @[@"requestId", @"contextId"]);
+        if (!requestID.length) requestID = PPSceneFirstScalarForKeys(meta, @[@"requestId", @"contextId"]);
+        NSString *app = PPSceneFirstScalarForKeys(safeUserInfo, @[@"targetApp"]);
+        BOOL push = [app isEqualToString:@"user_ios"] && [safeUserInfo[@"scope"] isEqual:@"customer.account"] &&
+            [safeUserInfo[@"environment"] isEqual:@"production"];
+        BOOL inbox = !app.length && [safeUserInfo[@"targetUserID"] isEqual:uid] &&
+            [meta[@"eventType"] isEqual:@"customer.service.request"] && [meta[@"environment"] isEqual:@"production"] &&
+            [meta[@"targetApps"] isKindOfClass:NSArray.class] && [meta[@"targetApps"] containsObject:@"user_ios"];
+        FIRUser *user = [FIRAuth auth].currentUser;
+        if (!user || user.isAnonymous || ![uid isEqualToString:user.uid] || (!push && !inbox) ||
+            ![PPSceneFirstScalarForKeys(safeUserInfo, @[@"schemaVersion"]) isEqualToString:@"2"] ||
+            !requestID.length || [requestID containsString:@"/"]) return;
+        if (@available(iOS 15.0, *)) {
+            UIViewController *presenter = [AppMgr topViewController] ?: self.window.rootViewController;
+            if (presenter) {
+                [PPServiceRequestHistoryRouter presentFrom:presenter requestID:requestID actorUID:uid];
+                [self pp_acknowledgeNotificationID:notificationID];
+            }
+        }
+        return;
+    }
     BOOL communityTap = [route isEqualToString:@"community"] || [route hasPrefix:@"community/"];
     BOOL chatTap = threadID.length > 0 || [type containsString:@"chat"] || [route isEqualToString:@"chat"];
     BOOL orderTap = !communityTap && !chatTap &&

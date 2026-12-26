@@ -72,7 +72,7 @@ public final class PPServiceViewerStore: ObservableObject {
     private var active = false
     private var generation = UUID()
     private var configuredServiceID = ""
-    private var actorID: String?
+    @Published private(set) var actorID: String?
     private var reviewerName = ""
     private var ownReview: PPServiceViewerReviewItem?
     private var latestReviews: [PPServiceViewerReviewItem] = []
@@ -717,31 +717,31 @@ public final class PPServiceViewerStore: ObservableObject {
             && data["postingBlocked"] as? Bool != true
     }
 
-    public func callProvider() {
-        guard isSignedIn, actorID == Auth.auth().currentUser?.uid,
+    @Published private(set) var isOpeningProviderChat = false
+
+    var canChatWithProvider: Bool {
+        guard let snapshot, snapshot.isLive, snapshot.ownerID != actorID,
+              ownerResolvedID == snapshot.ownerID, ownerContactAllowed,
+              let owner = privateOwnerProfile else { return false }
+        return PPPetAdViewerLegacyBridge.isChatAllowed(for: owner)
+    }
+
+    public func chatWithProvider() {
+        guard isSignedIn, let actorID, actorID == Auth.auth().currentUser?.uid,
               Auth.auth().currentUser?.isAnonymous == false else {
             onRequestSignIn?()
             return
         }
-        guard let snapshot, snapshot.isLive else {
-            bannerMessage = PPServiceViewerL10n.text("service_view_unavailable_banner")
-            return
-        }
-        guard let phone = snapshot.ownerPhone, snapshot.hasContact else {
-            bannerMessage = PPServiceViewerL10n.text("service_view_provider_contact_pending")
-            return
-        }
-        let digits = phone.compactMap { character -> String? in
-            guard let value = character.wholeNumberValue, (0...9).contains(value) else { return nil }
-            return String(value)
-        }.joined()
-        let prefix = phone.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("+") ? "+" : ""
-        guard !digits.isEmpty, let url = URL(string: "tel:\(prefix)\(digits)") else { return }
-        UIApplication.shared.open(url, options: [:]) { [weak self] opened in
-            DispatchQueue.main.async { [weak self] in
+        guard !isOpeningProviderChat, canChatWithProvider, let owner = privateOwnerProfile,
+              let presenter = presentingViewController else { return }
+        isOpeningProviderChat = true
+        PPPetAdViewerLegacyBridge.openChat(for: owner, from: presenter) { [weak self] error in
+            Task { @MainActor in
                 guard let self else { return }
-                if opened { self.onContactOpened?() }
-                else { self.bannerMessage = PPServiceViewerL10n.text("service_note_call_failed") }
+                self.isOpeningProviderChat = false
+                guard self.actorID == actorID, Auth.auth().currentUser?.uid == actorID else { return }
+                if let error { self.bannerMessage = error.localizedDescription }
+                else { self.onContactOpened?() }
             }
         }
     }
