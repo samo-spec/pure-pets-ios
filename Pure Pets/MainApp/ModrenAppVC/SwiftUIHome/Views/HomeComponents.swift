@@ -854,8 +854,19 @@ struct HomeCompanionIdentity: View {
         UIScreen.main.bounds.height * 0.50
     }
 
+    private var passportSwitchSurface: UIColor {
+        HomeHeroV2Palette.blend(
+            HomeHeroV2Palette.sourceAccent(accent, traits: traits),
+            with: UIColor.ppSurface.resolvedColor(with: traits),
+            ratio: scheme == .dark ? 0.14 : 0.09
+        )
+    }
+
     private var passportInk: Color {
-        contrast == .increased ? .ppTextPrimary : (scheme == .dark ? .ppCareAccent : .ppCarePrimaryAction)
+        Color(uiColor: HomeHeroV2Palette.profileInk(
+            accent, traits: traits, switchSurface: passportSwitchSurface,
+            increasedContrast: contrast == .increased
+        ))
     }
 
     private func switchMenu(_ pet: HomePetModel) -> some View {
@@ -876,7 +887,7 @@ struct HomeCompanionIdentity: View {
                 .padding(.horizontal, PPSpace.md)
                 .padding(.vertical, PPSpace.sm)
                 .frame(minHeight: 38)
-                .background(Color.ppCareSoftSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .background(Color(uiColor: passportSwitchSurface), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
                 .contentShape(Rectangle())
             } else {
@@ -1321,7 +1332,7 @@ struct HomeCompanionIdentity: View {
                             .font(isOffHeroCompact
                                 ? HomeFont.medium(13)
                                 : (showsIdentityTag ? HomeFont.medium(15) : HomeFont.subheadline()))
-                            .foregroundStyle(accentInk)
+                            .foregroundStyle(passportStyle ? passportInk : accentInk)
                             .lineLimit(isOffHeroCompact && !typeSize.isAccessibilitySize ? 1 : nil)
                     }
                 } else if !compact || isOffHeroCompact {
@@ -7049,40 +7060,32 @@ struct PureLensCardV2: View {
     let onMotionSettled: () -> Void
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.homeVerticalScrollActive) private var scrollActive
+    @Environment(\.isEnabled) private var isEnabled
 
-    // UIKit owns PPHomeHostingController's lifecycle; SwiftUI's hosted
-    // Environment(\.scenePhase) defaults to .inactive without a SwiftUI App root.
-    @State private var applicationActive = true
-    @State private var isInViewport = true
+    // Home is UIKit-hosted. Its SwiftUI scene can report inactive while the app is visible.
+    @State private var applicationActive = false
+    @State private var isInViewport = false
     @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-    @State private var hasAcquiredFocus = false
-    @State private var opticalPose: HomeLensOpticalPose = .wideWake
-    @State private var eyeScanPolarity: CGFloat = 1
+    @State private var isOpening = false
+    @GestureState private var drag: CGSize? = nil
+    @State private var wasDragging = false
 
-    private var isHostActive: Bool {
-        applicationActive && scenePhase != .background
+    private var motionAllowed: Bool {
+        isEnabled && applicationActive && scenePhase != .background &&
+        !reduceMotion && !voiceOverEnabled && !switchControlEnabled &&
+        !typeSize.isAccessibilitySize && !lowPowerMode
     }
 
-    private var liveOpticsActive: Bool {
-        motionReady &&
-        isInViewport &&
-        isHostActive &&
-        !scrollActive &&
-        !reduceMotion &&
-        !voiceOverEnabled &&
-        !switchControlEnabled
-    }
-
-    private var resolvedOpticalPose: HomeLensOpticalPose {
-        if reduceMotion || voiceOverEnabled || switchControlEnabled || !isHostActive {
-            return .settled
-        }
-        return opticalPose
+    private var horizontalDrag: CGFloat? {
+        guard motionAllowed, !scrollActive, let drag,
+              abs(drag.width) > abs(drag.height) else { return nil }
+        return drag.width
     }
 
     var body: some View {
@@ -7092,60 +7095,62 @@ struct PureLensCardV2: View {
         let spokenAction = Language.get("home_pure_lens_a11y", alter: nil) ?? ""
 
         let button = Button {
+            // A scrub can finish inside the button. Only a tap should present the camera.
+            guard !wasDragging, drag == nil, !isOpening else { return }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            withAnimation(motionAllowed ? .easeOut(duration: 0.25) : nil) { isOpening = true }
             action()
         } label: {
             HomeLensCardLabel(
                 title: title,
                 purpose: purpose,
                 openCamera: openCamera,
-                pose: resolvedOpticalPose,
-                tracksContact: isHostActive && !scrollActive && !reduceMotion
+                canPlay: motionReady && motionAllowed && isInViewport && !scrollActive && drag == nil,
+                motionAlreadyPlayed: motionAlreadyPlayed,
+                onMotionSettled: onMotionSettled,
+                motionAllowed: motionAllowed,
+                contactX: horizontalDrag,
+                opening: isOpening && motionAllowed
             )
         }
         .buttonStyle(HomeLensPressStyle())
-        .task(id: liveOpticsActive) {
-            await runOpticalChoreographyIfNeeded()
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .updating($drag) { value, translation, _ in
+                    translation = value.translation
+                }
+        )
+        .onChange(of: drag != nil) { active in
+            // Keep the drag latched through the button's touch-up dispatch.
+            wasDragging = active
+        }
+        .task(id: isOpening) {
+            // The presenter owns the real transition. Restore the card if presentation is declined.
+            guard isOpening else { return }
+            do { try await Task.sleep(nanoseconds: 480_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
+            withAnimation(motionAllowed ? .easeOut(duration: 0.18) : nil) { isOpening = false }
         }
         .onAppear {
-            isInViewport = true
-            applicationActive = UIApplication.shared.applicationState != .background
+            applicationActive = UIApplication.shared.applicationState == .active
             lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-            if reduceMotion || voiceOverEnabled || switchControlEnabled {
-                settleFocus()
-            } else if motionAlreadyPlayed {
-                hasAcquiredFocus = true
-                pauseToSettledWithoutAnimation()
-            } else if !hasAcquiredFocus {
-                resetToWakeWithoutAnimation()
-            }
-        }
-        .onChange(of: scrollActive) { active in
-            if active && hasAcquiredFocus {
-                pauseToSettledWithoutAnimation()
-            }
-        }
-        .onChange(of: reduceMotion) { enabled in
-            if enabled { settleFocus() }
-        }
-        .onChange(of: scenePhase) { phase in
-            if phase == .background { pauseToSettledWithoutAnimation() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             applicationActive = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             applicationActive = false
-            pauseToSettledWithoutAnimation()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             applicationActive = false
-            pauseToSettledWithoutAnimation()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
-        .onDisappear(perform: handleDisappear)
+        .onDisappear {
+            isOpening = false
+            wasDragging = false
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spokenAction))
         .accessibilityHint(Text(verbatim: purpose))
@@ -7153,87 +7158,217 @@ struct PureLensCardV2: View {
         .accessibilityInputLabels([openCamera, title, spokenAction])
         .accessibilityIdentifier("home.pureLens.open")
 
-        if #available(iOS 18.0, *) {
-            button.onScrollVisibilityChange(threshold: 0.25) { visible in
-                isInViewport = visible
-                if !visible && hasAcquiredFocus {
-                    pauseToSettledWithoutAnimation()
-                }
+        // Measure the first layout too, even when Home opens with the card already in view.
+        // Publish only threshold crossings so scrolling doesn't redraw the card every frame.
+        let screen = UIScreen.main.bounds
+        button.onGeometryChange(for: Bool.self) { proxy in
+            let bounds = CGRect(origin: .zero, size: proxy.size)
+            guard !bounds.isEmpty else { return false }
+            if #available(iOS 17.0, *), let viewport = proxy.bounds(of: .scrollView) {
+                return bounds.intersection(viewport).height >= bounds.height * 0.5
             }
-        } else {
-            button
+            return proxy.frame(in: .global).intersection(screen).height >= bounds.height * 0.5
+        } action: { isInViewport = $0 }
+    }
+}
+
+private enum HomeLensPalette {
+    static let accent = Color.ppPrimary
+    static let focusMarker = Color(red: 1, green: 0.57, blue: 0.65)
+    static let darkSurface = Color(red: 0.118, green: 0.086, blue: 0.106)
+    static let darkShutter = Color(red: 1, green: 0.686, blue: 0.757)
+    static let darkInk = Color(red: 0.329, green: 0.078, blue: 0.149)
+    static let darkLabel = Color(red: 1, green: 0.624, blue: 0.718)
+}
+
+@available(iOS 16.0, *)
+private struct HomeLensCardLabel: View {
+    let title: String
+    let purpose: String
+    let openCamera: String
+    let canPlay: Bool
+    let motionAlreadyPlayed: Bool
+    let onMotionSettled: () -> Void
+    let motionAllowed: Bool
+    let contactX: CGFloat?
+    let opening: Bool
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.homeShelfViewportWidth) private var viewportWidth
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
+    @Environment(\.homePureLensIsPressed) private var isPressed
+    @ScaledMetric(relativeTo: .body) private var minimumPortraitWidth: CGFloat = 272
+    @State private var focus: CGFloat = 0
+
+    private var cardWidth: CGFloat {
+        max(1, viewportWidth - 2 * HomeVisualTokens.contentHorizontalMargin)
+    }
+
+    private var scale: CGFloat { min(1.12, max(0.82, cardWidth / 388)) }
+    private var showsPortrait: Bool {
+        !typeSize.isAccessibilitySize && cardWidth >= max(272, minimumPortraitWidth)
+    }
+    private var liveOpticsActive: Bool { canPlay && showsPortrait && !isPressed && !opening }
+    private var highContrast: Bool { contrast == .increased }
+    private var surface: Color {
+        if highContrast { return scheme == .dark ? .black : .white }
+        return scheme == .dark ? HomeLensPalette.darkSurface : .white
+    }
+    private var shutter: Color {
+        scheme == .dark ? HomeLensPalette.darkShutter : HomeLensPalette.accent
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 6, style: .continuous)
+        let pressed = isPressed && motionAllowed && contactX == nil
+        let bandHeight = min(240, cardWidth * 101 / 388)
+
+        VStack(spacing: 0) {
+            if showsPortrait {
+                // Expand the panorama over the footer without resizing the Home row.
+                Color.clear.frame(height: bandHeight)
+                    .overlay(alignment: .top) {
+                        HomeLensSplitFocus(
+                            amount: motionAllowed ? focus : 0,
+                            contactX: contactX,
+                            pressed: pressed,
+                            opening: opening,
+                            highContrast: highContrast || reduceTransparency
+                        )
+                        .frame(height: bandHeight)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .animation(motionAllowed && contactX == nil && canPlay
+                                   ? .spring(response: 0.32, dampingFraction: 0.88) : nil,
+                                   value: contactX != nil)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+            }
+            copyAndAction
+                .opacity(opening && showsPortrait ? 0 : 1)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipShape(shape)
+        .background {
+            shape.fill(surface)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.19 : 0.045), radius: 9, y: 4)
+        }
+        .overlay {
+            shape.strokeBorder(isPressed ? shutter : Color.primary.opacity(highContrast ? 1 : 0.04),
+                               lineWidth: isPressed ? 2 : (highContrast ? 1.5 : 0.5))
+                .allowsHitTesting(false)
+        }
+        .contentShape(shape)
+        .scaleEffect(pressed ? 0.986 : 1)
+        .task(id: liveOpticsActive) {
+            if liveOpticsActive {
+                await playFocus()
+            } else {
+                settleWithoutAnimation()
+            }
+        }
+        .onDisappear(perform: settleWithoutAnimation)
+    }
+
+    private var copyAndAction: some View {
+        let copy = VStack(alignment: .leading, spacing: 4 * scale) {
+            Text(verbatim: title)
+                .font(HomeFont.black((direction == .rightToLeft ? 27 : 30) * scale))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: purpose)
+                .font(HomeFont.medium(max(15, 16.5 * scale)))
+                .foregroundStyle(highContrast ? Color.primary : Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        return Group {
+            if showsPortrait {
+                HStack(alignment: .top, spacing: 12 * scale) {
+                    copy
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 8 * scale)
+                    cameraAction
+                        .frame(width: min(165, cardWidth * 0.30))
+                        .padding(.top, -26 * scale)
+                }
+                .padding(.leading, 20 * scale)
+                .padding(.trailing, 12 * scale)
+                .padding(.bottom, 14 * scale)
+                .frame(minHeight: 99 * scale, alignment: .top)
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    copy
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "camera")
+                            cameraTitle
+                        }
+                        .fixedSize()
+                        cameraTitle
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget)
+                    .foregroundStyle(shutterInk)
+                    .background(shutter, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .padding(20)
+            }
         }
     }
 
+    private var cameraAction: some View {
+        let diameter = 62 * scale
+        return VStack(spacing: 6 * scale) {
+            Image(systemName: "camera")
+                .font(.system(size: 30 * scale, weight: .semibold))
+                .foregroundStyle(shutterInk)
+                .frame(width: diameter, height: diameter)
+                .background(shutter, in: Circle())
+                .background(Circle().fill(surface).padding(-6 * scale))
+                .scaleEffect(isPressed && motionAllowed && contactX == nil ? 0.955 : 1)
+            cameraTitle
+                .foregroundStyle(highContrast ? Color.primary : (scheme == .dark ? HomeLensPalette.darkLabel : Color.ppAccentText))
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var shutterInk: Color {
+        scheme == .dark ? HomeLensPalette.darkInk : .white
+    }
+
+    private var cameraTitle: some View {
+        Text(verbatim: openCamera)
+            .font(HomeFont.bold(max(15, 16.5 * scale)))
+            .underline(showButtonShapes)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     @MainActor
-    private func runOpticalChoreographyIfNeeded() async {
-        guard liveOpticsActive else { return }
-
-        // Brief breath after presentation or scroll idle so the feed transaction is unlocked.
-        guard await sleepSeconds(0.06) else { return }
-
-        if !hasAcquiredFocus {
-            // Phase 1: Sweep rangefinder & reticle across to the falcon's right eye.
-            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.50)) {
-                opticalPose = .scanRightEye
-            }
-            guard await sleepSeconds(0.46) else { return }
-
-            // Phase 2: Cross-verify across the falcon's left eye with depth counter-parallax.
-            withAnimation(.easeInOut(duration: 0.44)) {
-                opticalPose = .scanLeftEye
-            }
-            guard await sleepSeconds(0.40) else { return }
-
-            // Phase 3: Crisp optical spring lock onto center gaze + telemetry pulse.
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.74)) {
-                opticalPose = .lockedConfirm
-                hasAcquiredFocus = true
-            }
-            if !motionAlreadyPlayed {
+    private func playFocus() async {
+        // Start on every return to visibility. Only the Home acknowledgement is one-shot.
+        guard await waitForFocus(0.14) else { return }
+        var reportFirstFocus = !motionAlreadyPlayed
+        while !Task.isCancelled && liveOpticsActive {
+            withAnimation(.easeInOut(duration: 0.38)) { focus = 1 }
+            guard await waitForFocus(0.38) else { return }
+            withAnimation(.spring(response: 0.56, dampingFraction: 0.84)) { focus = 0 }
+            guard await waitForFocus(0.62) else { return }
+            if reportFirstFocus {
+                reportFirstFocus = false
                 onMotionSettled()
             }
-            guard await sleepSeconds(0.46) else { return }
-
-            // Phase 4: Settle lock glow into calm tracking readiness.
-            withAnimation(.easeOut(duration: 0.44)) {
-                opticalPose = .settled
-            }
-            guard await sleepSeconds(1.35) else { return }
-        } else {
-            if opticalPose != .settled {
-                withAnimation(.easeOut(duration: 0.24)) {
-                    opticalPose = .settled
-                }
-            }
-            // Brief settle after returning into viewport or scroll idle before re-acquiring eye lock.
-            guard await sleepSeconds(0.22) else { return }
-        }
-
-        // Phase 5: Calm living viewfinder micro-tracking while visible and idle.
-        while !Task.isCancelled && liveOpticsActive && !lowPowerMode {
-            let targetEyeX: CGFloat = eyeScanPolarity > 0 ? 0.140 : -0.145
-            eyeScanPolarity *= -1
-
-            withAnimation(.easeInOut(duration: 0.62)) {
-                opticalPose = .microTrack(eyeX: targetEyeX)
-            }
-            guard await sleepSeconds(0.58) else { return }
-
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
-                opticalPose = .lockedConfirm
-            }
-            guard await sleepSeconds(0.40) else { return }
-
-            withAnimation(.easeOut(duration: 0.44)) {
-                opticalPose = .settled
-            }
-            guard await sleepSeconds(1.55) else { return }
+            guard await waitForFocus(2.0) else { return }
         }
     }
 
     @MainActor
-    private func sleepSeconds(_ seconds: Double) async -> Bool {
+    private func waitForFocus(_ seconds: Double) async -> Bool {
         do {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         } catch {
@@ -7242,478 +7377,115 @@ struct PureLensCardV2: View {
         return !Task.isCancelled && liveOpticsActive
     }
 
-    private func handleDisappear() {
-        isInViewport = false
-        settleFocus()
-    }
-
-    private func resetToWakeWithoutAnimation() {
+    private func settleWithoutAnimation() {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            opticalPose = .wideWake
-        }
-    }
-
-    private func pauseToSettledWithoutAnimation() {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            opticalPose = .settled
-        }
-    }
-
-    private func settleFocus() {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            hasAcquiredFocus = true
-            opticalPose = .settled
+            focus = 0
         }
     }
 }
 
-/// Colors stay local to the Home launcher.
-private enum HomeLensPalette {
-    static let accent = Color.ppPrimary
-    static let focusMarker = Color(red: 1, green: 0.651, blue: 0.741)
-    static let lightSurface = Color.white
-    static let darkSurface = Color.ppSurfaceElevated
-}
-
-private struct HomeLensOpticalPose: Equatable {
-    var focusX: CGFloat
-    var focusY: CGFloat
-    var bracketScaleX: CGFloat
-    var bracketScaleY: CGFloat
-    var bracketOpacity: Double
-    var eyeReticleScale: CGFloat
-    var eyeReticleOpacity: Double
-    var scanBeamOpacity: Double
-    var falconScale: CGFloat
-    var falconParallaxX: CGFloat
-    var falconParallaxY: CGFloat
-    var lockPulse: Double
-
-    static let wideWake = HomeLensOpticalPose(
-        focusX: -0.25,
-        focusY: 0.02,
-        bracketScaleX: 1.18,
-        bracketScaleY: 1.10,
-        bracketOpacity: 0.58,
-        eyeReticleScale: 1.34,
-        eyeReticleOpacity: 0.34,
-        scanBeamOpacity: 0.54,
-        falconScale: 1.086,
-        falconParallaxX: 4.5,
-        falconParallaxY: 1.5,
-        lockPulse: 0
-    )
-
-    static let scanRightEye = HomeLensOpticalPose(
-        focusX: 0.140,
-        focusY: -0.012,
-        bracketScaleX: 1.055,
-        bracketScaleY: 1.03,
-        bracketOpacity: 0.90,
-        eyeReticleScale: 1.06,
-        eyeReticleOpacity: 0.92,
-        scanBeamOpacity: 0.84,
-        falconScale: 1.048,
-        falconParallaxX: -3.6,
-        falconParallaxY: -1.0,
-        lockPulse: 0
-    )
-
-    static let scanLeftEye = HomeLensOpticalPose(
-        focusX: -0.145,
-        focusY: -0.012,
-        bracketScaleX: 1.025,
-        bracketScaleY: 1.015,
-        bracketOpacity: 0.95,
-        eyeReticleScale: 1.02,
-        eyeReticleOpacity: 0.96,
-        scanBeamOpacity: 0.80,
-        falconScale: 1.032,
-        falconParallaxX: 3.4,
-        falconParallaxY: -1.0,
-        lockPulse: 0
-    )
-
-    static let lockedConfirm = HomeLensOpticalPose(
-        focusX: 0,
-        focusY: 0,
-        bracketScaleX: 0.978,
-        bracketScaleY: 0.985,
-        bracketOpacity: 1.0,
-        eyeReticleScale: 0.92,
-        eyeReticleOpacity: 1.0,
-        scanBeamOpacity: 0.62,
-        falconScale: 1.015,
-        falconParallaxX: 0,
-        falconParallaxY: 0,
-        lockPulse: 1.0
-    )
-
-    static let settled = HomeLensOpticalPose(
-        focusX: 0,
-        focusY: 0,
-        bracketScaleX: 1.0,
-        bracketScaleY: 1.0,
-        bracketOpacity: 0.92,
-        eyeReticleScale: 1.0,
-        eyeReticleOpacity: 0.64,
-        scanBeamOpacity: 0.24,
-        falconScale: 1.015,
-        falconParallaxX: 0,
-        falconParallaxY: 0,
-        lockPulse: 0
-    )
-
-    static func microTrack(eyeX: CGFloat) -> HomeLensOpticalPose {
-        HomeLensOpticalPose(
-            focusX: eyeX,
-            focusY: -0.010,
-            bracketScaleX: 1.042,
-            bracketScaleY: 1.022,
-            bracketOpacity: 0.96,
-            eyeReticleScale: 1.08,
-            eyeReticleOpacity: 0.95,
-            scanBeamOpacity: 0.72,
-            falconScale: 1.036,
-            falconParallaxX: -eyeX * 22,
-            falconParallaxY: -0.8,
-            lockPulse: 0
-        )
+/// The reference panorama is 388 × 101. All three slices share a single crop and
+/// zoom origin so that each focus movement ends on the original photograph.
+private struct HomeLensSplitFocus: View, Animatable {
+    var amount: CGFloat
+    var animatableData: CGFloat {
+        get { amount }
+        set { amount = newValue }
     }
-}
-
-@available(iOS 16.0, *)
-private struct HomeLensCardLabel: View {
-    let title: String
-    let purpose: String
-    let openCamera: String
-    let pose: HomeLensOpticalPose
-    let tracksContact: Bool
-
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
-    @Environment(\.homePureLensIsPressed) private var isPressed
-    @ScaledMetric(relativeTo: .body) private var minimumCopyWidth: CGFloat = 132
-
-    private var isDark: Bool { scheme == .dark }
-    private var activePressFeedback: Bool { isPressed && !reduceMotion }
-    private var actionInk: Color {
-        if contrast == .increased || (isDark && (isPressed || reduceTransparency)) {
-            return .ppTextPrimary
-        }
-        return isPressed ? .ppPrimaryDarker : .ppAccentText
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 6, style: .continuous)
-        VStack(spacing: 0) {
-            if !typeSize.isAccessibilitySize {
-                Color.clear.aspectRatio(3.65, contentMode: .fit)
-                    .frame(maxWidth: .infinity, minHeight: 82, maxHeight: 132)
-                    .overlay {
-                        HomeLensFocusStrip(
-                            pose: pose,
-                            pressed: activePressFeedback,
-                            tracksContact: tracksContact
-                        )
-                    }
-            }
-            Group {
-                if typeSize >= .xxLarge {
-                    copyAndAction
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: PPSpace.md) {
-                            titleBlock.frame(minWidth: minimumCopyWidth, idealWidth: minimumCopyWidth,
-                                             maxWidth: .infinity, alignment: .leading)
-                            cameraAction.fixedSize()
-                        }
-                        copyAndAction
-                    }
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 11)
-            .padding(.bottom, 14)
-        }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
-        .clipShape(shape)
-        .background { cardBackground(shape: shape) }
-        .overlay { cardBorderOverlay(shape: shape).allowsHitTesting(false) }
-        .contentShape(shape)
-        .scaleEffect(activePressFeedback ? 0.986 : 1)
-    }
-
-    private var copyAndAction: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            titleBlock
-            cameraAction
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: title)
-                .font(HomeFont.black(26))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: purpose)
-                .font(HomeFont.medium(15))
-                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// A visual cue inside the single native button, including its pressed state.
-    private var cameraAction: some View {
-        let pulse = reduceMotion ? 0 : pose.lockPulse
-        return HStack(spacing: 5) {
-            Image(systemName: "camera")
-                .font(.system(size: 18, weight: .semibold))
-                .scaleEffect(1 + CGFloat(pulse) * 0.075)
-            Text(verbatim: openCamera)
-                .font(HomeFont.bold(16))
-                .underline(showButtonShapes)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(actionInk)
-        .padding(.horizontal, 11)
-        .padding(.vertical, 7)
-        .frame(minHeight: 44)
-        .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(contrast == .increased || reduceTransparency
-                ? Color.ppSecondarySurface
-                : HomeLensPalette.accent.opacity(isPressed || isDark ? 0.16 : (0.09 + pulse * 0.065)))
-        }
-        .scaleEffect(activePressFeedback ? 0.965 : (1 + CGFloat(pulse) * 0.018))
-    }
-
-    @ViewBuilder
-    private func cardBackground(shape: RoundedRectangle) -> some View {
-        Group {
-            if contrast == .increased {
-                shape.fill(Color.ppSurfaceElevated)
-            } else {
-                shape.fill(isDark ? HomeLensPalette.darkSurface : HomeLensPalette.lightSurface)
-            }
-        }
-        .shadow(color: Color.black.opacity(isDark ? 0.19 : 0.035), radius: 9, x: 0, y: 4)
-    }
-
-    private func cardBorderOverlay(shape: RoundedRectangle) -> some View {
-        let pulse = reduceMotion ? 0 : pose.lockPulse
-        let idleBorderOpacity = isDark ? 0.12 : 0.08
-        return shape.strokeBorder(
-            contrast == .increased
-                ? Color.ppTextPrimary
-                : HomeLensPalette.accent.opacity(isPressed ? 0.45 : (idleBorderOpacity + pulse * 0.24)),
-            lineWidth: isPressed ? 2 : (contrast == .increased ? 1.5 : (pulse > 0.25 ? 1.05 : 0.65))
-        )
-    }
-}
-
-/// Keep the optics in physical photo coordinates while the footer follows the app language.
-private struct HomeLensFocusStrip: View {
-    let pose: HomeLensOpticalPose
+    let contactX: CGFloat?
     let pressed: Bool
-    let tracksContact: Bool
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @GestureState private var contactX: CGFloat? = nil
+    let opening: Bool
+    let highContrast: Bool
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size
-            let side = max(size.width, size.height)
-            let center = size.width / 2
-            let isScrubbing = tracksContact && contactX != nil
-            let scrubTravel = isScrubbing
-                ? min(1, max(-1, ((contactX ?? center) - center) / max(center, 1)))
-                : 0
-            let effectiveFocusX = isScrubbing ? (scrubTravel * 0.34) : pose.focusX
-            let effectiveFocusY = isScrubbing ? 0 : pose.focusY
-            let markerOffsetX = size.width * effectiveFocusX
-            let bracketOffsetX = size.width * effectiveFocusX * 0.42
-            let bracketOffsetY = size.height * (-0.03 + effectiveFocusY * 0.5)
-            let eyeOffsetY = size.height * (-0.02 + effectiveFocusY)
-            let parallaxX = isScrubbing ? (-scrubTravel * 5.5) : pose.falconParallaxX
-            let parallaxY = isScrubbing ? 0 : pose.falconParallaxY
-            let beamOpacity = pressed ? 0.88 : (isScrubbing ? 0.82 : pose.scanBeamOpacity)
-            let reticleAccent = contrast == .increased
-                ? Color.white
-                : ((pose.lockPulse > 0.45 || pressed || isScrubbing) ? HomeLensPalette.focusMarker : Color.white)
+            let width = max(1, proxy.size.width)
+            let unit = width / 388
+            let axis = proxy.size.height * 52 / 101
+            let travel = min(1, max(-1, (contactX ?? 0) / (90 * unit)))
+            let delta = (contactX == nil ? 7 * amount : 4.25 * travel) * min(unit, 1.4)
+            let zoom: CGFloat = opening ? 1.05 : (pressed ? 1.031 : 1 + 0.035 * amount)
+            let reveal = (opening ? CGFloat(50) : (pressed ? 6 : 0)) * min(unit, 1.4)
+            let height = proxy.size.height + reveal
+            let photo = Image(decorative: "homeLensFalcon")
+                .resizable()
+                .frame(width: 428 * unit * zoom, height: 428 * unit * zoom)
+                .position(x: width / 2, y: axis + (1 + 92 * zoom) * unit)
+                .frame(width: width, height: height)
 
-            ZStack {
-                Image(decorative: "homeLensFalcon")
-                    .resizable()
-                    .frame(width: side, height: side)
-                    .scaleEffect(pressed ? 1.065 : pose.falconScale,
-                                 anchor: UnitPoint(x: 0.5, y: 0.33))
-                    .offset(x: parallaxX, y: parallaxY)
-                    .position(
-                        x: center,
-                        y: side / 2 - (side - size.height) * 0.25
-                    )
-
-                if !reduceTransparency && contrast != .increased {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black.opacity(0.24), location: 0),
-                            .init(color: .clear, location: 0.22),
-                            .init(color: .clear, location: 0.78),
-                            .init(color: .black.opacity(0.26), location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .allowsHitTesting(false)
-                }
-
-                HomeLensVernierTicks()
-                    .stroke(.white.opacity(contrast == .increased ? 0.55 : 0.28), lineWidth: 1)
-                    .padding(.vertical, 3)
-                    .allowsHitTesting(false)
-
-                HomeLensFocusBrackets()
-                    .stroke(
-                        .white.opacity(contrast == .increased || pressed ? 1 : pose.bracketOpacity),
-                        style: StrokeStyle(
-                            lineWidth: contrast == .increased ? 3 : 2,
-                            lineCap: .round,
-                            lineJoin: .round
-                        )
-                    )
-                    .frame(width: size.width * 0.504, height: size.height * 0.68)
-                    .scaleEffect(
-                        x: pressed ? 0.8125 : (isScrubbing ? 0.96 : pose.bracketScaleX),
-                        y: pressed ? 0.88 : (isScrubbing ? 0.98 : pose.bracketScaleY)
-                    )
-                    .shadow(color: .black.opacity(0.55), radius: 1)
-                    .offset(x: bracketOffsetX, y: bracketOffsetY)
-                    .allowsHitTesting(false)
-
-                ZStack {
-                    Circle()
-                        .stroke(HomeLensPalette.focusMarker, lineWidth: 1.2)
-                        .frame(width: 22, height: 22)
-                        .scaleEffect(1 + CGFloat(pose.lockPulse) * 0.58)
-                        .opacity(isScrubbing ? 0 : pose.lockPulse * 0.62)
-                    HomeLensEyeReticle()
-                        .stroke(
-                            reticleAccent.opacity(contrast == .increased || pressed || isScrubbing ? 1 : pose.eyeReticleOpacity),
-                            style: StrokeStyle(lineWidth: contrast == .increased ? 2 : 1.35, lineCap: .round)
-                        )
-                        .frame(width: 22, height: 22)
-                        .scaleEffect(pressed ? 0.84 : (isScrubbing ? 1.04 : pose.eyeReticleScale))
-                        .shadow(color: .black.opacity(0.5), radius: 1)
-                }
-                .offset(x: markerOffsetX, y: eyeOffsetY)
-                .allowsHitTesting(false)
-
-                ZStack {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .white.opacity(0.62), location: 0),
-                            .init(color: HomeLensPalette.focusMarker.opacity(0.38), location: 0.5),
-                            .init(color: .white.opacity(0.62), location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(width: 1.15, height: max(0, size.height - 12))
-                    .opacity(beamOpacity)
-
-                    VStack(spacing: 0) {
-                        marker
-                        Spacer(minLength: 0)
-                        marker.rotationEffect(.degrees(180))
+            ZStack(alignment: .topLeading) {
+                photo
+                photo.offset(x: delta)
+                    .mask(alignment: .top) {
+                        Rectangle().frame(height: 21 * unit).offset(y: axis - 18 * unit)
                     }
-                    .frame(height: size.height)
-                }
-                .offset(x: markerOffsetX)
-                .allowsHitTesting(false)
+                photo.offset(x: -delta)
+                    .mask(alignment: .top) {
+                        Rectangle().frame(height: 20 * unit).offset(y: axis + 3 * unit)
+                    }
+                Rectangle()
+                    .fill(Color.white)
+                    .frame(height: 1)
+                    .opacity(Double(min(1, abs(delta) / (4 * unit))) * 0.55)
+                    .offset(y: axis + 3 * unit)
+                ticks(unit: unit)
+                focusFrame(unit: unit)
+                    .scaleEffect(opening ? 1.26 : (pressed ? 0.92 : 1 + 0.16 * amount))
+                    .position(x: width / 2 + travel * 7 * unit, y: axis)
             }
-            .frame(width: size.width, height: size.height)
+            .frame(width: width, height: height, alignment: .top)
             .clipped()
-            .animation(tracksContact ? .spring(response: 0.32, dampingFraction: 0.82) : nil,
-                       value: isScrubbing)
-            .contentShape(Rectangle())
-            .simultaneousGesture(DragGesture(minimumDistance: 12).updating($contactX) { value, state, _ in
-                let horizontal = abs(value.translation.width) > abs(value.translation.height)
-                state = tracksContact && horizontal ? value.location.x : nil
-            })
         }
-        .environment(\.layoutDirection, .leftToRight)
-        .accessibilityHidden(true)
     }
 
-    private var marker: some View {
-        VStack(spacing: 0) {
-            Path { path in
-                path.move(to: .zero)
-                path.addLine(to: CGPoint(x: 8, y: 0))
-                path.addLine(to: CGPoint(x: 4, y: 6))
-                path.closeSubpath()
+    private func ticks(unit: CGFloat) -> some View {
+        Canvas { context, _ in
+            for index in 0...28 {
+                let major = index.isMultiple(of: 7)
+                let x = CGFloat(26 + index * 12) * unit
+                var tick = Path()
+                tick.move(to: CGPoint(x: x, y: 0))
+                tick.addLine(to: CGPoint(x: x, y: (major ? 8 : 4) * unit))
+                context.stroke(tick, with: .color(Color.white.opacity(major ? 0.83 : 0.48)),
+                               lineWidth: highContrast ? 1.4 : 0.85)
             }
-            .fill(contrast == .increased ? Color.white : HomeLensPalette.focusMarker)
-            .frame(width: 8, height: 6)
-            LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom)
-                .frame(width: 2, height: 15)
         }
     }
-}
 
-private struct HomeLensVernierTicks: Shape {
-    private static let stops: [CGFloat] = [-0.32, -0.24, -0.16, -0.08, 0, 0.08, 0.16, 0.24, 0.32]
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let midX = rect.midX
-        for stop in Self.stops {
-            let x = midX + rect.width * stop
-            let tickHeight: CGFloat = stop == 0 ? 5.5 : 3.5
-            path.move(to: CGPoint(x: x, y: rect.minY))
-            path.addLine(to: CGPoint(x: x, y: rect.minY + tickHeight))
-            path.move(to: CGPoint(x: x, y: rect.maxY))
-            path.addLine(to: CGPoint(x: x, y: rect.maxY - tickHeight))
-        }
-        return path
+    private func focusFrame(unit: CGFloat) -> some View {
+        HomeLensFocusBrackets()
+            .stroke(.white, style: StrokeStyle(lineWidth: highContrast ? 2.5 : 1.75,
+                                                lineCap: .round, lineJoin: .round))
+            .frame(width: 182 * unit, height: 66 * unit)
+            .overlay {
+                VStack(spacing: 0) {
+                    marker(unit: unit)
+                    Spacer(minLength: 0)
+                    marker(unit: unit).rotationEffect(.degrees(180))
+                }
+                .frame(height: 80 * unit)
+            }
+            .shadow(color: .black.opacity(0.32), radius: 1, y: 0.5)
     }
-}
 
-private struct HomeLensEyeReticle: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.addEllipse(in: rect)
-        let tick = min(rect.width, rect.height) * 0.18
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY - 1.5))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.minY + tick))
-        path.move(to: CGPoint(x: rect.midX, y: rect.maxY - tick))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY + 1.5))
-        path.move(to: CGPoint(x: rect.minX - 1.5, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.minX + tick, y: rect.midY))
-        path.move(to: CGPoint(x: rect.maxX - tick, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.maxX + 1.5, y: rect.midY))
-        return path
+    private func marker(unit: CGFloat) -> some View {
+        Path { path in
+            path.move(to: .zero)
+            path.addLine(to: CGPoint(x: 8 * unit, y: 0))
+            path.addLine(to: CGPoint(x: 4 * unit, y: 6 * unit))
+            path.closeSubpath()
+        }
+        .fill(HomeLensPalette.focusMarker)
+        .frame(width: 8 * unit, height: 6 * unit)
     }
 }
 
 private struct HomeLensFocusBrackets: Shape {
     func path(in rect: CGRect) -> Path {
-        let length = min(15, min(rect.width, rect.height) * 0.22)
-        let radius = length * 0.46
+        let length = min(21, rect.width * 15 / 182)
+        let radius = length * 0.34
         var path = Path()
         for x in [rect.minX, rect.maxX] {
             for y in [rect.minY, rect.maxY] {

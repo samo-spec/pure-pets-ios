@@ -2799,6 +2799,10 @@
 "pet_default_action" = "Make Default";
 "pet_photo_pick" = "Choose pet photo";
 "pet_photo_change" = "Change photo";
+"pet_photo_actions_title" = "Pet photo";
+"pet_photo_actions_subtitle" = "Take a photo or choose one from your library.";
+"pet_photo_remove" = "Remove pet photo";
+"pet_photo_remove_confirm" = "Remove this photo when you save your pet’s profile?";
 "pet_vaccine_add" = "Add vaccine";
 "pet_vaccine_name" = "Vaccine name";
 "pet_vaccines_short" = "vaccines";
@@ -2819,6 +2823,7 @@
 "notifications_inbox_chat_new_message_body" = "You have a new message in your conversation. Open it to read and reply.";
 "notifications_inbox_chat_fallback_message" = "We couldn't identify the conversation, so we opened your chats.";
 "notifications_inbox_destination_unavailable" = "This update doesn't have an available destination right now.";
+"notifications_inbox_open_report_hint" = "Opens the review result for your report.";
 "notifications_inbox_open_chats_hint" = "Opens your conversations.";
 "notifications_inbox_open_community_hint" = "Opens the community page related to this update.";
 "notifications_inbox_customer_delivery_requested_title" = "Your Order Is Ready";
@@ -5935,6 +5940,9 @@
 "pet_editor_remove_vaccine_title" = "Delete this vaccination?";
 "pet_editor_remove_vaccine_message" = "The record will be removed from this profile when you save your changes.";
 "pet_editor_photo_error_title" = "Couldn’t add the photo";
+"pet_editor_loading_photo" = "Loading photo…";
+"pet_editor_cancel_photo_load" = "Cancel loading photo";
+"pet_editor_photo_timeout" = "This photo took too long to load. Try again or choose another photo.";
 "pet_editor_photo_load_error" = "This photo couldn’t be opened. Choose another photo and try again.";
 "pet_editor_photo_upload_error" = "Your changes weren’t saved because the photo didn’t finish uploading. Your edits are still here. Try saving again.";
 "pet_editor_age_error_title" = "Check the age";
@@ -7011,6 +7019,14 @@
 "myads_empty_context_detail" = "Create a listing or choose a different filter.";
 "myads_show_all" = "See all listings";
 
+"profile_avatar_gallery_action" = "Choose a Pure Pets avatar";
+"profile_avatar_gallery_title" = "Pure Pets avatars";
+"profile_avatar_pick_hint" = "Pick an avatar to preview it.";
+"profile_avatar_use" = "Use";
+"profile_avatar_loading" = "Loading avatars…";
+"profile_avatar_unavailable" = "Couldn’t load the avatars.";
+"profile_avatar_retry_item" = "Tap the avatar again to retry.";
+"profile_avatar_draft_hint" = "Save your profile to keep this avatar.";
 "profile_photo_actions_title" = "Profile photo";
 "profile_photo_actions_subtitle" = "Choose how to update your profile photo.";
 "profile_photo_remove" = "Remove profile photo";

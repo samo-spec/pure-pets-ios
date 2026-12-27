@@ -379,6 +379,11 @@ final class PPNotificationsHubViewController: UIViewController {
         model.select(.notifications)
     }
 
+    @objc(pp_openReportReceipt:ownerUID:)
+    func openReportReceipt(_ documentID: String, ownerUID: String) {
+        model.inboxStore.openReportReceipt(documentID: documentID, ownerUID: ownerUID)
+    }
+
     @objc func pp_showChats() {
         model.select(.chats)
     }

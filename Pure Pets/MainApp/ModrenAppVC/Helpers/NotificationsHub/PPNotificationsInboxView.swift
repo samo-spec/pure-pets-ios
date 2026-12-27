@@ -77,6 +77,10 @@ struct PPNotificationsInboxView: View {
             store.activate()
             store.handleHostDidAppear()
         }
+        .alert(item: $store.reportReceipt) { receipt in
+            Alert(title: Text(receipt.title), message: Text(receipt.subtitle),
+                  dismissButton: .default(Text(PPHubText("Done"))))
+        }
         .accessibilityIdentifier("notificationsHub.inbox")
     }
 

@@ -182,8 +182,8 @@
     header.spacing = 12;
     if (!stacked) {
         UIView *previewView = nil;
-        if (image) {
-            UIImageView *preview = [[UIImageView alloc] initWithImage:image];
+        if (image || !isPet) {
+            UIImageView *preview = [[UIImageView alloc] initWithImage:image ?: [UIImage imageNamed:@"UserAvatarBerry"]];
             preview.contentMode = UIViewContentModeScaleAspectFill;
             previewView = preview;
         } else {
@@ -203,6 +203,18 @@
     [header addArrangedSubview:identity];
     [header addArrangedSubview:close];
     [content addArrangedSubview:header];
+
+    if (!isPet && [presenter respondsToSelector:@selector(pp_chooseUserAvatar)]) {
+        UIButton *presets = [self pp_avatarActionButtonWithTitle:kLang(@"profile_avatar_gallery_action")
+                                                         symbol:@"pawprint.fill" tint:UIColor.ppAccentText tile:NO handler:^{
+            [weakSheet dismissViewControllerAnimated:!UIAccessibilityIsReduceMotionEnabled() completion:^{
+                UIViewController<PPAvatarPhotoActionDelegate> *owner = weakPresenter;
+                if ([self canPresentFrom:owner]) [owner pp_chooseUserAvatar];
+            }];
+        }];
+        presets.accessibilityIdentifier = @"profile.photo.actions.presets";
+        [content addArrangedSubview:presets];
+    }
 
     UIStackView *sources = [UIStackView new];
     sources.axis = stacked ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;

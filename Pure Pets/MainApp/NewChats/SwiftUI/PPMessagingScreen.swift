@@ -246,6 +246,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 petAdContext: petAdContext,
                 accessoryContext: accessoryContext
             )
+            if !isSupport { self.restorePrivateReportState(for: thread) }
             if isSupport,
                let attachedOrderID = thread.launchAttachedOrderID?.trimmingCharacters(in: .whitespacesAndNewlines),
                !attachedOrderID.isEmpty {
@@ -1503,6 +1504,28 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         }
     }
 
+    private func restorePrivateReportState(for thread: ChatThreadModel) {
+        guard !thread.supportThread, !thread.isReportedByMe, !thread.id.isEmpty,
+              let uid = configuredThreadUID, !uid.isEmpty, Auth.auth().currentUser?.uid == uid else { return }
+        let threadID = thread.id
+        // Only the reporter can consult this receipt. Never add a report
+        // marker to the shared conversation or infer a report from an error.
+        Firestore.firestore().collection("ChatReports")
+            .whereField("reporterId", isEqualTo: uid)
+            .whereField("threadId", isEqualTo: threadID)
+            .limit(to: 1)
+            .getDocuments(source: .server) { [weak self] snapshot, error in
+                guard error == nil, let receipt = snapshot?.documents.first?.data(),
+                      receipt["reporterId"] as? String == uid, receipt["threadId"] as? String == threadID else { return }
+                self?.onMain { [weak self] in
+                    guard let self, self.configuredThreadUID == uid, Auth.auth().currentUser?.uid == uid,
+                          let current = self.chatThread, current.id == threadID else { return }
+                    current.isReportedByMe = true
+                    self.screenState.isReported = true
+                }
+            }
+    }
+
     private func presentReportConfirmation() {
         guard presentedViewController == nil, viewIfLoaded?.window != nil else { return }
         guard let thread = chatThread, !thread.id.isEmpty,
@@ -1567,9 +1590,6 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 }
 
                 current.isReportedByMe = true
-                if !current.reportedBy.contains(report.uid) {
-                    current.reportedBy.append(report.uid)
-                }
                 self.screenState.isReported = true
                 report.phase = duplicate ? .duplicate : .received
             }

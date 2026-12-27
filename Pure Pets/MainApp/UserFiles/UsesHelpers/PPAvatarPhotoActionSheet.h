@@ -12,6 +12,8 @@ typedef NS_ENUM(NSInteger, PPAvatarPhotoSubject) {
 @protocol PPAvatarPhotoActionDelegate <UIImagePickerControllerDelegate, UINavigationControllerDelegate, PHPickerViewControllerDelegate>
 - (BOOL)pp_canChooseAvatarPhoto;
 - (void)pp_confirmAvatarRemoval;
+@optional
+- (void)pp_chooseUserAvatar;
 @end
 
 @interface PPAvatarPhotoActionSheet : NSObject

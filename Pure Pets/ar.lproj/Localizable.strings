@@ -2788,6 +2788,10 @@
 "pet_default_action" = "تعيين كافتراضي";
 "pet_photo_pick" = "اختيار صورة الحيوان";
 "pet_photo_change" = "تغيير الصورة";
+"pet_photo_actions_title" = "صورة الأليف";
+"pet_photo_actions_subtitle" = "التقط صورة أو اختر واحدة من مكتبة الصور.";
+"pet_photo_remove" = "إزالة صورة الأليف";
+"pet_photo_remove_confirm" = "هل تريد إزالة هذه الصورة عند حفظ ملف أليفك؟";
 "pet_vaccine_add" = "إضافة تطعيم";
 "pet_vaccine_name" = "اسم التطعيم";
 "pet_vaccines_short" = "تطعيمات";
@@ -2808,6 +2812,7 @@
 "notifications_inbox_chat_new_message_body" = "لديك رسالة جديدة في محادثتك. افتح المحادثة لقراءتها والرد عليها.";
 "notifications_inbox_chat_fallback_message" = "تعذر تحديد المحادثة المقصودة، لذلك فتحنا قائمة محادثاتك.";
 "notifications_inbox_destination_unavailable" = "لا يتوفر رابط لفتح هذا التحديث حاليًا.";
+"notifications_inbox_open_report_hint" = "يعرض نتيجة مراجعة بلاغك.";
 "notifications_inbox_open_chats_hint" = "يفتح قائمة محادثاتك.";
 "notifications_inbox_open_community_hint" = "يفتح صفحة المجتمع المرتبطة بهذا التحديث.";
 "notifications_inbox_customer_delivery_requested_title" = "طلبك جاهز";
@@ -5919,6 +5924,9 @@
 "pet_editor_remove_vaccine_title" = "حذف سجل التطعيم؟";
 "pet_editor_remove_vaccine_message" = "يُحذف السجل من هذا الملف عند حفظ التغييرات.";
 "pet_editor_photo_error_title" = "تعذّر إضافة الصورة";
+"pet_editor_loading_photo" = "جارٍ تحميل الصورة…";
+"pet_editor_cancel_photo_load" = "إلغاء تحميل الصورة";
+"pet_editor_photo_timeout" = "استغرق تحميل الصورة وقتًا طويلًا. حاول مجددًا أو اختر صورة أخرى.";
 "pet_editor_photo_load_error" = "تعذّر فتح هذه الصورة. اختر صورة أخرى وحاول مجددًا.";
 "pet_editor_photo_upload_error" = "لم تُحفظ التغييرات لأن رفع الصورة لم يكتمل. احتفظنا بتعديلاتك؛ حاول الحفظ مجددًا.";
 "pet_editor_age_error_title" = "تحقّق من العمر";
@@ -6996,6 +7004,14 @@
 "myads_empty_context_detail" = "أنشئ إعلانًا أو اختر تصفية أخرى.";
 "myads_show_all" = "عرض كل الإعلانات";
 
+"profile_avatar_gallery_action" = "اختر صورة من بيور بيتس";
+"profile_avatar_gallery_title" = "صور بيور بيتس";
+"profile_avatar_pick_hint" = "اختر صورة لمعاينتها.";
+"profile_avatar_use" = "اختيار";
+"profile_avatar_loading" = "جارٍ تحميل الصور…";
+"profile_avatar_unavailable" = "تعذّر تحميل الصور.";
+"profile_avatar_retry_item" = "اضغط على الصورة مرة أخرى لإعادة المحاولة.";
+"profile_avatar_draft_hint" = "احفظ ملفك الشخصي لاعتماد هذه الصورة.";
 "profile_photo_actions_title" = "الصورة الشخصية";
 "profile_photo_actions_subtitle" = "اختر طريقة تحديث صورتك الشخصية.";
 "profile_photo_remove" = "إزالة الصورة الشخصية";

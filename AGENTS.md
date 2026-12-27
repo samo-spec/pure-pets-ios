@@ -8,7 +8,7 @@ This repository is a core Pure Pets platform repository. These instructions make
 2. If unavailable, use current iOS source as local truth and do not invent backend or cross-platform contracts.
 3. pure-pets-infra is authoritative for Firebase schema, security, Cloud Functions and backend lifecycle.
 4. Pure Pets iOS is the default consumer UX/behavior parity reference for all other clients.
-5. Performance diagnosis and optimization use $volt; native visual redesign remains on ORION.
+5. Performance diagnosis and optimization use $volt; native visual redesign defaults to RUNA.
 6. Do not recursively inspect every Pure Pets repository by default.
 
 Machine pointer: `project-brain.json`.
@@ -17,7 +17,7 @@ Machine pointer: `project-brain.json`.
 
 Consumer iOS owns the consumer experience: Objective-C/Swift UIKit architecture, layout, motion, design tokens, and local cache/presentation.
 
-Performance authority: $volt owns measured native client-side performance diagnosis, optimization and regression evidence. Firebase/backend contracts remain owned by Mission Control V3.
+Performance authority: $volt owns measured native client-side performance diagnosis, optimization and regression evidence. Use FIRECORE by default for backend work under Infra.
 
 ## Architecture Invariants
 
@@ -43,7 +43,7 @@ Use the approved local CLI shortcuts for the six named Pure Pets Debug rebuild/i
 
 ## UX Command Triggers
 
-For explicit `Apex UX` / `UXDesign Apex` requests, use the local APEX protocol and mandatory opening in the umbrella `docs/agent/ux-protocols/TRIGGER_ROUTING.md`; invoke `$apex` for that task only. For explicit `Orion UX` requests, invoke `$orion`. The local protocol documents and installed plugin skill contracts are authoritative. Preserve all supplied targets and constraints. Unqualified native UI work retains default ORION routing.
+For explicit `Apex UX` / `UXDesign Apex` requests, use the local APEX protocol and mandatory opening in the umbrella `docs/agent/ux-protocols/TRIGGER_ROUTING.md`; invoke `$apex` for that task only. For explicit `Orion UX` requests, invoke `$orion`. The local protocol documents and installed plugin skill contracts are authoritative. Preserve all supplied targets and constraints. Use RUNA by default for UI and FIRECORE for backend work under Infra.
 
 ## Freshness
 

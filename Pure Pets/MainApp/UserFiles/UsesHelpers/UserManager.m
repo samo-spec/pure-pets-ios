@@ -1485,15 +1485,13 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
         }
     }
     NSString *newPhotoURL = normalizedValues[FUUpdateKeyPhotoURL];
-    if ([newPhotoURL isKindOfClass:NSString.class] && newPhotoURL.length > 0) {
-        NSURL *candidateURL = [NSURL URLWithString:newPhotoURL];
-        if (!candidateURL) {
-            NSError *invalidPhotoURLError = [NSError errorWithDomain:FUErrorDomain
-                                                                 code:FUErrorCodeInvalidParameter
-                                                             userInfo:@{NSLocalizedDescriptionKey: @"Photo URL is invalid."}];
-            if (completion) completion(invalidPhotoURLError);
-            return;
-        }
+    NSURL *photoURL = [newPhotoURL isKindOfClass:NSString.class] && newPhotoURL.length
+        ? [NSURL URLWithString:newPhotoURL] : nil;
+    if (newPhotoURL && (![newPhotoURL isKindOfClass:NSString.class] || (newPhotoURL.length && !photoURL))) {
+        NSError *error = [NSError errorWithDomain:FUErrorDomain code:FUErrorCodeInvalidParameter
+            userInfo:@{NSLocalizedDescriptionKey:kLang(@"profile_photo_upload_failed")}];
+        if (completion) completion(error);
+        return;
     }
 
     // Prepare group dispatch to handle multiple updates
@@ -1525,52 +1523,26 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
         [newName isKindOfClass:NSString.class] &&
         newName.length > 0 &&
         ![newName isEqualToString:currentDisplayName];
-    if (shouldUpdateDisplayName) {
+    // One Auth request when a single Save changes both name and portrait.
+    // Mirror both in the tracked profile write below to avoid racing a stale
+    // display-name projection against the new photo.
+    if (shouldUpdateDisplayName || photoURL) {
         dispatch_group_enter(group);
         FIRUserProfileChangeRequest *changeReq = [authUser profileChangeRequest];
-        changeReq.displayName = newName;
-        if (!(newPhotoURL.length > 0) && preservedPhotoURL) {
-            // Defensive: keep existing photo URL while updating displayName.
-            changeReq.photoURL = preservedPhotoURL;
-        }
+        if (shouldUpdateDisplayName) changeReq.displayName = newName;
+        if (photoURL || preservedPhotoURL) changeReq.photoURL = photoURL ?: preservedPhotoURL;
         [changeReq commitChangesWithCompletion:^(NSError * _Nullable error) {
             if (error) {
                 [updateErrorLock lock];
                 if (!aggError) aggError = error;
                 [updateErrorLock unlock];
-                NSLog(@"[UserManager] Failed to update displayName: %@", error);
-            } else {
-                NSLog(@"[UserManager] DisplayName updated in Auth.");
-                [self updateUserDocumentForUID:authUser.uid
-                                        fields:@{@"UserName": newName}
-                                    completion:nil];
+                NSLog(@"[UserManager] Auth profile update failed (%ld).", (long)error.code);
+            } else if (!photoURL && !normalizedValues[@"UserName"]) {
+                // The standalone display-name API has no other profile fields.
+                [self updateUserDocumentForUID:authUser.uid fields:@{@"UserName": newName} completion:nil];
             }
             dispatch_group_leave(group);
         }];
-    }
-    // If photoURL update is requested
-    NSString *photoURLStr = normalizedValues[FUUpdateKeyPhotoURL];
-    if (photoURLStr && [photoURLStr isKindOfClass:[NSString class]]) {
-        NSURL *photoURL = [NSURL URLWithString:photoURLStr];
-        if (photoURL) {
-            dispatch_group_enter(group);
-            FIRUserProfileChangeRequest *changeReq = [authUser profileChangeRequest];
-            changeReq.photoURL = photoURL;
-            [changeReq commitChangesWithCompletion:^(NSError * _Nullable error) {
-                if (error) {
-                    [updateErrorLock lock];
-                    if (!aggError) aggError = error;
-                    [updateErrorLock unlock];
-                    NSLog(@"[UserManager] Failed to update photoURL: %@", error);
-                } else {
-                    NSLog(@"[UserManager] PhotoURL updated in Auth.");
-                    [self updateUserDocumentForUID:authUser.uid
-                                            fields:@{@"UserImageUrl": photoURLStr}
-                                        completion:nil];
-                }
-                dispatch_group_leave(group);
-            }];
-        }
     }
     // Firestore only fields (any other keys in values that are not handled above)
     NSMutableDictionary *firestoreFields = [NSMutableDictionary dictionary];
@@ -1587,6 +1559,12 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
         }
         firestoreFields[key] = normalizedValues[key];
     }
+    if (photoURL) {
+        if (shouldUpdateDisplayName && !firestoreFields[@"UserName"]) firestoreFields[@"UserName"] = newName;
+        firestoreFields[@"UserImageUrl"] = newPhotoURL;
+        firestoreFields[@"photoURL"] = newPhotoURL;
+        firestoreFields[@"photoUrl"] = newPhotoURL;
+    }
     if (firestoreFields.count > 0) {
         dispatch_group_enter(group);
         [self updateUserDocumentForUID:authUser.uid fields:firestoreFields completion:^(NSError * _Nullable error) {
@@ -1597,7 +1575,7 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
                 [updateErrorLock unlock];
                 NSLog(@"[UserManager] Firestore fields update failed: %@", error);
             } else {
-                NSLog(@"[UserManager] Firestore fields updated: %@", firestoreFields);
+                NSLog(@"[UserManager] Updated %lu profile fields.", (unsigned long)firestoreFields.count);
             }
             dispatch_group_leave(group);
         }];
@@ -1921,7 +1899,7 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
                     NSLog(@"[UserManager] Failed to get download URL: %@", error);
                     if (completion) completion(nil, error);
                 } else {
-                    NSLog(@"[UserManager] Avatar uploaded successfully. URL: %@", URL.absoluteString);
+                    NSLog(@"[UserManager] Avatar uploaded successfully.");
                     if (completion) completion(URL, nil);
                 }
             }];
@@ -2396,7 +2374,7 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
             if (error) {
                 NSLog(@"[UserManager] Failed to update document for UID %@: %@", userUID, error);
             } else {
-                NSLog(@"[UserManager] User document updated for UID %@ with fields: %@", userUID, safeFields);
+                NSLog(@"[UserManager] Updated %lu document fields.", (unsigned long)safeFields.count);
                 [strongSelf pp_syncPublicProfileForUID:userUID fields:safeFields completion:^(NSError * _Nullable publicProfileError) {
                     if (publicProfileError) {
                         NSLog(@"[UserManager] Public profile mirror update failed for UID %@: %@",

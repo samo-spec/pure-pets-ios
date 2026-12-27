@@ -12,7 +12,6 @@
 #import "PPSelectOptionViewController.h"
 #import "SettingVC.h"
 #import "PPPetProfilesViewController.h"
-#import "PPModernAvatarRenderer.h"
 #import "UIImageView+YYWebImage.h"
 #import "PPRootTabBarController.h"
 #import "PPFirebaseSessionBridge.h"
@@ -141,9 +140,12 @@ static CGFloat PPProfileBottomBarClearance(void) {
 @property (nonatomic, assign) BOOL didLoadPetCount;
 @property (nonatomic, strong) UIButton *profileSaveAction;
 @property (nonatomic, strong) RoundedImageViewWithShadow *avatarIMV;
-@property (nonatomic, weak) PPPeekabooAvatarView *loadingAvatar;
+// Only a received catalog URL bypasses the personal-image upload at Save.
+@property (nonatomic, copy, nullable) NSURL *pendingPresetURL;
+@property (nonatomic, copy, nullable) NSString *pendingAvatarOwnerID;
 @property (nonatomic, strong) UIButton *addPhotoBtn;
 @property (nonatomic, strong, nullable) UIImage *pendingAvatarImage;
+@property (nonatomic, assign) NSUInteger avatarSelectionID;
 @property (nonatomic, strong) NSMutableSet<NSString *> *animatedCellKeys;
 @property (nonatomic, assign) BOOL needsProfileEntranceAnimation;
 @property (nonatomic, assign) BOOL isRunningProfileEntranceAnimation;
@@ -853,6 +855,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
     [self setformDataArray:@(self.selectedCountry.ID) forKey:@"CountryID"];
     [self pp_captureProfileDraftBaseline];
     self.pendingAvatarImage = nil;
+    self.pendingPresetURL = nil;
+    self.pendingAvatarOwnerID = nil;
     self.suppressEditTracking = NO;
     [self pp_refreshAvatarImageView];
     [self.tableView reloadData];
@@ -871,51 +875,32 @@ static CGFloat PPProfileBottomBarClearance(void) {
     return [self pp_trimmedString:PPCurrentUser.FirstName] ?: @"";
 }
 
-- (PPPeekabooAvatarView *)pp_installPeekabooAvatarPlaceholder
+- (NSURL *)pp_storedAvatarURL
 {
-    [self.loadingAvatar removeFromSuperview];
-    PPPeekabooAvatarView *peekaboo = [[PPPeekabooAvatarView alloc] initWithName:[self pp_avatarPlaceholderDisplayName]];
-    peekaboo.frame = self.avatarIMV.imageView.bounds;
-    peekaboo.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.avatarIMV.imageView addSubview:peekaboo];
-    self.loadingAvatar = peekaboo;
-    return peekaboo;
+    NSURL *url = PPCurrentUser.UserImageUrl;
+    if (url.absoluteString.length) return url;
+    FIRUser *account = [FIRAuth auth].currentUser;
+    return [account.uid isEqualToString:PPCurrentUser.ID] ? account.photoURL : nil;
 }
 
 - (void)pp_refreshAvatarImageView
 {
-    [self.loadingAvatar removeFromSuperview];
+    UIImageView *view = self.avatarIMV.imageView;
     [self.avatarIMV.imageView cancelCurrentImageRequest];
     if ([self pp_isRenderableAvatarImage:self.pendingAvatarImage]) {
-        self.avatarIMV.imageView.image = self.pendingAvatarImage;
+        view.image = self.pendingAvatarImage;
         return;
     }
-    self.avatarIMV.imageView.image = nil;
-    NSURL *avatarURL = PPCurrentUser.UserImageUrl;
-    if (avatarURL.absoluteString.length == 0) {
-        avatarURL = [FIRAuth auth].currentUser.photoURL;
-    }
-    PPPeekabooAvatarView *loading = [self pp_installPeekabooAvatarPlaceholder];
-    if (avatarURL.absoluteString.length > 0) {
-        __weak typeof(self) weakSelf = self;
-        [self.avatarIMV.imageView setImageWithURL:avatarURL
-                                    placeholder:nil
-                                        options:(UIAccessibilityIsReduceMotionEnabled() ? 0 : YYWebImageOptionSetImageWithFadeAnimation)
-                                       progress:nil
-                                      transform:nil
-                                     completion:^(UIImage *image, NSURL *url, YYWebImageFromType from,
-                                                  YYWebImageStage stage, NSError *error) {
-            (void)url;
-            (void)from;
-            if (stage == YYWebImageStageProgress) return;
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if ([strongSelf pp_isRenderableAvatarImage:image] && !error) {
-                [loading removeFromSuperview];
-            } else {
-                strongSelf.avatarIMV.imageView.image = nil;
-            }
-        }];
-    }
+    UIImage *fallback = [UIImage imageNamed:@"UserAvatarBerry"];
+    view.image = fallback;
+    NSURL *avatarURL = [self pp_storedAvatarURL];
+    if (!avatarURL.absoluteString.length) return;
+    [view setImageWithURL:avatarURL
+              placeholder:fallback
+                  options:(UIAccessibilityIsReduceMotionEnabled() ? 0 : YYWebImageOptionSetImageWithFadeAnimation)
+                 progress:nil
+                transform:nil
+               completion:nil];
 }
 
 #pragma mark - Draft / Dirty State
@@ -956,8 +941,9 @@ static CGFloat PPProfileBottomBarClearance(void) {
 {
     BOOL hasChanges = [self pp_hasPendingProfileChanges];
     self.showingSave = hasChanges;
-    self.headerDraftStatusLabel.text = kLang(self.isSavingProfile ? @"Saving" :
-        (hasChanges ? @"profile_workspace_unsaved" : @"profile_workspace_no_changes"));
+    NSString *statusKey = hasChanges ? @"profile_workspace_unsaved" : @"profile_workspace_no_changes";
+    if (self.pendingPresetURL) statusKey = @"profile_avatar_draft_hint";
+    self.headerDraftStatusLabel.text = kLang(self.isSavingProfile ? @"Saving" : statusKey);
     self.headerDraftStatusLabel.textColor = hasChanges ? [UIColor ppAccentText] : UIColor.secondaryLabelColor;
     if (hasChanges && !self.isSavingProfile) {
         if (!self.profileSaveAction) [self pp_showSaveButton];
@@ -1056,6 +1042,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)pp_setProfileSaving:(BOOL)isSaving
 {
+    if (isSaving) self.avatarSelectionID++;
     self.isSavingProfile = isSaving;
     self.navigationItem.rightBarButtonItem = nil;
     self.navigationItem.leftBarButtonItem = nil;
@@ -1282,7 +1269,6 @@ static CGFloat PPProfileBottomBarClearance(void) {
     NSString *displayHandle = handle.length > 0 && ![handle hasPrefix:@"@"] ? [@"@" stringByAppendingString:handle] : handle;
     if (![self.headerHandleLabel.text isEqualToString:displayHandle]) self.headerHandleLabel.text = displayHandle;
     self.headerHandleLabel.hidden = handle.length == 0 || [handle caseInsensitiveCompare:fullName] == NSOrderedSame;
-    [self.loadingAvatar setName:[self pp_avatarPlaceholderDisplayName]];
     [self pp_refreshProfileWorkspaceShortcuts];
 }
 
@@ -2046,17 +2032,39 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)didTapAddPhoto
 {
-    UIImage *current = [self pp_isRenderableAvatarImage:self.pendingAvatarImage]
-        ? self.pendingAvatarImage
-        : (self.loadingAvatar.superview == nil ? self.avatarIMV.imageView.image : nil);
-    if (![self pp_isRenderableAvatarImage:current]) current = nil;
-    BOOL hasPhoto = current != nil || PPCurrentUser.UserImageUrl.absoluteString.length > 0 ||
-        [FIRAuth auth].currentUser.photoURL.absoluteString.length > 0;
+    if (![self pp_canChooseAvatarPhoto] || self.presentedViewController) return;
+    // Reopening the menu supersedes any earlier library download.
+    self.avatarSelectionID++;
+    UIImage *current = self.pendingAvatarImage ?: self.avatarIMV.imageView.image;
+    // Berry is a visual fallback. It never makes an empty profile removable.
+    BOOL hasPhoto = self.pendingAvatarImage != nil || [self pp_storedAvatarURL].absoluteString.length > 0;
     [PPAvatarPhotoActionSheet presentFrom:self
                                 subject:PPAvatarPhotoSubjectUser
                            previewImage:current
                         placeholderName:[self pp_avatarPlaceholderDisplayName]
                                hasPhoto:hasPhoto];
+}
+
+- (void)pp_chooseUserAvatar
+{
+    FIRUser *auth = [FIRAuth auth].currentUser;
+    NSString *owner = [auth.uid copy];
+    if (!owner.length || auth.isAnonymous || ![PPCurrentUser.ID isEqualToString:owner]) {
+        [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:kLang(@"PleaseRegister")];
+        return;
+    }
+    self.avatarSelectionID++;
+    NSUInteger selection = self.avatarSelectionID;
+    NSURL *url = self.pendingAvatarImage ? self.pendingPresetURL : [self pp_storedAvatarURL];
+    __weak typeof(self) weakSelf = self;
+    [PPUserAvatarPickerController presentFrom:self currentURL:url preview:self.avatarIMV.imageView.image
+                                   completion:^(UIImage *image, NSURL *presetURL) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || !self.viewIfLoaded.window || selection != self.avatarSelectionID ||
+            ![self pp_canChooseAvatarPhoto] || ![owner isEqualToString:[FIRAuth auth].currentUser.uid] ||
+            ![owner isEqualToString:PPCurrentUser.ID] || ![self pp_isRenderableAvatarImage:image]) return;
+        [self pp_stageAvatar:image presetURL:presetURL];
+    }];
 }
 
 - (void)pp_confirmAvatarRemoval
@@ -2086,6 +2094,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
     BOOL hasStoredPhoto = PPCurrentUser.UserImageUrl.absoluteString.length > 0 || auth.photoURL.absoluteString.length > 0;
     if (!hasStoredPhoto) {
         self.pendingAvatarImage = nil;
+        self.pendingPresetURL = nil;
+        self.pendingAvatarOwnerID = nil;
         [self pp_refreshAvatarImageView];
         [self markFormAsEdited];
         return;
@@ -2108,6 +2118,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
             }
             // Do not reset the other unsaved profile fields.
             self.pendingAvatarImage = nil;
+            self.pendingPresetURL = nil;
+            self.pendingAvatarOwnerID = nil;
             [self pp_refreshAvatarImageView];
             [self markFormAsEdited];
             if ([self.delegate respondsToSelector:@selector(refereshAvatar)]) {
@@ -2126,7 +2138,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
            image.size.height > 0.0;
 }
 
-- (void)pp_processPickedAvatarImage:(UIImage *)image error:(NSError *)error
+- (void)pp_processPickedAvatarImage:(UIImage *)image error:(NSError *)error selectionID:(NSUInteger)selectionID
 {
     if (error) {
         NSLog(@"Profile avatar picker failed: %@", error.localizedDescription ?: @"Unknown error");
@@ -2139,7 +2151,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     }
 
     PPDispatchMain(^{
-        [self handlePickedImage:image];
+        if (selectionID == self.avatarSelectionID) [self handlePickedImage:image];
     });
 }
 
@@ -2149,6 +2161,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         return;
     }
 
+    NSUInteger selectionID = self.avatarSelectionID;
     __weak typeof(self) weakSelf = self;
     if ([itemProvider canLoadObjectOfClass:UIImage.class]) {
         [itemProvider loadObjectOfClass:UIImage.class completionHandler:^(id<NSItemProviderReading>  _Nullable object, NSError * _Nullable error) {
@@ -2157,7 +2170,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
                 return;
             }
             UIImage *image = [object isKindOfClass:UIImage.class] ? (UIImage *)object : nil;
-            [self pp_processPickedAvatarImage:image error:error];
+            [self pp_processPickedAvatarImage:image error:error selectionID:selectionID];
         }];
         return;
     }
@@ -2171,7 +2184,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
             }
 
             UIImage *image = data.length > 0 ? [UIImage imageWithData:data] : nil;
-            [self pp_processPickedAvatarImage:image error:error];
+            [self pp_processPickedAvatarImage:image error:error selectionID:selectionID];
         }];
     }
 }
@@ -2216,17 +2229,18 @@ static CGFloat PPProfileBottomBarClearance(void) {
                    withRect:(CGRect)cropRect
                       angle:(NSInteger)angle
 {
-    [self updateAvatar:image];
+    [self pp_stageAvatar:image presetURL:nil];
     [cropViewController dismissViewControllerAnimated:YES completion:nil];
 }
 
-- (void)updateAvatar:(UIImage *)image
+- (void)pp_stageAvatar:(UIImage *)image presetURL:(nullable NSURL *)presetURL
 {
     [UIView transitionWithView:self.avatarIMV
-                      duration:0.3
+                      duration:UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.18
                        options:UIViewAnimationOptionTransitionCrossDissolve
                     animations:^{
-        [self.loadingAvatar removeFromSuperview];
+        self.pendingAvatarOwnerID = [PPCurrentUser.ID copy];
+        self.pendingPresetURL = presetURL;
         [self.avatarIMV.imageView cancelCurrentImageRequest];
         self.pendingAvatarImage = image;
         self.avatarIMV.imageView.image = image;
@@ -2247,7 +2261,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
     }
 
     FIRUser *authUser = [FIRAuth auth].currentUser;
-    if (!authUser.uid.length) {
+    if (!authUser.uid.length || ![authUser.uid isEqualToString:PPCurrentUser.ID] ||
+        (self.pendingAvatarImage && ![self.pendingAvatarOwnerID isEqualToString:authUser.uid])) {
         [PPAlertHelper showErrorIn:self title:kLang(@"PleaseRegister") subtitle:@""];
         return;
     }
@@ -2388,6 +2403,13 @@ static CGFloat PPProfileBottomBarClearance(void) {
     __block BOOL didCompleteSave = NO;
     void (^commitUpdates)(void) = ^{
         if (didCompleteSave) return;
+        if (![authUser.uid isEqualToString:[FIRAuth auth].currentUser.uid] ||
+            ![authUser.uid isEqualToString:PPCurrentUser.ID]) {
+            didCompleteSave = YES;
+            [weakSelf pp_setProfileSaving:NO];
+            [PPHUD dismiss];
+            return;
+        }
         [UsrMgr updateCurrentUserProfileWithValues:updates completion:^(NSError * _Nullable error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) self = weakSelf;
@@ -2399,6 +2421,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
                 [self pp_setProfileSaving:NO];
                 [PPHUD dismiss];
 
+                if (![authUser.uid isEqualToString:[FIRAuth auth].currentUser.uid] ||
+                    ![authUser.uid isEqualToString:PPCurrentUser.ID]) return;
                 if (error) {
                     NSLog(@"Profile update failed: %@", error.localizedDescription);
                     [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:error.localizedDescription ?: @""];
@@ -2445,7 +2469,10 @@ static CGFloat PPProfileBottomBarClearance(void) {
                               subtitle:kLang(@"save_timeout_message")];
         });
 
-        if (self.pendingAvatarImage) {
+        if (self.pendingPresetURL.absoluteString.length > 0) {
+            updates[FUUpdateKeyPhotoURL] = self.pendingPresetURL.absoluteString;
+            updates[@"UserImageUrl"] = self.pendingPresetURL.absoluteString;
+        } else if (self.pendingAvatarImage) {
             [self uploadAvatar:self.pendingAvatarImage forUserID:authUser.uid completion:^(NSURL * _Nullable url, NSError * _Nullable err) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) self = weakSelf;

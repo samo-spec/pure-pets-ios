@@ -4,8 +4,9 @@
 //
 
 #import "PPCompleteProfileVC.h"
-#import "PPPermissionHelper.h"
-#import "PPModernAvatarRenderer.h"
+#import "PPAvatarPhotoActionSheet.h"
+#import "UIImageView+YYWebImage.h"
+#import <Pure_Pets-Swift.h>
 #import "PPProfileTextFieldCell.h"
 #import "PPProfilePhoneCell.h"
 #import "PPProfileTextViewCell.h"
@@ -228,6 +229,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 @interface PPCompleteProfileVC ()
 <
+    PPAvatarPhotoActionDelegate,
     UIAdaptivePresentationControllerDelegate,
     UITableViewDelegate,
     UITableViewDataSource,
@@ -256,7 +258,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 @property (nonatomic, strong) UILabel *completionCountLabel;
 @property (nonatomic, strong) UIImageView *avatarIMV;
 @property (nonatomic, strong) UIButton *addPhotoBtn;
-@property (nonatomic, strong) UIImage *avatarPlaceholderImage;
+@property (nonatomic, copy, nullable) NSURL *pendingPresetURL;
+@property (nonatomic, assign) NSUInteger avatarSelectionID;
 @property (nonatomic, strong) UIImage *pendingAvatarImage;
 
 @property (nonatomic, copy) NSString *draftUserName;
@@ -735,24 +738,29 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [self.view setNeedsLayout];
 }
 
+- (NSURL *)pp_storedAvatarURL
+{
+    NSURL *url = self.editingUser.UserImageUrl;
+    if (url.absoluteString.length) return url;
+    FIRUser *account = [FIRAuth auth].currentUser;
+    return [self.editingUser.ID isEqualToString:account.uid] ? account.photoURL : nil;
+}
+
 - (void)pp_refreshAvatarImageView
 {
+    [self.avatarIMV cancelCurrentImageRequest];
     if (self.pendingAvatarImage) {
         self.avatarIMV.image = self.pendingAvatarImage;
         return;
     }
 
-    NSString *avatarURL = [self pp_trimmedString:self.editingUser.UserImageUrl.absoluteString];
-    if (avatarURL.length > 0) {
-        [GM setImageFromUrlString:avatarURL
-                        imageView:self.avatarIMV
-                          phImage:@"person.crop.circle.fill"];
-        return;
-    }
-
-    self.avatarPlaceholderImage = [PPModernAvatarRenderer avatarImageForName:(self.draftUserName ?: self.editingUser.UserName)
-                                                                        size:90.0];
-    self.avatarIMV.image = self.avatarPlaceholderImage;
+    UIImage *fallback = [UIImage imageNamed:@"UserAvatarBerry"];
+    self.avatarIMV.image = fallback;
+    NSURL *url = [self pp_storedAvatarURL];
+    if (!url.absoluteString.length) return;
+    [self.avatarIMV setImageWithURL:url placeholder:fallback
+                          options:(UIAccessibilityIsReduceMotionEnabled() ? 0 : YYWebImageOptionSetImageWithFadeAnimation)
+                         progress:nil transform:nil completion:nil];
 }
 
 - (NSString *)pp_verifiedDraftPhone
@@ -2224,37 +2232,45 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 - (void)pp_commitProfileUpdates:(NSMutableDictionary<NSString *, id> *)updates authUID:(NSString *)authUID
 {
+    if (!authUID.length || ![authUID isEqualToString:[FIRAuth auth].currentUser.uid] ||
+        (self.pendingAvatarImage && ![self.editingUser.ID isEqualToString:authUID])) {
+        [self pp_presentSessionExpiredRecoveryAfterEmailChange:NO];
+        return;
+    }
+    self.avatarSelectionID++;
     [self pp_setSaving:YES];
     [PPHUD showLoading:kLang(@"Saving")];
 
     __weak typeof(self) weakSelf = self;
     __block BOOL didCompleteWrite = NO;
+    // Include a personal photo upload in the same timeout as the profile write.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (didCompleteWrite) return;
+        didCompleteWrite = YES;
+        __strong typeof(weakSelf) timeoutSelf = weakSelf;
+        if (!timeoutSelf) return;
+        [timeoutSelf pp_setSaving:NO];
+        [PPHUD dismiss];
+        timeoutSelf.keepProfileOpenAfterEmailSave = NO;
+        timeoutSelf.emailToVerifyAfterProfileSave = nil;
+        [timeoutSelf pp_presentAlertWithTitle:kLang(@"StatusSaveFailed")
+                                      message:kLang(@"save_timeout_message")];
+    });
     void (^performUserUpdate)(void) = ^{
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || didCompleteWrite) {
             return;
         }
 
         if (![authUID isEqualToString:[FIRAuth auth].currentUser.uid]) {
+            didCompleteWrite = YES;
             [self pp_setSaving:NO];
             [PPHUD dismiss];
             self.keepProfileOpenAfterEmailSave = NO;
             self.emailToVerifyAfterProfileSave = nil;
             return;
         }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25.0 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            if (didCompleteWrite) return;
-            didCompleteWrite = YES;
-            __strong typeof(weakSelf) timeoutSelf = weakSelf;
-            if (!timeoutSelf) return;
-            [timeoutSelf pp_setSaving:NO];
-            [PPHUD dismiss];
-            timeoutSelf.keepProfileOpenAfterEmailSave = NO;
-            timeoutSelf.emailToVerifyAfterProfileSave = nil;
-            [timeoutSelf pp_presentAlertWithTitle:kLang(@"StatusSaveFailed")
-                                          message:kLang(@"save_timeout_message")];
-        });
         [UsrMgr updateCurrentUserProfileWithValues:updates completion:^(NSError * _Nullable error) {
             PPCompleteProfileDispatchMain(^{
                 __strong typeof(weakSelf) self = weakSelf;
@@ -2265,6 +2281,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
                 [self pp_setSaving:NO];
                 [PPHUD dismiss];
 
+                if (![authUID isEqualToString:[FIRAuth auth].currentUser.uid]) return;
                 if (error) {
                     self.keepProfileOpenAfterEmailSave = NO;
                     self.emailToVerifyAfterProfileSave = nil;
@@ -2274,13 +2291,18 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
                 }
 
                 [self pp_applyCommittedUpdates:updates toUser:self.editingUser];
+                self.pendingPresetURL = nil;
+                self.pendingAvatarImage = nil;
                 __block BOOL didCompleteReload = NO;
                 void (^finishProfileReload)(UserModel * _Nullable, NSError * _Nullable) =
                     ^(UserModel * _Nullable user, NSError * _Nullable reloadError) {
                     PPCompleteProfileDispatchMain(^{
                         if (didCompleteReload) return;
                         didCompleteReload = YES;
-                        UserModel *resolvedUser = user ?: UsrMgr.currentUser ?: self.editingUser;
+                        if (![authUID isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+                        UserModel *resolvedUser = user ?: UsrMgr.currentUser;
+                        if (![resolvedUser.ID isEqualToString:authUID]) resolvedUser = self.editingUser;
+                        if (![resolvedUser.ID isEqualToString:authUID]) return;
                         if (resolvedUser) {
                             [self pp_applyCommittedUpdates:updates toUser:resolvedUser];
                             self.editingUser = resolvedUser;
@@ -2329,16 +2351,26 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         }];
     };
 
-    if (self.pendingAvatarImage) {
+    if (self.pendingPresetURL.absoluteString.length > 0) {
+        updates[FUUpdateKeyPhotoURL] = self.pendingPresetURL.absoluteString;
+        updates[@"UserImageUrl"] = self.pendingPresetURL.absoluteString;
+    } else if (self.pendingAvatarImage) {
         [self pp_uploadAvatar:self.pendingAvatarImage forUserID:authUID completion:^(NSURL * _Nullable url, NSError * _Nullable error) {
             PPCompleteProfileDispatchMain(^{
-                if (url.absoluteString.length > 0) {
-                    updates[FUUpdateKeyPhotoURL] = url.absoluteString;
-                    updates[@"UserImageUrl"] = url.absoluteString;
-                    updates[@"photoURL"] = url.absoluteString;
-                } else if (error) {
-                    NSLog(@"[PPCompleteProfileVC] Avatar upload failed, continuing profile save: %@", error.localizedDescription);
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self || didCompleteWrite) return;
+                if (error || !url.absoluteString.length) {
+                    didCompleteWrite = YES;
+                    [self pp_setSaving:NO];
+                    [PPHUD dismiss];
+                    self.keepProfileOpenAfterEmailSave = NO;
+                    self.emailToVerifyAfterProfileSave = nil;
+                    [self pp_presentAlertWithTitle:kLang(@"StatusSaveFailed")
+                                          message:kLang(@"profile_photo_upload_failed")];
+                    return;
                 }
+                updates[FUUpdateKeyPhotoURL] = url.absoluteString;
+                updates[@"UserImageUrl"] = url.absoluteString;
                 performUserUpdate();
             });
         }];
@@ -2440,80 +2472,51 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 #pragma mark - Avatar Picker
 
+- (BOOL)pp_canChooseAvatarPhoto
+{
+    return !self.isSavingProfile && [self.editingUser.ID isEqualToString:[FIRAuth auth].currentUser.uid];
+}
+
 - (void)didTapAddPhoto
 {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil
-                                                                   message:nil
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    if (![self pp_canChooseAvatarPhoto] || self.presentedViewController) return;
+    self.avatarSelectionID++;
+    [PPAvatarPhotoActionSheet presentFrom:self subject:PPAvatarPhotoSubjectUser
+                             previewImage:self.pendingAvatarImage ?: self.avatarIMV.image
+                          placeholderName:self.draftUserName ?: @""
+                                 hasPhoto:self.pendingAvatarImage != nil];
+}
 
-    if ([UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypeCamera]) {
-        [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"Camera")
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) {
-            [self openCamera];
+- (void)pp_chooseUserAvatar
+{
+    NSUInteger selection = self.avatarSelectionID;
+    NSURL *url = self.pendingAvatarImage ? self.pendingPresetURL : [self pp_storedAvatarURL];
+    __weak typeof(self) weakSelf = self;
+    [PPUserAvatarPickerController presentFrom:self currentURL:url preview:self.avatarIMV.image
+                                   completion:^(UIImage *image, NSURL *presetURL) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self.viewIfLoaded.window || ![self pp_canChooseAvatarPhoto] ||
+            selection != self.avatarSelectionID) return;
+        [self pp_stageAvatar:image presetURL:presetURL];
+    }];
+}
+
+// Setup owns only an unsaved choice. Discarding it must never delete an
+// existing account photo or write to Firebase.
+- (void)pp_confirmAvatarRemoval
+{
+    if (!self.pendingAvatarImage || ![self pp_canChooseAvatarPhoto]) return;
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:kLang(@"profile_photo_remove")
+        message:kLang(@"profile_photo_discard_confirm") preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:kLang(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [confirm addAction:[UIAlertAction actionWithTitle:kLang(@"profile_photo_remove")
+        style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+            weakSelf.pendingPresetURL = nil;
+            weakSelf.pendingAvatarImage = nil;
+            [weakSelf pp_refreshAvatarImageView];
         }]];
-    }
-
-    [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"Photo_Library")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [self openPhotoPicker];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"Cancel")
-                                              style:UIAlertActionStyleCancel
-                                            handler:nil]];
-
-    sheet.popoverPresentationController.sourceView = self.addPhotoBtn ?: self.avatarIMV;
-    sheet.popoverPresentationController.sourceRect = (self.addPhotoBtn ?: self.avatarIMV).bounds;
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-
-- (void)openPhotoPicker
-{
-    if (@available(iOS 14.0, *)) {
-        PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
-        config.filter = [PHPickerFilter imagesFilter];
-        config.selectionLimit = 1;
-
-        PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
-        picker.delegate = self;
-        [self presentViewController:picker animated:YES completion:nil];
-        return;
-    }
-
-    [self openLegacyPicker];
-}
-
-- (void)openLegacyPicker
-{
-    [PPPermissionHelper requestPhotoLibraryPermissionFromViewController:self completion:^(BOOL granted) {
-        if (!granted) {
-            return;
-        }
-
-        UIImagePickerController *picker = [[UIImagePickerController alloc] init];
-        picker.delegate = self;
-        picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
-        [self presentViewController:picker animated:YES completion:nil];
-    }];
-}
-
-- (void)openCamera
-{
-    if (![UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypeCamera]) {
-        return;
-    }
-
-    [PPPermissionHelper requestCameraPermissionFromViewController:self completion:^(BOOL granted) {
-        if (!granted) {
-            return;
-        }
-        UIImagePickerController *picker = [[UIImagePickerController alloc] init];
-        picker.delegate = self;
-        picker.sourceType = UIImagePickerControllerSourceTypeCamera;
-        [self presentViewController:picker animated:YES completion:nil];
-    }];
+    [self presentViewController:confirm animated:YES completion:nil];
 }
 
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results
@@ -2527,9 +2530,11 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     NSItemProvider *provider = result.itemProvider;
     if ([provider canLoadObjectOfClass:UIImage.class]) {
         __weak typeof(self) weakSelf = self;
+        NSUInteger selection = self.avatarSelectionID;
         [provider loadObjectOfClass:UIImage.class completionHandler:^(__kindof id<NSItemProviderReading> object, NSError *error) {
             PPCompleteProfileDispatchMain(^{
                 __strong typeof(weakSelf) self = weakSelf;
+                if (selection != self.avatarSelectionID || ![self pp_canChooseAvatarPhoto]) return;
                 UIImage *image = [object isKindOfClass:UIImage.class] ? (UIImage *)object : nil;
                 [self handlePickedImage:image];
             });
@@ -2562,16 +2567,19 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
                    withRect:(CGRect)cropRect
                       angle:(NSInteger)angle
 {
-    [self updateAvatar:image];
+    [self pp_stageAvatar:image presetURL:nil];
     [cropViewController dismissViewControllerAnimated:YES completion:nil];
 }
 
-- (void)updateAvatar:(UIImage *)image
+- (void)pp_stageAvatar:(UIImage *)image presetURL:(nullable NSURL *)presetURL
 {
     if (![self pp_isRenderableAvatarImage:image]) {
         return;
     }
 
+    if (![self pp_canChooseAvatarPhoto]) return;
+    [self.avatarIMV cancelCurrentImageRequest];
+    self.pendingPresetURL = presetURL;
     self.pendingAvatarImage = image;
     [UIView transitionWithView:self.avatarIMV
                       duration:(UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.28)

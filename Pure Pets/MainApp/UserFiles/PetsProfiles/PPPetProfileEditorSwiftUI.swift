@@ -122,6 +122,7 @@ final class PPPetProfileEditorStore: ObservableObject {
     @Published var selectedImage: UIImage?
     @Published var remoteImage: UIImage?
     @Published var isRemoteImageLoading = false
+    @Published var cancelPhotoLoad: (() -> Void)? = nil
     @Published private(set) var isSaving: Bool
     @Published private(set) var saveSucceeded: Bool
 
@@ -590,6 +591,18 @@ private struct PPPetEditorNavigationBar: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    private var saveButtonTitle: String {
+        if store.cancelPhotoLoad != nil { return PPPetLang("pet_editor_loading_photo") }
+        if store.isSaving { return PPPetLang("please_wait") }
+        return PPPetLang(store.saveSucceeded ? "Done" : "Save")
+    }
+
+    private var saveButtonHint: String {
+        guard store.cancelPhotoLoad == nil else { return "" }
+        return PPPetLang(store.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "pet_editor_name_hint" : "pet_editor_save_hint")
+    }
+
     private var title: some View {
         Text(PPPetLang("passportTitle"))
             .font(PPPetProfileFont.headline())
@@ -601,16 +614,16 @@ private struct PPPetEditorNavigationBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.backward")
+                Button(action: store.cancelPhotoLoad ?? onBack) {
+                    Image(systemName: store.cancelPhotoLoad == nil ? "chevron.backward" : "xmark")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Color.ppTextPrimary)
                         .frame(width: 44, height: 44)
                         .ppNavigationControlSurface()
                 }
                 .buttonStyle(PPPetProfilePressStyle())
-                .disabled(store.isSaving || store.saveSucceeded)
-                .accessibilityLabel(PPPetLang("Back"))
+                .disabled((store.isSaving && store.cancelPhotoLoad == nil) || store.saveSucceeded)
+                .accessibilityLabel(PPPetLang(store.cancelPhotoLoad == nil ? "Back" : "pet_editor_cancel_photo_load"))
 
                 if !dynamicTypeSize.isAccessibilitySize {
                     title.frame(maxWidth: .infinity, alignment: .leading)
@@ -626,7 +639,7 @@ private struct PPPetEditorNavigationBar: View {
                             Image(systemName: "checkmark")
                                 .accessibilityHidden(true)
                         }
-                        Text(PPPetLang(store.isSaving ? "please_wait" : store.saveSucceeded ? "Done" : "Save"))
+                        Text(saveButtonTitle)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .font(PPPetProfileFont.medium())
@@ -639,8 +652,7 @@ private struct PPPetEditorNavigationBar: View {
                 .buttonStyle(PPPetProfilePressStyle())
                 .disabled(!store.canSave)
                 .accessibilityIdentifier("petEditor.save")
-                .accessibilityHint(PPPetLang(store.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "pet_editor_name_hint" : "pet_editor_save_hint"))
+                .accessibilityHint(saveButtonHint)
             }
             if dynamicTypeSize.isAccessibilitySize { title }
         }

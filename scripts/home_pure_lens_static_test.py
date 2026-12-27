@@ -39,6 +39,8 @@ class HomePureLensContract(unittest.TestCase):
         self.assertIn("typeSize.isAccessibilitySize", self.card)
         self.assertIn("ViewThatFits(in: .horizontal)", self.card)
         self.assertIn("accessibilityInputLabels", self.card)
+        self.assertIn("opening && showsPortrait", self.card)
+        self.assertIn("minimumPortraitWidth", self.card)
         for key in ("pure_lens_account_title",
                     "home_pure_lens_subtitle", "home_pure_lens_action", "home_pure_lens_a11y"):
             self.assertIn(f'Language.get("{key}"', self.card)
@@ -49,19 +51,18 @@ class HomePureLensContract(unittest.TestCase):
         self.assertTrue(any(item.get("filename") == "falcon.jpg" for item in images))
         self.assertTrue((imageset / "falcon.jpg").is_file())
 
-    def test_solid_surface_and_home_palette(self):
-        for token in ("static let accent = Color.ppPrimary", "static let lightSurface = Color.white",
-                      "static let darkSurface = Color.ppSurfaceElevated", "shape.fill(Color.ppSurfaceElevated)",
-                      "isDark ? HomeLensPalette.darkSurface : HomeLensPalette.lightSurface",
-                      "contrast == .increased", "reduceTransparency", "HomeVisualTokens.cardCorner"):
+    def test_portrait_preserves_legible_copy_and_home_palette(self):
+        for token in ("static let accent = Color.ppPrimary", "shape.fill(surface)",
+                      "scheme == .dark ? HomeLensPalette.darkSurface : .white",
+                      "contrast == .increased", "highContrast || reduceTransparency",
+                      "HomeVisualTokens.cardCorner", "HomeVisualTokens.minimumTouchTarget"):
             self.assertIn(token, self.card)
-        for token in ("14606B", "91D5DD", "E8F4F5", "102C35"):
-            self.assertNotIn(token, self.card)
         self.assertEqual(self.card.count("strokeBorder("), 1)
 
     def test_camera_cue_stays_with_copy_in_one_button(self):
-        copy = self.card.split("private var copyAndAction: some View", 1)[1].split("private var titleBlock", 1)[0]
-        self.assertIn("titleBlock", copy)
+        copy = self.card.split("private var copyAndAction: some View", 1)[1].split("private var cameraAction", 1)[0]
+        self.assertIn("Text(verbatim: title)", copy)
+        self.assertIn("Text(verbatim: purpose)", copy)
         self.assertIn("cameraAction", copy)
         self.assertIn('Image(systemName: "camera")', self.card)
         self.assertIn("Text(verbatim: openCamera)", self.card)
@@ -70,24 +71,45 @@ class HomePureLensContract(unittest.TestCase):
         self.assertNotIn("cameraFooter", self.card)
         self.assertNotIn("chevron.forward", self.card)
 
-    def test_focus_strip_above_copy(self):
-        self.assertLess(self.card.index("if !typeSize.isAccessibilitySize"), self.card.index("if typeSize >= .xxLarge"))
-        for cue in ("HomeLensFocusStrip", "HomeLensFocusBrackets()", "HomeLensEyeReticle()",
-                    "HomeLensVernierTicks()", "marker.rotationEffect", "contactX"):
+    def test_split_focus_uses_one_crop_and_a_logical_shutter(self):
+        for cue in ("if showsPortrait", "HomeLensSplitFocus(", "HomeLensFocusBrackets()",
+                    r".environment(\.layoutDirection, .leftToRight)", "photo.offset(x: delta)",
+                    "photo.offset(x: -delta)", "ticks(unit: unit)", "contactX", "shutterInk"):
             self.assertIn(cue, self.card)
-        self.assertNotIn("HomeLensSplitLayout", self.card)
+        self.assertEqual(self.card.count('Image(decorative: "homeLensFalcon")'), 1)
         self.assertNotIn(".lineLimit(1)", self.card)
 
+    def test_idle_refocus_repeats_without_activating_the_camera(self):
+        tap = self.card.split("Button {", 1)[1].split("} label:", 1)[0]
+        self.assertIn("action()", tap)
+        self.assertEqual(self.card.count("action()"), 1)
+        self.assertNotIn("Task.sleep", tap)
+        self.assertIn("!wasDragging", tap)
+        focus = self.card.split("private func playFocus()", 1)[1].split("private func waitForFocus", 1)[0]
+        loop = focus.split("while !Task.isCancelled && liveOpticsActive", 1)[1]
+        self.assertIn("var reportFirstFocus = !motionAlreadyPlayed", focus)
+        self.assertLess(loop.index("reportFirstFocus = false"), loop.index("onMotionSettled()"))
+        self.assertLess(loop.index("focus = 1"), loop.index("focus = 0"))
+        self.assertLess(loop.index("focus = 0"), loop.index("await waitForFocus(2.0)"))
+        self.assertIn("HomeLensSplitFocus: View, Animatable", self.card)
+        self.assertIn("var animatableData: CGFloat", self.card)
+        self.assertNotIn("impactOccurred", focus)
+        self.assertIn(".onDisappear(perform: settleWithoutAnimation)", self.card)
+        self.assertIn("try await Task.sleep", self.card)
+
     def test_motion_is_bounded_and_accessible(self):
-        for token in ("isPressed && !reduceMotion", "reduceMotion ? nil :",
+        for token in ("!reduceMotion", "!voiceOverEnabled", "!switchControlEnabled", "!lowPowerMode",
+                      "reduceMotion ? nil :", "isInViewport && !scrollActive && drag == nil",
+                      "showsPortrait && !isPressed && !opening", "onGeometryChange",
+                      "proxy.bounds(of: .scrollView)", "proxy.frame(in: .global).intersection(screen)",
                       ".allowsHitTesting(false)", "homeVerticalScrollActive",
-                      ".onChange(of: scrollActive)", ".onChange(of: reduceMotion)",
+                      "NSProcessInfoPowerStateDidChange",
                       "UIApplication.didBecomeActiveNotification",
                       "UIApplication.willResignActiveNotification",
                       "UIApplication.didEnterBackgroundNotification",
                       ".task(id: liveOpticsActive)", "!Task.isCancelled",
                       "transaction.disablesAnimations = true", "motionAlreadyPlayed",
-                      "onMotionSettled()", "if !hasAcquiredFocus"):
+                      "return !Task.isCancelled && liveOpticsActive"):
             self.assertIn(token, self.card)
         # Never gate UIKit-hosted UIHostingController motion on scenePhase == .active
         self.assertNotIn("scenePhase == .active", self.card)
@@ -96,7 +118,8 @@ class HomePureLensContract(unittest.TestCase):
             self.assertNotIn(clock, self.card)
         gate = self.home.split("private struct HomePureLensMotionGate:", 1)[1].split("private enum HomeSectionEntranceMotion", 1)[0]
         self.assertIn("guard !isReady, isPresentationReady", gate)
-        self.assertIn("guard homeEntranceAlreadyPresented, !scrollActive", gate)
+        self.assertIn("guard !scrollActive else", gate)
+        self.assertNotIn("homeEntranceAlreadyPresented", gate)
 
 
 if __name__ == "__main__":

@@ -417,6 +417,27 @@ willConnectToSession:(UISceneSession *)session
         if (!contextType.length) contextType = PPSceneFirstScalarForKeys(layer, @[@"contextType"]);
         if (!contextID.length) contextID = PPSceneFirstScalarForKeys(layer, @[@"contextId"]);
     }
+    if ([route isEqual:@"report_status"] || [type isEqual:@"customer.report.updated"]) {
+        FIRUser *user = [FIRAuth auth].currentUser;
+        NSString *uid = PPSceneFirstScalarForKeys(safeUserInfo, @[@"targetUid"]);
+        if (!user || user.isAnonymous || ![user.uid isEqual:uid] ||
+            ![route isEqual:@"report_status"] || ![safeUserInfo[@"eventType"] isEqual:@"customer.report.updated"] ||
+            ![safeUserInfo[@"targetApp"] isEqual:@"user_ios"] || ![safeUserInfo[@"scope"] isEqual:@"customer.account"] ||
+            ![safeUserInfo[@"targetActorKey"] isEqual:[@"user:" stringByAppendingString:uid]] ||
+            ![safeUserInfo[@"environment"] isEqual:@"production"] ||
+            ![PPSceneFirstScalarForKeys(safeUserInfo, @[@"schemaVersion"]) isEqual:@"2"] ||
+            !([contextType isEqual:@"content_report"] || [contextType isEqual:@"chat_report"]) ||
+            contextID.length != 64 || ![notificationID isEqual:[@"report_result_" stringByAppendingString:contextID]]) return;
+        PPRootTabBarController *root = (PPRootTabBarController *)self.window.rootViewController;
+        if (![root isKindOfClass:PPRootTabBarController.class] || ![root pp_openNotificationsInboxAnimated:YES]) return;
+        UINavigationController *nav = (UINavigationController *)root.selectedViewController;
+        if (![nav isKindOfClass:UINavigationController.class]) return;
+        PPNotificationsHubViewController *hub = (PPNotificationsHubViewController *)nav.viewControllers.firstObject;
+        if ([hub isKindOfClass:PPNotificationsHubViewController.class]) {
+            [hub pp_openReportReceipt:notificationID ownerUID:uid];
+        }
+        return;
+    }
     if (caseChat && (![route isEqual:@"community/adoption/application"] ||
                      (contextType.length && ![contextType isEqual:@"adoption_application"]))) {
         [PPHUD showError:kLang(@"community_application_unavailable")];

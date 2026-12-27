@@ -155,6 +155,7 @@ enum PPNotificationsInboxState: Equatable {
 }
 
 enum PPHubNotificationDestination {
+    case reportReceipt
     case community(route: String, applicationID: String)
     case chat(threadID: String)
     case chats
@@ -372,6 +373,10 @@ enum PPHubPayload {
         let route = routeValue(from: payload)
         let hasCommunityType = notificationTypeCandidates(payload).contains("community")
         let normalizedRoute = route.isEmpty && hasCommunityType ? "community" : route
+
+        if route == "report_status" {
+            return .reportReceipt
+        }
 
         if normalizedRoute == "community" || normalizedRoute.hasPrefix("community/") {
             return .community(route: normalizedRoute, applicationID: applicationID(from: payload))
@@ -994,6 +999,7 @@ enum PPHubPayload {
     }
 
     static func symbolName(for payload: [String: Any]) -> String {
+        if routeValue(from: payload) == "report_status" { return "checkmark.shield" }
         let type = notificationType(payload, safeDictionary(payload["meta"]))
         let status = notificationStatus(payload, safeDictionary(payload["meta"]))
         let route = routeValue(from: payload)

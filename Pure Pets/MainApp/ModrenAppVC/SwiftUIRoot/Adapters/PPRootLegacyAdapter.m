@@ -9,6 +9,7 @@
 //
 
 #import "PPRootLegacyAdapter.h"
+@import FirebaseAuth;
 #import "UserManager.h"
 #import "UserModel.h"
 #import "CartManager.h"
@@ -41,7 +42,10 @@
 }
 
 + (nullable NSURL *)currentUserImageURL {
-    return [UserManager sharedManager].currentUser.UserImageUrl;
+    UserModel *user = [UserManager sharedManager].currentUser;
+    if (user.UserImageUrl.absoluteString.length > 0) return user.UserImageUrl;
+    FIRUser *auth = [FIRAuth auth].currentUser;
+    return [auth.uid isEqualToString:user.ID] ? auth.photoURL : nil;
 }
 
 #pragma mark - Cart State

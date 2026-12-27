@@ -24,6 +24,7 @@ final class PPNotificationsInboxStore: ObservableObject {
 
     @Published private(set) var items: [PPNotificationInboxItem] = []
     @Published private(set) var state: PPNotificationsInboxState = .loading
+    @Published var reportReceipt: PPNotificationInboxItem?
     /// Document IDs currently playing the pop-back read confirmation pulse.
     @Published private(set) var recentlyRevealedReadDocumentIDs: Set<String> = []
 
@@ -38,6 +39,7 @@ final class PPNotificationsInboxStore: ObservableObject {
     private var notificationTokens: [NSObjectProtocol] = []
     private var loadGeneration: Int = 0
     private var observedUID: String = ""
+    private var pendingReportReceipt: (documentID: String, ownerUID: String)?
     private var orderTapGeneration = 0
     private var rawPayloads: [(documentID: String, payload: [String: Any], isRead: Bool)] = []
     private var locallyReadDocumentIDs: Set<String> = []
@@ -89,11 +91,16 @@ final class PPNotificationsInboxStore: ObservableObject {
     func setHostVisible(_ visible: Bool) {
         isHostVisible = visible
         if !visible {
+            pendingReportReceipt = nil
+            reportReceipt = nil
             orderTapGeneration &+= 1
             pendingRevealTask?.cancel()
             pendingRevealTask = nil
             pendingRevealFallbackTask?.cancel()
             pendingRevealFallbackTask = nil
+        } else if let pending = pendingReportReceipt {
+            pendingReportReceipt = nil
+            openReportReceipt(documentID: pending.documentID, ownerUID: pending.ownerUID)
         }
     }
 
@@ -230,6 +237,8 @@ final class PPNotificationsInboxStore: ObservableObject {
 
     func accessibilityHint(for item: PPNotificationInboxItem) -> String {
         switch PPHubPayload.destination(for: item.payload, title: item.title, subtitle: item.subtitle) {
+        case .reportReceipt:
+            return PPHubText("notifications_inbox_open_report_hint")
         case .community:
             return PPHubText("notifications_inbox_open_community_hint")
         case .chat:
@@ -277,6 +286,8 @@ final class PPNotificationsInboxStore: ObservableObject {
 
         let uid = PPHubPayload.trimmed(Auth.auth().currentUser?.uid)
         if observedUID != uid {
+            pendingReportReceipt = nil
+            reportReceipt = nil
             orderTapGeneration &+= 1
             observedUID = uid
             rawPayloads = []
@@ -512,6 +523,49 @@ final class PPNotificationsInboxStore: ObservableObject {
 
     // MARK: Selection
 
+    // Both push and inbox taps resolve the server-owned receipt. The push
+    // body is never presented as evidence and the private case is never read.
+    func openReportReceipt(documentID: String, ownerUID: String) {
+        guard let user = Auth.auth().currentUser, !user.isAnonymous,
+              user.uid == ownerUID, observedUID == ownerUID,
+              documentID.range(of: "^report_result_[0-9a-f]{64}$", options: .regularExpression) != nil else { return }
+        // A push can switch to this tab before the navigation host appears.
+        guard isHostVisible else {
+            pendingReportReceipt = (documentID, ownerUID)
+            return
+        }
+        orderTapGeneration &+= 1
+        let generation = orderTapGeneration
+        Firestore.firestore().collection("UsersCol").document(ownerUID).collection("inbox").document(documentID)
+            .getDocument(source: .server) { [weak self] snapshot, error in
+                DispatchQueue.main.async {
+                    guard let self, generation == self.orderTapGeneration, user === Auth.auth().currentUser,
+                          self.observedUID == ownerUID, self.isHostVisible else { return }
+                    guard error == nil, let snapshot, snapshot.exists, !snapshot.metadata.hasPendingWrites,
+                          let payload = snapshot.data(), let meta = payload["meta"] as? [String: Any],
+                          payload["targetUserID"] as? String == ownerUID, payload["notificationId"] as? String == documentID,
+                          payload["notificationType"] as? String == "customer.report.updated",
+                          payload["route"] as? String == "report_status", meta["route"] as? String == "report_status",
+                          PPHubPayload.firstScalarAcrossPayload(payload, keys: ["schemaVersion"]) == "2",
+                          meta["eventType"] as? String == "customer.report.updated",
+                          meta["notificationId"] as? String == documentID,
+                          meta["targetUid"] as? String == ownerUID, meta["targetActorKey"] as? String == "user:" + ownerUID,
+                          meta["environment"] as? String == "production", meta["scope"] as? String == "customer.account",
+                          (meta["targetApps"] as? [String])?.contains("user_ios") == true,
+                          let reference = meta["contextId"] as? String, documentID == "report_result_" + reference,
+                          ["content_report", "chat_report"].contains(PPHubPayload.trimmed(meta["contextType"])),
+                          ["dismissed", "resolved"].contains(PPHubPayload.trimmed(meta["reportStatus"])) else {
+                        PPHUD.showInfo(PPHubText("notifications_inbox_destination_unavailable"))
+                        return
+                    }
+                    let read = PPHubPayload.boolean(payload["isRead"]) || PPHubPayload.boolean(payload["read"])
+                    guard let item = self.mapItems(from: [(documentID, payload, read)]).first else { return }
+                    self.reportReceipt = item
+                    self.markItemReadIfNeeded(item, deferRevealUntilReturn: false)
+                }
+            }
+    }
+
     func select(_ item: PPNotificationInboxItem) {
         let destination = PPHubPayload.destination(
             for: item.payload,
@@ -541,6 +595,9 @@ final class PPNotificationsInboxStore: ObservableObject {
             }
         }
         switch destination {
+        case .reportReceipt:
+            openReportReceipt(documentID: item.documentID, ownerUID: item.inboxOwnerUID)
+            return
         case .order:
             break // Defer even the local read state until the order is verified.
         case .community, .chat:
@@ -556,6 +613,7 @@ final class PPNotificationsInboxStore: ObservableObject {
         // The community destination carries a private application ID. Do not log route payloads.
 
         switch destination {
+        case .reportReceipt: return
         case let .community(route, applicationID):
             guard let host = hostViewController else {
                 revealDeferredReadItems(matching: [item.documentID])

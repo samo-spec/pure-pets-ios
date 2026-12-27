@@ -736,7 +736,6 @@ struct HomeView: View {
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
                 .modifier(HomePureLensMotionGate(
                     isPresentationReady: isInitialPresentationReady,
-                    homeEntranceAlreadyPresented: loadedEntranceVisible,
                     sectionIndex: sectionIndex,
                     isReady: $pureLensContentMotionReady
                 ))
@@ -2232,12 +2231,10 @@ private struct HomeVerticalSectionReveal: ViewModifier {
     }
 }
 
-/// Releases the Pure Lens readiness resolve only after the initial launch cover
-/// has cleared, Home has presented its loaded content, and any active vertical
-/// scroll fling has come to rest. The structured task cancels if the row leaves.
+/// A mounted Lens row already has content. Wait for the launch cover and scrolling,
+/// independent of whether Home played its one-time entrance animation.
 private struct HomePureLensMotionGate: ViewModifier {
     let isPresentationReady: Bool
-    let homeEntranceAlreadyPresented: Bool
     let sectionIndex: Int
     @Binding var isReady: Bool
 
@@ -2246,7 +2243,6 @@ private struct HomePureLensMotionGate: ViewModifier {
 
     private struct GateTrigger: Equatable {
         let isPresentationReady: Bool
-        let homeEntranceAlreadyPresented: Bool
         let reduceMotion: Bool
         let scrollActive: Bool
     }
@@ -2254,7 +2250,6 @@ private struct HomePureLensMotionGate: ViewModifier {
     func body(content: Content) -> some View {
         content.task(id: GateTrigger(
             isPresentationReady: isPresentationReady,
-            homeEntranceAlreadyPresented: homeEntranceAlreadyPresented,
             reduceMotion: reduceMotion,
             scrollActive: scrollActive
         )) {
@@ -2271,7 +2266,7 @@ private struct HomePureLensMotionGate: ViewModifier {
             return
         }
 
-        guard homeEntranceAlreadyPresented, !scrollActive else { return }
+        guard !scrollActive else { return }
 
         let nanoseconds = sectionIndex < 3
             ? HomeSectionEntranceMotion.settleDelayNanoseconds(
@@ -3657,12 +3652,21 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     }
 
     private func portrait(_ art: HomeHeroPetArt, width: CGFloat) -> some View {
-        HomeHeroPortrait(art: art, canRefresh: portraitOnline && scenePhase != .background)
+        let storeCat = plan.primary == .stores && art == .cat
+        let storeDog = plan.primary == .stores && art == .dog
+        // Reclaim the dog's trailing inset and the cat's transparent side
+        // margins without changing the space reserved for the text.
+        let columnWidth = storeDog ? width + PPSpace.sm : width
+        let imageWidth = storeCat ? width * 1.16 : columnWidth
+        let bottomCrop: CGFloat = storeCat || storeDog ? PPSpace.xxs : (art == .cat ? 11 : 9)
+        return HomeHeroPortrait(art: art, canRefresh: portraitOnline && scenePhase != .background)
             .id(art)
-            .frame(width: width, height: art == .cat ? width * 0.75 : width, alignment: .bottom)
+            .frame(width: imageWidth, height: art == .cat ? imageWidth * 0.75 : imageWidth, alignment: .bottom)
             .scaleEffect(x: direction == .rightToLeft ? 1 : -1, y: 1)
-            .padding(.trailing, art.trailingInset)
-            .offset(y: art == .cat ? 11 : 9)
+            .frame(width: columnWidth)
+            .clipped()
+            .padding(.trailing, storeDog ? 0 : art.trailingInset)
+            .offset(y: bottomCrop)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -3948,6 +3952,8 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         let preferredWidth: CGFloat = showsAll ? 190 : (art?.preferredWidth ?? 0)
         let width = min(preferredWidth, heroWidth - primaryTextInset - minimumTextWidth)
         let illustrated = (showsAll || art != nil) && width >= 96
+        let showsStorePortrait = action == .stores && illustrated && art != nil
+        let minimumHeight: CGFloat = showsStorePortrait ? 144 : (illustrated ? 168 : 128)
 
         // The passport represents an empty profile, independent of the browsing filter.
         let showsPassport = action == .pets && signedIn && !hasPet && useSideIllustration
@@ -3961,8 +3967,8 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         }
         .padding(.leading, primaryTextInset)
         .padding(.trailing, illustrated ? width + PPSpace.sm : trailingInset)
-        .padding(.vertical, primaryTextInset)
-        .frame(maxWidth: .infinity, minHeight: illustrated ? 168 : 128, alignment: .leading)
+        .padding(.vertical, showsStorePortrait ? PPSpace.base : primaryTextInset)
+        .frame(maxWidth: .infinity, minHeight: minimumHeight, alignment: .leading)
         .overlay(alignment: illustrated ? .bottomTrailing : .trailing) {
             if showsAll && illustrated {
                 PPProviderSpotlightArtwork(asset: nil)

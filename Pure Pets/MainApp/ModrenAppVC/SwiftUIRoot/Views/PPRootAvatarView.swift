@@ -13,8 +13,6 @@ public struct PPRootAvatarView: View {
     public let sessionState: PPRootSessionState
     public let isSelected: Bool
     
-    @Environment(\.colorScheme) private var colorScheme
-    
     public init(sessionState: PPRootSessionState, isSelected: Bool) {
         self.sessionState = sessionState
         self.isSelected = isSelected
@@ -45,9 +43,9 @@ public struct PPRootAvatarView: View {
             contentMode: .fill,
             showsRetryAction: false
         ) {
-            PPPeekabooAvatar(name: sessionState.effectiveDisplayName)
+            avatarPlaceholder
         } failurePlaceholder: {
-            avatarPlaceholder(size: avatarSize)
+            avatarPlaceholder
         }
         .frame(width: avatarSize, height: avatarSize)
         .clipShape(Circle())
@@ -62,61 +60,7 @@ public struct PPRootAvatarView: View {
         .frame(width: 32, height: 32)
     }
 
-    private func avatarPlaceholder(size: CGFloat) -> some View {
-        Image(uiImage: renderedPlaceholderAvatar(size: size))
-            .resizable()
-            .scaledToFill()
-    }
-
-    private func renderedPlaceholderAvatar(size: CGFloat) -> UIImage {
-        var avatarImage: UIImage?
-        let displayName = sessionState.effectiveDisplayName
-
-        if let rendererClass = NSClassFromString(
-            "PPModernAvatarRenderer"
-        ) as? NSObject.Type {
-            let selector = NSSelectorFromString(
-                "avatarImageForName:size:style:"
-            )
-            if rendererClass.responds(to: selector),
-               let unmanaged = rendererClass.perform(
-                   selector,
-                   with: displayName,
-                   with: size
-               ) {
-                avatarImage = unmanaged.takeUnretainedValue() as? UIImage
-            }
-        }
-
-        return avatarImage ?? defaultPlaceholderAvatar(
-            displayName: displayName,
-            size: size
-        )
-    }
-    
-    private func defaultPlaceholderAvatar(displayName: String, size: CGFloat) -> UIImage {
-        let initial = String(displayName.first ?? "P").uppercased()
-        let format = UIGraphicsImageRendererFormat.default()
-        format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
-        
-        return renderer.image { context in
-            UIColor.systemGroupedBackground.setFill()
-            UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: size, height: size)).fill()
-            
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: UIFont.boldSystemFont(ofSize: size * 0.42),
-                .foregroundColor: UIColor.label
-            ]
-            let string = NSString(string: initial)
-            let strSize = string.size(withAttributes: attributes)
-            let rect = CGRect(
-                x: (size - strSize.width) * 0.5,
-                y: (size - strSize.height) * 0.5,
-                width: strSize.width,
-                height: strSize.height
-            )
-            string.draw(in: rect, withAttributes: attributes)
-        }
+    private var avatarPlaceholder: some View {
+        Image("UserAvatarBerryMini").resizable().scaledToFill()
     }
 }

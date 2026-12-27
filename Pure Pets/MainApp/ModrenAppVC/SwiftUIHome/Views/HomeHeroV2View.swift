@@ -1668,6 +1668,25 @@ enum HomeHeroV2Palette {
         return text
     }
 
+    /// The profile subtitle and Switch share one shade across two backgrounds.
+    /// Keep the pet's category hue as contrast increases.
+    static func profileInk(
+        _ candidate: UIColor, traits: UITraitCollection, switchSurface: UIColor, increasedContrast: Bool
+    ) -> UIColor {
+        let base = sourceAccent(candidate, traits: traits)
+        let surface = UIColor.ppSurface.resolvedColor(with: traits)
+        let text = UIColor.ppTextPrimary.resolvedColor(with: traits)
+        let required: CGFloat = increasedContrast ? 7 : 4.5
+        let weights: [CGFloat] = [1, 0.72, 0.52, 0.36, 0.24]
+        for weight in weights {
+            let shade = blend(base, with: text, ratio: weight)
+            if contrastRatio(shade, surface) >= required && contrastRatio(shade, switchSurface) >= required {
+                return shade
+            }
+        }
+        return text
+    }
+
     static func blend(
         _ first: UIColor,
         with second: UIColor,

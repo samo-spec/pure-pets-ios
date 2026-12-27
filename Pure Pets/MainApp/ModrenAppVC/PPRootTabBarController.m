@@ -15,7 +15,7 @@
 #import "AppClasses.h"
 #import "PPIntroViewController.h"
 #import "PPUserMenuViewController.h"
-#import "PPModernAvatarRenderer.h"
+#import "PPRootLegacyAdapter.h"
 #if __has_include(<Lottie/Lottie.h>)
 #import <Lottie/Lottie.h>
 #elif __has_include("Lottie.h")
@@ -3336,20 +3336,8 @@ static NSString *PPCartFloatingBarAmountText(double totalAmount)
                                    avatarSize,
                                    avatarSize);
 
-    UserModel *user = UserManager.sharedManager.currentUser ?: PPCurrentUser;
-    BOOL loggedIn = PPIsUserLoggedIn && user;
-    NSString *displayName = loggedIn ? PPSafeString(user.PPBestDisplayName) : @"PurePets";
-    if (loggedIn && displayName.length == 0) {
-        displayName = PPSafeString(user.UserName);
-    }
-    if (loggedIn && displayName.length == 0) {
-        displayName = kLang(@"Guest");
-    }
-
-    UIImage *avatar = [PPModernAvatarRenderer avatarImageForName:displayName
-                                                            size:avatarSize
-                                                           style:PPModernAvatarStyleGlass];
-    NSString *avatarCacheKey = PPSafeString(user.UserImageUrl.absoluteString);
+    UIImage *avatar = [UIImage imageNamed:@"UserAvatarBerryMini"];
+    NSString *avatarCacheKey = PPSafeString([PPRootLegacyAdapter currentUserImageURL].absoluteString);
     if (avatarCacheKey.length > 0) {
         UIImage *cachedAvatar = [[SDImageCache sharedImageCache] imageFromMemoryCacheForKey:avatarCacheKey];
         if (!cachedAvatar) {
@@ -3468,8 +3456,7 @@ static NSString *PPCartFloatingBarAmountText(double totalAmount)
                 self.profileTabAvatarLoadingURL = nil;
             }
 
-            UserModel *currentUser = UserManager.sharedManager.currentUser ?: PPCurrentUser;
-            NSString *currentURL = PPSafeString(currentUser.UserImageUrl.absoluteString);
+            NSString *currentURL = PPSafeString([PPRootLegacyAdapter currentUserImageURL].absoluteString);
             if (!image || ![currentURL isEqualToString:urlString]) return;
 
             [self pp_refreshProfileTabPresentation];

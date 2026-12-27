@@ -382,10 +382,9 @@ private struct PPMenuActionTrayCellPressStyle: ButtonStyle {
 // MARK: - 5. SHARED COMPONENTS
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-/// Avatar view with concentric status rings and fallback initials
+/// Account portrait with a status ring and the offline Berry fallback.
 struct PPUserAvatarView: View {
     let url: URL?
-    let name: String
     let isLoggedIn: Bool
     let size: CGFloat
 
@@ -414,15 +413,13 @@ struct PPUserAvatarView: View {
                             image
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
-                        case .empty:
-                            PPPeekabooAvatar(name: name)
                         default:
-                            fallbackInitialsView
+                            fallback
                         }
                     }
                     .id(url)
                 } else {
-                    fallbackInitialsView
+                    fallback
                 }
             }
             .frame(width: size, height: size)
@@ -437,27 +434,12 @@ struct PPUserAvatarView: View {
         }
     }
 
-    private var fallbackInitialsView: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color.ppPrimary.opacity(0.18), Color.ppPrimary.opacity(0.08)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            Text(initials(from: name))
-                .font(PPUserMenuFont.bold(size: size * 0.38, relativeTo: .title3))
-                .foregroundColor(Color.ppPrimary)
+    @ViewBuilder private var fallback: some View {
+        if isLoggedIn {
+            Image("UserAvatarBerry").resizable().scaledToFill()
+        } else {
+            Image(systemName: "person.crop.circle").resizable().scaledToFit().foregroundStyle(Color.ppTextSecondary)
         }
-    }
-
-    private func initials(from text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return "PP" }
-        let components = trimmed.components(separatedBy: " ")
-        if components.count >= 2, let first = components.first?.first, let second = components[1].first {
-            return "\(first)\(second)"
-        }
-        return String(trimmed.prefix(2)).uppercased()
     }
 }
 
@@ -1167,8 +1149,6 @@ private struct PPUserMenuIdentityHeader: View {
                 AsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFill()
-                    } else if case .empty = phase {
-                        PPPeekabooAvatar(name: accountTitle)
                     } else {
                         portraitFallback
                     }
@@ -1187,13 +1167,7 @@ private struct PPUserMenuIdentityHeader: View {
         ZStack {
             Color.ppPrimary.opacity(0.10)
             if state.isLoggedIn {
-                let initials = accountTitle.split(whereSeparator: { $0.isWhitespace })
-                    .prefix(2).compactMap(\.first).map(String.init).joined()
-                Text(verbatim: initials.isEmpty ? "PP" : initials.uppercased())
-                    .font(PPUserMenuFont.bold(size: 28, relativeTo: .title2))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                Image("UserAvatarBerry").resizable().scaledToFill()
             } else {
                 Image(systemName: "person.crop.circle")
                     .font(.system(size: 32, weight: .regular))
@@ -1308,11 +1282,6 @@ private struct PPProfileOverviewAvatar: View {
     let isLoggedIn: Bool
     let action: () -> Void
 
-    private var initials: String {
-        let parts = displayName.split(whereSeparator: \.isWhitespace)
-        return parts.prefix(2).compactMap(\.first).map(String.init).joined()
-    }
-
     var body: some View {
         Button(action: action) {
             ZStack {
@@ -1324,8 +1293,6 @@ private struct PPProfileOverviewAvatar: View {
                         AsyncImage(url: url) { phase in
                             if case .success(let image) = phase {
                                 image.resizable().scaledToFill()
-                            } else if case .empty = phase {
-                                PPPeekabooAvatar(name: displayName)
                             } else {
                                 fallback
                             }
@@ -1363,11 +1330,11 @@ private struct PPProfileOverviewAvatar: View {
     private var fallback: some View {
         ZStack {
             Circle().fill(Color.ppPrimary.opacity(0.10))
-            Text(initials.isEmpty ? "PP" : initials.uppercased())
-                .font(PPUserMenuFont.bold(size: 30, relativeTo: .title2))
-                .foregroundStyle(Color.ppTextPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
+            if isLoggedIn {
+                Image("UserAvatarBerry").resizable().scaledToFill()
+            } else {
+                Image(systemName: "person.crop.circle").foregroundStyle(Color.ppTextPrimary)
+            }
         }
     }
 }
@@ -2469,7 +2436,6 @@ struct PPUserMenuPadView: View {
             VStack(spacing: 14) {
                 PPUserAvatarView(
                     url: state.avatarURL,
-                    name: state.displayName,
                     isLoggedIn: state.isLoggedIn,
                     size: 80
                 )
@@ -3294,7 +3260,7 @@ public final class PPUserMenuHostingController: UIViewController {
                 : username
 
             // Score the actual account data, never the device's inferred country.
-            let avatarURL = user.userImageUrl
+            let avatarURL = PPRootLegacyAdapter.currentUserImageURL()
             let completion = PPMenuCompletionAssessment(
                 username: username, firstName: firstName, lastName: lastName,
                 phone: phone, countryID: savedCountryID, avatarURL: avatarURL

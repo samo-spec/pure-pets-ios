@@ -294,6 +294,11 @@ public final class PPPetProfileEditorSwiftUIHostingController: UIViewController 
         store.isRemoteImageLoading = isLoading
     }
 
+    @objc(setPhotoLoadCancellation:)
+    public func setPhotoLoadCancellation(_ cancel: (() -> Void)?) {
+        store.cancelPhotoLoad = cancel
+    }
+
     @objc(updateName:breed:age:isDefault:vaccinations:selectedImage:remoteImage:isSaving:saveSucceeded:)
     public func update(
         name: String,

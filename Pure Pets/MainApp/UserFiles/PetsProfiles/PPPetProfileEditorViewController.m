@@ -15,6 +15,9 @@
 @import FirebaseFirestore;
 #import "PPSelectOptionViewController.h"
 #import "PPModernAvatarRenderer.h"
+#import "PPAvatarPhotoActionSheet.h"
+#import "PPFunc.h"
+#import "PPFunc+Haptics.h"
 #import "PPVaccinationEditorSheet.h"
 #import "PPPetProfileManager.h"
 #import "PPPetCareViewController.h"
@@ -240,7 +243,7 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
 
 // ─── View Controller ──────────────────────────────────────
 
-@interface PPPetProfileEditorViewController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, PHPickerViewControllerDelegate>
+@interface PPPetProfileEditorViewController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, PPAvatarPhotoActionDelegate, TOCropViewControllerDelegate>
 @property (nonatomic, strong) PPPetProfile *pet;
 @property (nonatomic, strong) PPPetProfile *originalPet;
 @property (nonatomic, copy) NSString *ownerUID;
@@ -889,7 +892,8 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
 
 - (void)pp_handleBack {
     if (self.isSaving || self.isLoadingPhoto) return;
-    if (!self.swiftUISaveSucceeded && self.swiftUIHost && [self.swiftUIHost hasUnsavedPassportChanges]) {
+    BOOL photoChanged = self.selectedImage != nil || (self.originalPet.imageURL.length && !self.pet.imageURL.length);
+    if (!self.swiftUISaveSucceeded && (photoChanged || [self.swiftUIHost hasUnsavedPassportChanges])) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:kLang(@"passport_discard_profile")
           message:nil preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:kLang(@"passport_keep_editing") style:UIAlertActionStyleCancel handler:nil]];
@@ -911,47 +915,140 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
     }
 }
 
+- (BOOL)pp_canChooseAvatarPhoto {
+    if (self.isSaving || self.isLoadingPhoto || self.swiftUISaveSucceeded) return NO;
+    if (!PPEditorMatchesOwner(self.ownerUID)) {
+        [self pp_rejectChangedOwner];
+        return NO;
+    }
+    return YES;
+}
+
 - (void)pp_pickPhoto {
-    if (self.isSaving || self.isLoadingPhoto) return;
-    PHPickerConfiguration *cfg = [[PHPickerConfiguration alloc] init];
-    cfg.selectionLimit = 1;
-    cfg.filter = [PHPickerFilter imagesFilter];
-    PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:cfg];
-    picker.delegate = self;
-    [self presentViewController:picker animated:YES completion:nil];
+    UIImage *preview = self.selectedImage ?: self.swiftUIRemoteImage;
+    [PPAvatarPhotoActionSheet presentFrom:self
+                                subject:PPAvatarPhotoSubjectPet
+                           previewImage:preview
+                        placeholderName:self.swiftUIName ?: self.pet.name ?: @""
+                               hasPhoto:(preview != nil || self.pet.imageURL.length > 0)];
+}
+
+- (void)pp_confirmAvatarRemoval {
+    BOOL hasStoredPhoto = self.pet.imageURL.length > 0;
+    if (!hasStoredPhoto && !self.selectedImage && !self.swiftUIRemoteImage) return;
+    UIAlertController *confirmation = [UIAlertController alertControllerWithTitle:kLang(@"pet_photo_remove")
+        message:kLang(hasStoredPhoto ? @"pet_photo_remove_confirm" : @"profile_photo_discard_confirm")
+        preferredStyle:UIAlertControllerStyleAlert];
+    [confirmation addAction:[UIAlertAction actionWithTitle:kLang(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [confirmation addAction:[UIAlertAction actionWithTitle:kLang(@"pet_photo_remove") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (![self pp_canChooseAvatarPhoto]) return;
+        // Clear only the working copy. A late remote fetch also checks this URL.
+        self.pet.imageURL = @"";
+        self.swiftUIRemoteImage = nil;
+        [self.swiftUIHost setRemoteImageLoading:NO];
+        [self pp_updatePhotoDraft:nil];
+    }]];
+    [self presentViewController:confirmation animated:YES completion:nil];
+}
+
+- (void)pp_updatePhotoDraft:(UIImage *)image {
+    self.selectedImage = image;
+    if (self.swiftUIHost) {
+        [self pp_updateSwiftUIEditorHost];
+    } else {
+        [self pp_refreshHeroHeader];
+    }
+}
+
+- (void)pp_cropPetPhoto:(UIImage *)image {
+    if (!self.viewIfLoaded.window || self.presentedViewController || ![self pp_canChooseAvatarPhoto]) return;
+    if (![image isKindOfClass:UIImage.class] || image.size.width <= 0 || image.size.height <= 0) {
+        [PPHUD showError:kLang(@"pet_editor_photo_error_title") subtitle:kLang(@"pet_editor_photo_load_error")];
+        return;
+    }
+    [UIImage pp_presentCircularCropperWithImage:image fromController:self];
+}
+
+// Use the square behind the circular guide so the pet's opaque JPEG retains
+// the corners needed by the rounded-square portrait in Companion Passport.
+- (void)cropViewController:(TOCropViewController *)cropViewController
+            didCropToImage:(UIImage *)image
+                  withRect:(CGRect)cropRect
+                     angle:(NSInteger)angle {
+    if (!cropViewController.viewIfLoaded.window || cropViewController.navigationController.isBeingDismissed) return;
+    [cropViewController dismissViewControllerAnimated:YES completion:^{
+        if (!self.viewIfLoaded.window || ![self pp_canChooseAvatarPhoto]) return;
+        if (!image) {
+            [PPHUD showError:kLang(@"pet_editor_photo_error_title") subtitle:kLang(@"pet_editor_photo_load_error")];
+            return;
+        }
+        [self pp_updatePhotoDraft:image];
+        [PPFunc triggerLightHaptic];
+    }];
+}
+
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
+    UIImage *image = info[UIImagePickerControllerOriginalImage];
+    [picker dismissViewControllerAnimated:YES completion:^{
+        [self pp_cropPetPhoto:image];
+    }];
 }
 
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
-    [picker dismissViewControllerAnimated:YES completion:nil];
-    PHPickerResult *result = results.firstObject;
-    if (!result) return;
+    NSItemProvider *provider = results.firstObject.itemProvider;
+    [picker dismissViewControllerAnimated:YES completion:^{
+        if (provider && self.viewIfLoaded.window && [self pp_canChooseAvatarPhoto]) {
+            [self pp_loadPetPhotoFromProvider:provider];
+        }
+    }];
+}
 
+- (void)pp_finishPetPhotoLoad {
+    self.photoLoadProgress = nil;
+    self.isLoadingPhoto = NO;
+    [self.swiftUIHost setPhotoLoadCancellation:nil];
+    [self pp_updateSwiftUIEditorHost];
+}
+
+- (void)pp_cancelPetPhotoLoad {
+    if (!self.isLoadingPhoto) return;
+    // Invalidate first so a provider completing during cancellation cannot reopen the cropper.
+    self.photoRequestID++;
+    [self.photoLoadProgress cancel];
+    [self pp_finishPetPhotoLoad];
+}
+
+- (void)pp_loadPetPhotoFromProvider:(NSItemProvider *)provider {
     self.isLoadingPhoto = YES;
     NSUInteger requestID = ++self.photoRequestID;
-    [self pp_updateSwiftUIEditorHost];
     __weak typeof(self) ws = self;
+    [self.swiftUIHost setPhotoLoadCancellation:^{
+        if (ws.photoRequestID == requestID) [ws pp_cancelPetPhotoLoad];
+    }];
+    [self pp_updateSwiftUIEditorHost];
+    // Recover even if the iCloud provider never calls its completion handler.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        __strong typeof(ws) self = ws;
+        if (!self || !self.isLoadingPhoto || requestID != self.photoRequestID) return;
+        [self pp_cancelPetPhotoLoad];
+        if (self.viewIfLoaded.window && [self pp_canChooseAvatarPhoto]) {
+            [PPHUD showError:kLang(@"pet_editor_photo_error_title") subtitle:kLang(@"pet_editor_photo_timeout")];
+        }
+    });
     void (^finish)(UIImage *, NSError *) = ^(UIImage *image, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(ws) self = ws;
-            if (!self || requestID != self.photoRequestID) return;
-            self.isLoadingPhoto = NO;
-            self.photoLoadProgress = nil;
-            if (!PPEditorMatchesOwner(self.ownerUID)) { [self pp_rejectChangedOwner]; return; }
-            if (error || ![image isKindOfClass:UIImage.class]) {
-                [self pp_updateSwiftUIEditorHost];
-                [PPHUD showError:kLang(@"pet_editor_photo_error_title") subtitle:kLang(@"pet_editor_photo_load_error")];
-                return;
-            }
-            self.selectedImage = image;
-            if (self.swiftUIHost) {
-                [self pp_updateSwiftUIEditorHost];
-            } else {
-                self.heroImageView.image = image;
-                [self pp_refreshHeroHeader];
-            }
+            if (!self || !self.isLoadingPhoto || requestID != self.photoRequestID) return;
+            [self pp_finishPetPhotoLoad];
+            [self pp_cropPetPhoto:error ? nil : image];
         });
     };
-    NSItemProvider *provider = result.itemProvider;
     if ([provider hasItemConformingToTypeIdentifier:@"public.image"]) {
         self.photoLoadProgress = [provider loadDataRepresentationForTypeIdentifier:@"public.image" completionHandler:^(NSData *data, NSError *error) {
             UIImage *image = nil;
