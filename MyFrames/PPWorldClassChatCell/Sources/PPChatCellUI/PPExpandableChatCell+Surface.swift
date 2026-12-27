@@ -54,7 +54,7 @@ extension PPExpandableChatCell {
 
     var surfaceBorder: some View {
         surfaceShape.strokeBorder(
-            isExpanded || effectiveUnreadCount > 0
+            isExpanded || (inboxTag == nil && effectiveUnreadCount > 0)
             ? AnyShapeStyle(
                 style.brand.opacity(colorSchemeContrast == .increased ? 0.72 : isExpanded ? 0.30 : 0.20)
               )

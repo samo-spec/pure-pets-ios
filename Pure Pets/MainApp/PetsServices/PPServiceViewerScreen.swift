@@ -1644,8 +1644,7 @@ private struct PPServiceRequestDetail<Header: View>: View {
         }
     }
 
-    // Only the artwork crop uses physical coordinates. The storefront and
-    // generic pet pair swap sides with the rest of the presentation.
+    // Keep the storefront crop fixed while the shop and pet-care scene swap sides in RTL.
     private var scene: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
@@ -1678,7 +1677,11 @@ private struct PPServiceRequestDetail<Header: View>: View {
                 } else {
                     Spacer(minLength: 0)
                 }
-                PPProviderSpotlightArtwork(asset: nil)
+                Image(decorative: "ServiceRequestPetCare")
+                    .resizable()
+                    .scaledToFit()
+                    .flipsForRightToLeftLayoutDirection(true)
+                    .padding(.horizontal, width * 0.016)
                     .frame(width: width * 0.44, height: width * 0.27)
                     .requestEntrance(arrival, rise: 8, delay: 0.07, scale: 0.95)
             }

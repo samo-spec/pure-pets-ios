@@ -137,6 +137,9 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(applyFilter(_:section:));
 - (NSInteger)previewResultCountForFilterState:(PPFilterState *)filterState
     NS_SWIFT_NAME(previewResultCount(for:));
+- (NSInteger)previewResultCountForFilterState:(PPFilterState *)filterState
+                           matchingProviderID:(nullable NSString *)providerID
+    NS_SWIFT_NAME(previewResultCount(for:matchingProviderID:));
 - (NSInteger)activeFilterCountForSection:(PPDataSection)section
     NS_SWIFT_NAME(activeFilterCount(for:));
 - (PPMarketplaceNavigationContext *)navigationContextForSection:(PPDataSection)section

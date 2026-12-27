@@ -16,6 +16,10 @@
 #import "Language.h"
 #import "GM.h"
 #import "PPReminderNotificationManager.h"
+#import "PPImageLoaderManager.h"
+#import "PPModernAvatarRenderer.h"
+#import <Pure_Pets-Swift.h>
+#import <FirebaseAuth/FirebaseAuth.h>
 
 // ─── Helpers ──────────────────────────────────────────────
 
@@ -39,6 +43,15 @@ static NSString *PPRemAgendaDate(NSDate *date, BOOL timeOnly) {
     formatter.locale = [NSLocale localeWithLocaleIdentifier:Language.isRTL ? @"ar" : @"en"];
     formatter.dateStyle = timeOnly ? NSDateFormatterNoStyle : NSDateFormatterFullStyle;
     formatter.timeStyle = timeOnly ? NSDateFormatterShortStyle : NSDateFormatterNoStyle;
+    return [formatter stringFromDate:date];
+}
+
+static NSString *PPRemInboxDay(NSDate *date) {
+    if (!date) return kLang(@"pet_reminder_no_date");
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:Language.isRTL ? @"ar" : @"en"];
+    formatter.dateStyle = NSDateFormatterMediumStyle;
+    formatter.doesRelativeDateFormatting = YES;
     return [formatter stringFromDate:date];
 }
 
@@ -550,6 +563,286 @@ static NSLayoutConstraint * PPRemPreferredCardWidth(UIView *card, UIView *contai
 
 @end
 
+#pragma mark - Inbox reminder tags
+
+static void PPRemLoadPortrait(UIImageView *view, PPPetProfile *pet, NSString *fallbackSymbol) {
+    [[PPImageLoaderManager shared] cancelImageLoadForImageView:view];
+    UIImage *placeholder = pet.name.length
+        ? [PPModernAvatarRenderer avatarImageForName:pet.name size:96]
+        : [UIImage systemImageNamed:fallbackSymbol];
+    view.image = placeholder;
+    view.contentMode = pet.name.length || pet.imageURL.length ? UIViewContentModeScaleAspectFill : UIViewContentModeCenter;
+    if (pet.imageURL.length) {
+        [[PPImageLoaderManager shared] setImageOnImageView:view url:pet.imageURL placeholder:placeholder complation:nil];
+    }
+}
+
+@interface PPReminderPetButton : UIButton
+@property (nonatomic, strong) UILabel *caption;
+@property (nonatomic, strong) UIImageView *portrait;
+@end
+
+@implementation PPReminderPetButton
+- (void)setSelected:(BOOL)selected {
+    [super setSelected:selected];
+    self.backgroundColor = selected ? PPInboxPalette.ink : PPInboxPalette.card;
+    self.caption.textColor = selected ? PPInboxPalette.card : PPInboxPalette.ink;
+    self.portrait.tintColor = self.caption.textColor;
+    self.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
+    self.layer.borderWidth = selected ? 0 : 0.75;
+    self.layer.borderColor = [PPInboxPalette.thread colorWithAlphaComponent:0.24].CGColor;
+}
+@end
+
+@interface PPReminderTagFold : UIView
+@end
+
+@implementation PPReminderTagFold
+- (void)drawRect:(CGRect)rect {
+    CGFloat y = CGRectGetMidY(self.bounds), width = CGRectGetWidth(self.bounds);
+    [PPInboxPalette.canvas setFill];
+    for (NSNumber *x in @[@0, @(width)]) {
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x.doubleValue - 9, y - 9, 18, 18)] fill];
+    }
+    UIBezierPath *seam = [UIBezierPath bezierPath];
+    CGFloat dash[] = { 3, 5 };
+    [seam setLineDash:dash count:2 phase:0];
+    [seam moveToPoint:CGPointMake(18, y)];
+    [seam addLineToPoint:CGPointMake(width - 18, y)];
+    [[PPInboxPalette.thread colorWithAlphaComponent:0.48] setStroke];
+    [seam stroke];
+}
+@end
+
+static UILabel *PPRemTagLabel(UIFont *font, UIFontTextStyle style, UIColor *color) {
+    UILabel *label = [UILabel new];
+    label.font = PPRemScaledFont(font, style);
+    label.adjustsFontForContentSizeCategory = YES;
+    label.numberOfLines = 0;
+    label.textColor = color;
+    label.textAlignment = Language.alignmentForCurrentLanguage;
+    return label;
+}
+
+@interface PPReminderTagCell : UITableViewCell
+@property (nonatomic, strong) UIImageView *portrait;
+@property (nonatomic, strong) UILabel *title;
+@property (nonatomic, strong) UILabel *detail;
+@property (nonatomic, strong) UILabel *time;
+@property (nonatomic, strong) UISwitch *toggle;
+@property (nonatomic, strong) UIStackView *identity;
+@property (nonatomic, strong) UIStackView *controls;
+@property (nonatomic, strong) UIButton *editButton;
+@property (nonatomic, strong) UIButton *undoButton;
+@property (nonatomic, copy) void (^onToggle)(BOOL enabled);
+@property (nonatomic, copy) void (^onOpen)(void);
+@property (nonatomic, copy) void (^onUndo)(void);
+@end
+
+static NSString *const kRemInboxEmptyID = @"PPInboxEmptyReminders";
+static NSString *const kRemLeadID = @"PPReminderLeadTag";
+static NSString *const kRemTagID = @"PPReminderTag";
+
+@implementation PPReminderTagCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)rid {
+    self = [super initWithStyle:style reuseIdentifier:rid];
+    if (!self) return nil;
+    BOOL lead = [rid isEqualToString:kRemLeadID];
+    self.backgroundColor = UIColor.clearColor;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    self.isAccessibilityElement = NO;
+
+    UIView *card = [UIView new];
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    card.backgroundColor = lead ? PPInboxPalette.honey : PPInboxPalette.card;
+    card.layer.cornerRadius = lead ? 26 : 22;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [self.contentView addSubview:card];
+
+    CGFloat side = lead ? 66 : 46, inset = lead ? 20 : 14;
+    _portrait = [UIImageView new];
+    _portrait.translatesAutoresizingMaskIntoConstraints = NO;
+    _portrait.tintColor = PPInboxPalette.thread;
+    _portrait.backgroundColor = [PPInboxPalette.thread colorWithAlphaComponent:0.12];
+    _portrait.clipsToBounds = YES;
+    _portrait.layer.cornerRadius = lead ? 22 : 16;
+    _portrait.layer.cornerCurve = kCACornerCurveContinuous;
+    _portrait.isAccessibilityElement = NO;
+    UIView *tag = [UIView new];
+    [tag addSubview:_portrait];
+    UIView *ring = [UIView new];
+    ring.translatesAutoresizingMaskIntoConstraints = NO;
+    ring.layer.cornerRadius = 6;
+    ring.backgroundColor = PPInboxPalette.thread;
+    UIView *eyelet = [UIView new];
+    eyelet.backgroundColor = card.backgroundColor;
+    eyelet.frame = CGRectMake(3, 3, 6, 6);
+    eyelet.layer.cornerRadius = 3;
+    [ring addSubview:eyelet];
+    if (lead) {
+        UIView *cord = [UIView new];
+        cord.backgroundColor = PPInboxPalette.thread;
+        cord.translatesAutoresizingMaskIntoConstraints = NO;
+        cord.transform = CGAffineTransformMakeRotation(Language.isRTL ? -0.14 : 0.14);
+        [tag addSubview:cord];
+        [NSLayoutConstraint activateConstraints:@[
+            [cord.widthAnchor constraintEqualToConstant:1.6],
+            [cord.heightAnchor constraintEqualToConstant:20],
+            [cord.centerXAnchor constraintEqualToAnchor:tag.centerXAnchor],
+            [cord.bottomAnchor constraintEqualToAnchor:tag.topAnchor]
+        ]];
+    }
+    [tag addSubview:ring];
+
+    _title = PPRemTagLabel([GM boldFontWithSize:lead ? 22 : 19], UIFontTextStyleHeadline, PPInboxPalette.ink);
+    _time = PPRemTagLabel([GM boldFontWithSize:16], UIFontTextStyleSubheadline, PPInboxPalette.thread);
+    _detail = PPRemTagLabel([GM MidFontWithSize:lead ? 19 : 16], UIFontTextStyleBody,
+                            lead ? PPInboxPalette.ink : PPInboxPalette.secondary);
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:lead
+                            ? @[_title, _time] : @[_title, _detail, _time]];
+    labels.axis = UILayoutConstraintAxisVertical;
+    labels.spacing = 2;
+    _identity = [[UIStackView alloc] initWithArrangedSubviews:@[tag, labels]];
+    _identity.spacing = 14;
+
+    _toggle = [UISwitch new];
+    _toggle.onTintColor = UIColor.systemGreenColor;
+    [_toggle setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_toggle addTarget:self action:@selector(pp_changed) forControlEvents:UIControlEventValueChanged];
+
+    UIStackView *body = [UIStackView new];
+    body.translatesAutoresizingMaskIntoConstraints = NO;
+    body.axis = UILayoutConstraintAxisVertical;
+    body.spacing = 10;
+    [card addSubview:body];
+    if (lead) {
+        [body addArrangedSubview:_identity];
+        [body addArrangedSubview:_detail];
+        PPReminderTagFold *fold = [PPReminderTagFold new];
+        fold.backgroundColor = UIColor.clearColor;
+        fold.contentMode = UIViewContentModeRedraw;
+        UIView *slot = [UIView new];
+        [slot.heightAnchor constraintEqualToConstant:18].active = YES;
+        fold.translatesAutoresizingMaskIntoConstraints = NO;
+        [slot addSubview:fold];
+        [body addArrangedSubview:slot];
+        [NSLayoutConstraint activateConstraints:@[
+            [fold.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+            [fold.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+            [fold.topAnchor constraintEqualToAnchor:slot.topAnchor],
+            [fold.bottomAnchor constraintEqualToAnchor:slot.bottomAnchor]
+        ]];
+        UIButtonConfiguration *edit = [UIButtonConfiguration filledButtonConfiguration];
+        edit.title = kLang(@"Edit");
+        edit.image = [UIImage systemImageNamed:@"pencil"];
+        edit.imagePadding = 7;
+        edit.contentInsets = NSDirectionalEdgeInsetsMake(8, 20, 8, 20);
+        edit.baseBackgroundColor = PPInboxPalette.ink;
+        edit.baseForegroundColor = PPInboxPalette.card;
+        edit.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        edit.titleLineBreakMode = NSLineBreakByWordWrapping;
+        _editButton = [UIButton buttonWithConfiguration:edit primaryAction:nil];
+        [_editButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        [_editButton addTarget:self action:@selector(pp_edit) forControlEvents:UIControlEventTouchUpInside];
+        UIView *spacer = [UIView new];
+        [spacer.heightAnchor constraintEqualToConstant:0].active = YES;
+        _controls = [[UIStackView alloc] initWithArrangedSubviews:@[_editButton, spacer, _toggle]];
+    } else {
+        _controls = [[UIStackView alloc] initWithArrangedSubviews:@[_identity, _toggle]];
+    }
+    _controls.spacing = 10;
+    [body addArrangedSubview:_controls];
+    UIButtonConfiguration *undo = [UIButtonConfiguration plainButtonConfiguration];
+    undo.title = kLang(@"Undo");
+    undo.image = [UIImage systemImageNamed:@"arrow.uturn.backward"];
+    undo.imagePadding = 6;
+    undo.baseForegroundColor = PPInboxPalette.ink;
+    undo.titleLineBreakMode = NSLineBreakByWordWrapping;
+    _undoButton = [UIButton buttonWithConfiguration:undo primaryAction:nil];
+    [_undoButton addTarget:self action:@selector(pp_undo) forControlEvents:UIControlEventTouchUpInside];
+    NSLayoutConstraint *undoHeight = [_undoButton.heightAnchor constraintGreaterThanOrEqualToConstant:44];
+    undoHeight.priority = 999;
+    undoHeight.active = YES;
+    [body addArrangedSubview:_undoButton];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:5],
+        [card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-5],
+        [card.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
+        [card.widthAnchor constraintLessThanOrEqualToConstant:680],
+        PPRemPreferredCardWidth(card, self.contentView, PPScreenMargin),
+        [body.topAnchor constraintEqualToAnchor:card.topAnchor constant:inset],
+        [body.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-inset],
+        [body.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:inset],
+        [body.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-inset],
+        [tag.widthAnchor constraintEqualToConstant:side],
+        [tag.heightAnchor constraintEqualToConstant:side],
+        [_portrait.widthAnchor constraintEqualToAnchor:tag.widthAnchor],
+        [_portrait.heightAnchor constraintEqualToAnchor:tag.heightAnchor],
+        [_portrait.centerXAnchor constraintEqualToAnchor:tag.centerXAnchor],
+        [_portrait.centerYAnchor constraintEqualToAnchor:tag.centerYAnchor],
+        [ring.widthAnchor constraintEqualToConstant:12],
+        [ring.heightAnchor constraintEqualToConstant:12],
+        [ring.centerXAnchor constraintEqualToAnchor:tag.centerXAnchor],
+        [ring.centerYAnchor constraintEqualToAnchor:tag.topAnchor]
+    ]];
+    return self;
+}
+
+- (void)configureWithReminder:(PPPetReminder *)rem pet:(PPPetProfile *)pet pending:(BOOL)pending undo:(BOOL)undo {
+    self.contentView.semanticContentAttribute = PPPetsCurrentSemanticAttribute();
+    BOOL large = PPRemUsesAccessibilityLayout(self.traitCollection);
+    self.identity.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    self.identity.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    self.controls.axis = large ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    self.controls.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    if (self.editButton) self.controls.arrangedSubviews[1].hidden = large;
+    self.portrait.transform = CGAffineTransformMakeRotation(Language.isRTL ? 0.065 : -0.065);
+    PPRemLoadPortrait(self.portrait, pet, PPRemTypeSymbolName(rem.type));
+
+    NSString *type = [rem displayTypeText];
+    self.title.text = rem.title.length ? rem.title : type;
+    NSString *time = PPRemAgendaDate(rem.fireDate, YES);
+    self.time.text = self.editButton && rem.fireDate
+        ? [NSString stringWithFormat:@"%@ · %@", PPRemInboxDay(rem.fireDate), time] : time;
+    NSMutableArray *parts = [NSMutableArray arrayWithObject:pet.name.length ? pet.name : kLang(@"pet_unknown")];
+    if (![type isEqualToString:self.title.text] && type.length) [parts addObject:type];
+    NSString *repeat = PPRemRepeatDisplayText(rem.repeatRule);
+    [parts addObject:repeat.length ? repeat : kLang(@"inbox_tags_once")];
+    self.detail.text = [parts componentsJoinedByString:@" · "];
+    self.toggle.on = rem.enabled;
+    self.toggle.enabled = !pending;
+    self.editButton.enabled = !pending;
+    self.toggle.accessibilityCustomActions = self.editButton || pending ? nil : @[
+        [[UIAccessibilityCustomAction alloc] initWithName:kLang(@"Edit") target:self selector:@selector(pp_accessibilityEdit:)]
+    ];
+    self.toggle.accessibilityLabel = [@[self.title.text, self.detail.text, self.time.text] componentsJoinedByString:@", "];
+    self.undoButton.hidden = !undo || pending;
+    self.undoButton.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", kLang(@"Undo"), self.title.text];
+    self.editButton.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", kLang(@"Edit"), self.title.text];
+}
+
+- (BOOL)pp_accessibilityEdit:(UIAccessibilityCustomAction *)action {
+    if (!self.onOpen) return NO;
+    self.onOpen();
+    return YES;
+}
+
+- (void)pp_changed { if (self.onToggle) self.onToggle(self.toggle.on); }
+- (void)pp_edit { if (self.onOpen) self.onOpen(); }
+- (void)pp_undo { if (self.onUndo) self.onUndo(); }
+
+- (void)prepareForReuse {
+    [super prepareForReuse];
+    [[PPImageLoaderManager shared] cancelImageLoadForImageView:self.portrait];
+    self.onToggle = nil;
+    self.onOpen = nil;
+    self.onUndo = nil;
+}
+
+@end
+
 // ─── Empty State ───────────────────────────────────────────
 
 static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, BOOL primary) {
@@ -680,6 +973,16 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
     [_secondaryButton addTarget:self action:@selector(pp_petsTapped) forControlEvents:UIControlEventTouchUpInside];
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _subtitleLabel, _quickStartStack, _primaryButton, _secondaryButton]];
+    if ([reuseIdentifier isEqualToString:kRemInboxEmptyID]) {
+        _stateIconView = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"HomeCompanionPassport"]];
+        _stateIconView.contentMode = UIViewContentModeScaleAspectFit;
+        _stateIconView.isAccessibilityElement = NO;
+        NSLayoutConstraint *artHeight = [_stateIconView.heightAnchor constraintEqualToConstant:114];
+        artHeight.priority = 999;
+        artHeight.active = YES;
+        [stack insertArrangedSubview:_stateIconView atIndex:0];
+        _titleLabel.font = PPRemScaledFont([GM boldFontWithSize:22], UIFontTextStyleTitle2);
+    }
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = PPSpaceSM;
@@ -714,6 +1017,10 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
     self.subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.cardContainer.semanticContentAttribute = PPPetsCurrentSemanticAttribute();
     self.secondaryButton.hidden = NO;
+    if (self.stateIconView) {
+        self.stateIconView.hidden = PPRemUsesAccessibilityLayout(self.traitCollection);
+        self.titleLabel.textAlignment = self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
+    }
 
     UIButtonConfiguration *primaryConfiguration = self.primaryButton.configuration;
     primaryConfiguration.title = kLang(@"pet_reminder_add") ?: @"Add Reminder";
@@ -728,6 +1035,7 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
 }
 
 - (void)configureForErrorWithRetryAction:(void (^)(void))retryAction {
+    self.stateIconView.hidden = YES;
     self.onAdd = retryAction;
     self.onOpenPets = nil;
     self.quickStartStack.hidden = YES;
@@ -779,6 +1087,17 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
 @property (nonatomic, strong) PPReminderMetricView *activeMetricView;
 @property (nonatomic, strong) PPReminderMetricView *petMetricView;
 @property (nonatomic, strong) UITapGestureRecognizer *petMetricRetryRecognizer;
+@property (nonatomic, strong) UIScrollView *petFilter;
+@property (nonatomic, strong) UIStackView *petButtons;
+@property (nonatomic, strong) NSArray<PPPetProfile *> *filterPets;
+@property (nonatomic, copy) NSString *selectedInboxPetID;
+@property (nonatomic, strong) UIStackView *templateButtons;
+@property (nonatomic, strong) UIStackView *templateFooter;
+@property (nonatomic, strong) NSMutableSet<NSString *> *pendingToggles;
+@property (nonatomic, copy) NSString *inboxOwnerID;
+@property (nonatomic, strong) UIStackView *inboxHeader;
+@property (nonatomic, weak) UIButton *filterToReveal;
+@property (nonatomic, weak) PPPetReminder *undoReminder;
 @end
 
 static NSString *const kRemCardID  = @"PPReminderCardCell";
@@ -820,9 +1139,14 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
         self.tableView.sectionHeaderTopPadding = 0.0;
     }
     
+    if (self.usesInboxTags) {
+        self.pendingToggles = [NSMutableSet set];
+        [self.tableView registerClass:PPReminderTagCell.class forCellReuseIdentifier:kRemLeadID];
+        [self.tableView registerClass:PPReminderTagCell.class forCellReuseIdentifier:kRemTagID];
+    }
     [self.tableView registerClass:PPReminderCardCell.class     forCellReuseIdentifier:kRemCardID];
     [self.tableView registerClass:PPReminderSkeletonCell.class forCellReuseIdentifier:kRemSkelID];
-    [self.tableView registerClass:PPReminderEmptyCell.class    forCellReuseIdentifier:kRemEmptyID];
+    [self.tableView registerClass:PPReminderEmptyCell.class    forCellReuseIdentifier:(self.usesInboxTags ? kRemInboxEmptyID : kRemEmptyID)];
     [self.view addSubview:self.tableView];
 
     [self pp_buildSummaryHeader];
@@ -840,7 +1164,6 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     self.view.semanticContentAttribute      = PPPetsCurrentSemanticAttribute();
     self.tableView.semanticContentAttribute = PPPetsCurrentSemanticAttribute();
     [self pp_applyCanvasBackground];
-    [self pp_refreshSummaryHeaderContent];
     [self pp_reload];
 }
 
@@ -848,12 +1171,18 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     [super viewDidLayoutSubviews];
     [self pp_applyCanvasBackground];
     [self pp_updateSummaryHeaderLayout];
+    [self pp_layoutTemplates];
+    [self pp_revealPetFilter];
 }
 
 #pragma mark - Appearance
 
 - (void)pp_applyCanvasBackground {
-    PPPetsApplyCanvasBackground(self, self.tableView);
+    if (self.usesInboxTags) {
+        self.view.backgroundColor = PPInboxPalette.canvas;
+    } else {
+        PPPetsApplyCanvasBackground(self, self.tableView);
+    }
 }
 
 - (void)pp_buildSummaryHeader {
@@ -891,7 +1220,30 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     [rule.heightAnchor constraintEqualToConstant:1].active = YES;
     rule.isAccessibilityElement = NO;
 
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[dateLabel, agendaTitle, stack, rule]];
+    UIStackView *header;
+    if (self.usesInboxTags) {
+        self.petFilter = [UIScrollView new];
+        self.petFilter.showsHorizontalScrollIndicator = NO;
+        self.petFilter.alwaysBounceVertical = NO;
+        self.petButtons = [UIStackView new];
+        self.petButtons.translatesAutoresizingMaskIntoConstraints = NO;
+        self.petButtons.spacing = PPSpaceSM;
+        [self.petFilter addSubview:self.petButtons];
+        UILayoutGuide *guide = self.petFilter.contentLayoutGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [self.petButtons.topAnchor constraintEqualToAnchor:guide.topAnchor],
+            [self.petButtons.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor],
+            [self.petButtons.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor],
+            [self.petButtons.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor],
+            [self.petButtons.heightAnchor constraintEqualToAnchor:self.petFilter.frameLayoutGuide.heightAnchor]
+        ]];
+        dateLabel.textColor = PPInboxPalette.secondary;
+        dateLabel.textAlignment = NSTextAlignmentCenter;
+        header = [[UIStackView alloc] initWithArrangedSubviews:@[self.petFilter]];
+        self.inboxHeader = header;
+    } else {
+        header = [[UIStackView alloc] initWithArrangedSubviews:@[dateLabel, agendaTitle, stack, rule]];
+    }
     header.translatesAutoresizingMaskIntoConstraints = NO;
     header.axis = UILayoutConstraintAxisVertical;
     header.spacing = PPSpaceSM;
@@ -921,12 +1273,117 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     self.tableView.tableHeaderView = root;
 }
 
+// The filter is a projection of the loaded agenda. It never narrows the fetch
+// or changes the standalone profile screen's persistent scope.
+- (UIButton *)pp_filterButtonForPet:(PPPetProfile *)pet {
+    PPReminderPetButton *button = [PPReminderPetButton new];
+    button.layer.cornerRadius = 22;
+    button.layer.cornerCurve = kCACornerCurveContinuous;
+    NSString *name = pet ? (pet.name.length ? pet.name : kLang(@"pet_unknown")) : kLang(@"inbox_tags_all");
+    UILabel *label = PPRemTagLabel([GM boldFontWithSize:17], UIFontTextStyleCallout, PPInboxPalette.ink);
+    label.text = name;
+    UIImageView *icon = [UIImageView new];
+    icon.layer.cornerRadius = 14;
+    icon.clipsToBounds = YES;
+    PPRemLoadPortrait(icon, pet, @"pawprint.fill");
+    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[icon, label]];
+    content.userInteractionEnabled = NO;
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    content.spacing = 7;
+    content.alignment = UIStackViewAlignmentCenter;
+    [button addSubview:content];
+    button.portrait = icon;
+    button.caption = label;
+    [NSLayoutConstraint activateConstraints:@[
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [button.widthAnchor constraintLessThanOrEqualToConstant:240],
+        [icon.widthAnchor constraintEqualToConstant:28],
+        [icon.heightAnchor constraintEqualToConstant:28],
+        [content.leadingAnchor constraintEqualToAnchor:button.leadingAnchor constant:9],
+        [content.trailingAnchor constraintEqualToAnchor:button.trailingAnchor constant:-14],
+        [content.topAnchor constraintEqualToAnchor:button.topAnchor constant:8],
+        [content.bottomAnchor constraintEqualToAnchor:button.bottomAnchor constant:-8]
+    ]];
+    button.accessibilityLabel = pet ? name : kLang(@"pet_care_all_pets");
+    button.tag = self.petButtons.arrangedSubviews.count;
+    button.accessibilityIdentifier = [NSString stringWithFormat:@"notificationsHub.pet.%ld", (long)button.tag];
+    [button addTarget:self action:@selector(pp_selectPet:) forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (void)pp_refreshPetFilter {
+    if (!self.petFilter) return;
+    if (!self.petMap.count || self.scopedPetID.length) {
+        for (UIView *button in self.petButtons.arrangedSubviews) [button removeFromSuperview];
+        self.filterPets = nil;
+        self.petFilter.hidden = YES;
+        return;
+    }
+    self.petFilter.hidden = NO;
+    BOOL rebuilt = !self.filterPets;
+    if (rebuilt) {
+        for (UIView *button in self.petButtons.arrangedSubviews) [button removeFromSuperview];
+        self.filterPets = [self.petMap.allValues sortedArrayUsingComparator:^NSComparisonResult(PPPetProfile *a, PPPetProfile *b) {
+            NSComparisonResult result = [(a.name ?: @"") localizedStandardCompare:b.name ?: @""];
+            return result == NSOrderedSame ? [a.petID compare:b.petID] : result;
+        }];
+        [self.petButtons addArrangedSubview:[self pp_filterButtonForPet:nil]];
+        for (PPPetProfile *pet in self.filterPets) {
+            [self.petButtons addArrangedSubview:[self pp_filterButtonForPet:pet]];
+        }
+    }
+    UIButton *selected = nil;
+    for (PPReminderPetButton *button in self.petButtons.arrangedSubviews) {
+        BOOL picked = button.tag == 0 ? !self.selectedInboxPetID.length
+            : [self.filterPets[button.tag - 1].petID isEqualToString:self.selectedInboxPetID];
+        button.selected = picked;
+        if (picked) selected = button;
+    }
+    self.filterToReveal = selected;
+}
+
+- (void)pp_selectPet:(UIButton *)sender {
+    if (sender.tag < 0 || sender.tag > (NSInteger)self.filterPets.count) return;
+    self.selectedInboxPetID = sender.tag ? self.filterPets[sender.tag - 1].petID : nil;
+    [self pp_rebuildAgendaSections];
+    [self pp_refreshSummaryHeaderContent];
+    [self.tableView reloadData];
+    [self pp_updateEmptyState];
+}
+
+- (void)pp_layoutTemplates {
+    if (!self.templateFooter) return;
+    CGFloat width = CGRectGetWidth(self.tableView.bounds);
+    if (width <= 0) return;
+    UIStackView *stack = self.templateFooter;
+    self.templateButtons.axis = width < 370 || PPRemUsesAccessibilityLayout(self.traitCollection)
+        ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    CGFloat margin = MAX(PPScreenMargin, (width - 680) / 2);
+    stack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(14, margin, 12, margin);
+    CGSize fitting = [stack systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                       withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    CGRect frame = CGRectMake(0, 0, width, ceil(fitting.height));
+    if (!CGSizeEqualToSize(stack.frame.size, frame.size) || self.tableView.tableFooterView != stack) {
+        stack.frame = frame;
+        self.tableView.tableFooterView = stack;
+    }
+}
+
+- (void)pp_templateTapped:(UIButton *)sender {
+    [self pp_startReminderType:sender.tag];
+}
+
 - (void)pp_refreshSummaryHeaderContent {
     if (!self.summaryRoot) return;
-    self.agendaDateLabel.text = PPRemAgendaDate([NSDate date], NO);
+    if (!self.usesInboxTags) self.agendaDateLabel.text = PPRemAgendaDate([NSDate date], NO);
     self.summaryRoot.semanticContentAttribute = PPPetsCurrentSemanticAttribute();
 
     BOOL hidesSummary = (self.isLoading && self.reminders.count == 0) || self.loadError != nil;
+    if (self.usesInboxTags && !self.profileRequestInFlight && !self.profileLoadError && !self.petMap.count) {
+        hidesSummary = YES;
+        [self pp_refreshPetFilter];
+        self.agendaDateLabel.hidden = YES;
+    }
     self.summaryRoot.hidden = hidesSummary;
     if (hidesSummary) {
         if (self.tableView.tableHeaderView == self.summaryRoot) self.tableView.tableHeaderView = nil;
@@ -935,6 +1392,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 
     NSInteger activeCount = 0;
     for (PPPetReminder *reminder in self.reminders) {
+        if (self.selectedInboxPetID.length && ![reminder.petID isEqualToString:self.selectedInboxPetID]) continue;
         if (reminder.enabled) activeCount += 1;
     }
 
@@ -981,8 +1439,30 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
             ? (kLang(@"please_wait") ?: @"Loading")
             : nil;
     }
+    if (self.usesInboxTags) {
+        BOOL showMetrics = self.profileLoadError || (self.profileRequestInFlight && !self.petMap.count);
+        if (showMetrics && !self.summaryStack.superview) [self.inboxHeader addArrangedSubview:self.summaryStack];
+        if (!showMetrics && self.summaryStack.superview) [self.summaryStack removeFromSuperview];
+        self.agendaDateLabel.hidden = showMetrics || !self.reminders.count;
+        NSString *summary = [NSString stringWithFormat:@"%ld %@", (long)activeCount, activeCaption];
+        if (!self.selectedInboxPetID.length && self.petMap.count) {
+            NSString *caption = self.petMap.count == 1 ? kLang(@"pet_profile_single") : kLang(@"pet_profiles_title");
+            summary = [summary stringByAppendingFormat:@"  ·  %lu %@", (unsigned long)self.petMap.count, caption];
+        }
+        self.agendaDateLabel.text = summary;
+        [self pp_refreshPetFilter];
+    }
     if (self.tableView.tableHeaderView != self.summaryRoot) self.tableView.tableHeaderView = self.summaryRoot;
     [self pp_updateSummaryHeaderLayout];
+    [self pp_revealPetFilter];
+}
+
+- (void)pp_revealPetFilter {
+    UIButton *selected = self.filterToReveal;
+    if (!selected || !self.summaryRoot.window || CGRectGetWidth(self.summaryRoot.bounds) <= 0) return;
+    [self.summaryRoot layoutIfNeeded];
+    [self.petFilter scrollRectToVisible:[selected convertRect:selected.bounds toView:self.petFilter] animated:NO];
+    self.filterToReveal = nil;
 }
 
 - (void)pp_retryProfileLoad {
@@ -1022,6 +1502,17 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 #pragma mark - Data
 
 - (void)pp_reload {
+    NSString *ownerID = FIRAuth.auth.currentUser.uid ?: @"";
+    if (self.usesInboxTags && ![ownerID isEqualToString:self.inboxOwnerID]) {
+        self.inboxOwnerID = ownerID;
+        self.reminders = @[];
+        self.agendaSections = @[];
+        self.petMap = @{};
+        self.filterPets = nil;
+        self.selectedInboxPetID = nil;
+        [self.pendingToggles removeAllObjects];
+        [self pp_updateEmptyState];
+    }
     NSUInteger generation = ++self.reloadGeneration;
     self.loadError = nil;
     self.profileLoadError = nil;
@@ -1055,6 +1546,10 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     __weak typeof(self) ws = self;
     dispatch_group_notify(grp, dispatch_get_main_queue(), ^{
         if (!ws || ws.reloadGeneration != generation) return;
+        if (ws.usesInboxTags && ![ownerID isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")]) {
+            [ws pp_reload];
+            return;
+        }
         [ws.tableView.refreshControl endRefreshing];
         ws.isLoading = NO;
         ws.profileRequestInFlight = NO;
@@ -1066,6 +1561,8 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
                 if (p.petID.length) map[p.petID] = p;
             }
             ws.petMap = map.copy;
+            ws.filterPets = nil;
+            if (ws.selectedInboxPetID.length && !ws.petMap[ws.selectedInboxPetID]) ws.selectedInboxPetID = nil;
         }
 
         if (reminderError) {
@@ -1075,6 +1572,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
                 [PPHUD showError:(kLang(@"SomethingWentWrong") ?: @"Error") subtitle:reminderError.localizedDescription];
             }
         } else {
+            ws.undoReminder = nil;
             if (ws.scopedPetID.length) {
                 NSString *petID = ws.scopedPetID;
                 ws.reminders = [loaded filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(PPPetReminder *reminder, NSDictionary *bindings) {
@@ -1092,7 +1590,39 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 - (void)pp_pullRefresh { [self pp_reload]; }
 
 - (void)pp_updateEmptyState {
-    // Empty state is represented by the table's dedicated action cell.
+    if (!self.usesInboxTags) return;
+    if (!self.agendaSections.count || self.isLoading || self.loadError) {
+        self.tableView.tableFooterView = nil; // The empty cell already contains all three templates.
+        self.templateButtons = nil;
+        self.templateFooter = nil;
+        return;
+    }
+    if (!self.templateButtons) {
+        UIStackView *stack = [UIStackView new];
+        stack.spacing = 8;
+        stack.distribution = UIStackViewDistributionFillEqually;
+        for (NSNumber *number in @[@(PPPetReminderTypeVaccination), @(PPPetReminderTypeFood), @(PPPetReminderTypeAppointment)]) {
+            PPPetReminder *draft = [PPPetReminder new];
+            draft.type = number.integerValue;
+            UIButton *button = PPRemBuildActionButton(draft.displayTypeText, PPRemTypeSymbolName(draft.type), NO);
+            UIButtonConfiguration *config = button.configuration;
+            config.baseBackgroundColor = PPInboxPalette.card;
+            config.baseForegroundColor = PPInboxPalette.ink;
+            config.contentInsets = NSDirectionalEdgeInsetsMake(10, 5, 10, 5);
+            config.imagePlacement = NSDirectionalRectEdgeTop;
+            button.configuration = config;
+            button.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", kLang(@"pet_reminder_add"), draft.displayTypeText];
+            button.tag = draft.type;
+            [button addTarget:self action:@selector(pp_templateTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [stack addArrangedSubview:button];
+        }
+        self.templateButtons = stack;
+        self.templateFooter = [[UIStackView alloc] initWithArrangedSubviews:@[stack, self.agendaDateLabel]];
+        self.templateFooter.axis = UILayoutConstraintAxisVertical;
+        self.templateFooter.spacing = PPSpaceBase;
+        self.templateFooter.layoutMarginsRelativeArrangement = YES;
+    }
+    [self pp_layoutTemplates];
 }
 
 #pragma mark - Actions
@@ -1106,14 +1636,16 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 }
 
 - (void)pp_addReminder {
-    PPReminderEditorViewController *ed = self.scopedPetID.length
-      ? [[PPReminderEditorViewController alloc] initWithNewReminderType:PPPetReminderTypeVaccination petID:self.scopedPetID]
+    NSString *petID = self.scopedPetID.length ? self.scopedPetID : self.selectedInboxPetID;
+    PPReminderEditorViewController *ed = petID.length
+      ? [[PPReminderEditorViewController alloc] initWithNewReminderType:PPPetReminderTypeVaccination petID:petID]
       : [[PPReminderEditorViewController alloc] initWithReminder:nil];
     [self.navigationController pushViewController:ed animated:YES];
 }
 
 - (void)pp_startReminderType:(PPPetReminderType)type {
-    PPReminderEditorViewController *editor = [[PPReminderEditorViewController alloc] initWithNewReminderType:type petID:self.scopedPetID];
+    NSString *petID = self.scopedPetID.length ? self.scopedPetID : self.selectedInboxPetID;
+    PPReminderEditorViewController *editor = [[PPReminderEditorViewController alloc] initWithNewReminderType:type petID:petID];
     [self.navigationController pushViewController:editor animated:YES];
 }
 
@@ -1123,7 +1655,8 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 }
 
 - (void)pp_openReminder:(PPPetReminder *)reminder {
-    if (!reminder) return;
+    if (!reminder || [self.pendingToggles containsObject:reminder.reminderID]) return;
+    if (self.usesInboxTags && ![self.inboxOwnerID isEqualToString:FIRAuth.auth.currentUser.uid]) return;
     PPReminderEditorViewController *editor = [[PPReminderEditorViewController alloc] initWithReminder:reminder];
     [self.navigationController pushViewController:editor animated:YES];
 }
@@ -1131,6 +1664,8 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 - (void)pp_deleteReminderAtIndex:(NSInteger)idx {
     if (idx < 0 || idx >= (NSInteger)self.reminders.count) return;
     PPPetReminder *rem = self.reminders[idx];
+    if ([self.pendingToggles containsObject:rem.reminderID]) return;
+    NSString *owner = self.inboxOwnerID;
 
     __weak typeof(self) ws = self;
     [PPAlertHelper showConfirmationIn:self
@@ -1140,6 +1675,8 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
                          cancelButton:kLang(@"Cancel") ?: @"Cancel"
                                  icon:[UIImage systemImageNamed:@"trash.circle.fill"]
                          confirmBlock:^(__unused NSString *t, __unused BOOL c) {
+        if (!ws || (ws.usesInboxTags && (![owner isEqualToString:FIRAuth.auth.currentUser.uid]
+            || [ws pp_indexForReminder:rem] < 0 || [ws.pendingToggles containsObject:rem.reminderID]))) return;
         [PPHUD showIndeterminateIn:ws.view title:(kLang(@"please_wait") ?: @"Deleting…") subtitle:nil];
         [[UserManager sharedManager] deletePetReminderWithID:rem.reminderID completion:^(NSError *error) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -1157,22 +1694,55 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 }
 
 - (void)pp_toggleReminderAtIndex:(NSInteger)idx enabled:(BOOL)enabled {
+    [self pp_setReminderAtIndex:idx enabled:enabled allowsUndo:self.usesInboxTags];
+}
+
+- (void)pp_setReminderAtIndex:(NSInteger)idx enabled:(BOOL)enabled allowsUndo:(BOOL)allowsUndo {
     if (idx < 0 || idx >= (NSInteger)self.reminders.count) return;
     PPPetReminder *rem = self.reminders[idx];
+    NSString *owner = self.inboxOwnerID;
+    if (self.usesInboxTags) {
+        if (!rem.reminderID.length || ![owner isEqualToString:FIRAuth.auth.currentUser.uid] ||
+            [self.pendingToggles containsObject:rem.reminderID] || rem.enabled == enabled) return;
+        [self.pendingToggles addObject:rem.reminderID];
+        self.undoReminder = nil;
+    }
+    BOOL previous = rem.enabled;
     rem.enabled = enabled;
+    if (self.usesInboxTags) {
+        for (PPReminderTagCell *cell in self.tableView.visibleCells) {
+            if (![cell isKindOfClass:PPReminderTagCell.class]) continue;
+            if ([self pp_reminderAtIndexPath:[self.tableView indexPathForCell:cell]] == rem) {
+                cell.toggle.enabled = NO;
+                cell.editButton.enabled = NO;
+                [cell.toggle setOn:enabled animated:!UIAccessibilityIsReduceMotionEnabled()];
+            }
+            cell.undoButton.hidden = YES;
+        }
+    }
 
     __weak typeof(self) ws = self;
     [[UserManager sharedManager] savePetReminder:rem completion:^(NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (owner && (![owner isEqualToString:FIRAuth.auth.currentUser.uid] ||
+                          (ws && ![owner isEqualToString:ws.inboxOwnerID]))) return;
+            [ws.pendingToggles removeObject:rem.reminderID];
             if (error) {
-                [PPHUD showError:(kLang(@"SomethingWentWrong") ?: @"Error") subtitle:error.localizedDescription];
+                rem.enabled = previous;
+                [PPHUD showError:kLang(@"SomethingWentWrong") subtitle:ws.usesInboxTags ? nil : error.localizedDescription];
+                if (ws.usesInboxTags) [ws.tableView reloadData];
                 [ws pp_reload];
-            } else {
-                // Schedule or cancel notification based on toggle state
-                [[PPReminderNotificationManager sharedManager] scheduleNotificationForReminder:rem];
-                [ws pp_refreshSummaryHeaderContent];
-                [ws.tableView reloadData];
+                return;
             }
+            [[PPReminderNotificationManager sharedManager] scheduleNotificationForReminder:rem];
+            if (ws.usesInboxTags && ![ws.reminders containsObject:rem]) {
+                [ws pp_reload];
+                return;
+            }
+            // Only offer undo for the saved instance, never a replacement from a refresh.
+            if (allowsUndo) ws.undoReminder = rem;
+            [ws pp_refreshSummaryHeaderContent];
+            [ws.tableView reloadData];
         });
     }];
 }
@@ -1190,9 +1760,13 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     NSMutableArray *group = nil;
     NSDate *previousDay = nil;
     for (PPPetReminder *reminder in sorted) {
+        if (self.selectedInboxPetID.length && ![reminder.petID isEqualToString:self.selectedInboxPetID]) continue;
         NSDate *day = reminder.fireDate ? [calendar startOfDayForDate:reminder.fireDate] : nil;
         BOOL sameDay = day ? [day isEqualToDate:previousDay] : previousDay == nil;
-        if (!group || !sameDay) {
+        // The lead tag carries its own date. The remaining agenda keeps
+        // a day heading even when another reminder follows on that same day.
+        BOOL followsLead = self.usesInboxTags && sections.count == 1 && group.count == 1;
+        if (!group || !sameDay || followsLead) {
             group = [NSMutableArray array];
             [sections addObject:group];
             previousDay = day;
@@ -1203,7 +1777,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 }
 
 - (PPPetReminder *)pp_reminderAtIndexPath:(NSIndexPath *)path {
-    if (self.isLoading || path.section >= (NSInteger)self.agendaSections.count) return nil;
+    if (!path || self.isLoading || path.section >= (NSInteger)self.agendaSections.count) return nil;
     NSArray *group = self.agendaSections[path.section];
     return path.row < (NSInteger)group.count ? group[path.row] : nil;
 }
@@ -1217,17 +1791,18 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return self.isLoading || !self.reminders.count ? 1 : self.agendaSections.count;
+    return self.isLoading || !self.agendaSections.count ? 1 : self.agendaSections.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     PPPetReminder *first = [self pp_reminderAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]];
-    return first ? PPRemAgendaDate(first.fireDate, NO) : nil;
+    if (!first || (self.usesInboxTags && section == 0)) return nil;
+    return self.usesInboxTags ? PPRemInboxDay(first.fireDate) : PPRemAgendaDate(first.fireDate, NO);
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (self.isLoading) return 5;
-    if (!self.reminders.count) return 1;
+    if (!self.agendaSections.count) return 1;
     return section < (NSInteger)self.agendaSections.count ? self.agendaSections[section].count : 0;
 }
 
@@ -1238,21 +1813,43 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
         return cell;
     }
 
-    if (self.reminders.count == 0) {
-        PPReminderEmptyCell *cell = [tableView dequeueReusableCellWithIdentifier:kRemEmptyID forIndexPath:indexPath];
+    if (self.agendaSections.count == 0) {
+        PPReminderEmptyCell *cell = [tableView dequeueReusableCellWithIdentifier:(self.usesInboxTags ? kRemInboxEmptyID : kRemEmptyID) forIndexPath:indexPath];
         __weak typeof(self) ws = self;
         if (self.loadError) {
             [cell configureForErrorWithRetryAction:^{ [ws pp_reload]; }];
         } else {
             [cell configureWithAddAction:^{ [ws pp_addReminder]; }
                         openPetsAction:^{ [ws pp_openPets]; }];
+            if (self.usesInboxTags && self.selectedInboxPetID.length) {
+                NSString *pet = self.petMap[self.selectedInboxPetID].name;
+                if (pet.length) {
+                    cell.titleLabel.text = [NSString stringWithFormat:kLang(@"inbox_tags_no_reminders_for"), pet];
+                    cell.subtitleLabel.text = kLang(@"inbox_tags_pet_help");
+                }
+            }
             cell.onStartType = ^(PPPetReminderType type) { [ws pp_startReminderType:type]; };
         }
         return cell;
     }
 
-    PPReminderCardCell *cell = [tableView dequeueReusableCellWithIdentifier:kRemCardID forIndexPath:indexPath];
     PPPetReminder *rem = [self pp_reminderAtIndexPath:indexPath];
+    if (self.usesInboxTags && rem) {
+        NSString *identifier = indexPath.section == 0 && indexPath.row == 0 ? kRemLeadID : kRemTagID;
+        PPReminderTagCell *tag = [tableView dequeueReusableCellWithIdentifier:identifier forIndexPath:indexPath];
+        [tag configureWithReminder:rem pet:(rem.petID.length ? self.petMap[rem.petID] : nil)
+                           pending:[self.pendingToggles containsObject:rem.reminderID] undo:self.undoReminder == rem];
+        __weak typeof(self) ws = self;
+        tag.onToggle = ^(BOOL on) { [ws pp_toggleReminderAtIndex:[ws pp_indexForReminder:rem] enabled:on]; };
+        tag.onOpen = ^{ [ws pp_openReminder:rem]; };
+        tag.onUndo = ^{
+            if (ws.undoReminder == rem) {
+                [ws pp_setReminderAtIndex:[ws pp_indexForReminder:rem] enabled:!rem.enabled allowsUndo:NO];
+            }
+        };
+        return tag;
+    }
+    PPReminderCardCell *cell = [tableView dequeueReusableCellWithIdentifier:kRemCardID forIndexPath:indexPath];
     if (rem) {
         PPPetProfile  *pet = self.petMap[rem.petID];
         [cell configureWithReminder:rem petName:pet.name];
@@ -1269,11 +1866,11 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     if (![view isKindOfClass:UITableViewHeaderFooterView.class]) return;
     UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
     header.textLabel.font = PPRemScaledFont([GM boldFontWithSize:PPFontSubheadline], UIFontTextStyleSubheadline);
-    header.textLabel.textColor = AppSecondaryTextClr;
+    header.textLabel.textColor = self.usesInboxTags ? PPInboxPalette.ink : AppSecondaryTextClr;
     header.textLabel.numberOfLines = 0;
     header.textLabel.textAlignment = Language.alignmentForCurrentLanguage;
     header.textLabel.accessibilityTraits = UIAccessibilityTraitHeader;
-    header.contentView.backgroundColor = PPPetsUICanvasColor();
+    header.contentView.backgroundColor = self.usesInboxTags ? PPInboxPalette.canvas : PPPetsUICanvasColor();
 }
 
 
@@ -1283,7 +1880,8 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 
 - (CGFloat)tableView:(UITableView *)tableView estimatedHeightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.isLoading) return 92.0;
-    if (self.reminders.count == 0) return 340.0;
+    if (self.agendaSections.count == 0) return 340.0;
+    if (self.usesInboxTags && indexPath.section == 0) return 220.0;
     return 124.0;
 }
 
@@ -1294,7 +1892,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
     trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath API_AVAILABLE(ios(11.0)) {
     PPPetReminder *rem = [self pp_reminderAtIndexPath:indexPath];
-    if (!rem) return nil;
+    if (!rem || [self.pendingToggles containsObject:rem.reminderID]) return nil;
 
     __weak typeof(self) ws = self;
     UIContextualAction *del = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
@@ -1311,7 +1909,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
                                        point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
     PPPetReminder *rem = [self pp_reminderAtIndexPath:indexPath];
-    if (!rem) return nil;
+    if (!rem || [self.pendingToggles containsObject:rem.reminderID]) return nil;
 
     __weak typeof(self) ws = self;
 
@@ -1346,11 +1944,20 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     if (![self.traitCollection.preferredContentSizeCategory isEqualToString:previousTraitCollection.preferredContentSizeCategory]) {
         [self pp_updateSummaryAxis];
         [self pp_updateSummaryHeaderLayout];
-        [self.tableView beginUpdates];
-        [self.tableView endUpdates];
+        if (self.usesInboxTags) {
+            [self.tableView reloadData];
+            [self pp_layoutTemplates];
+        } else {
+            [self.tableView beginUpdates];
+            [self.tableView endUpdates];
+        }
     }
     if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
-        PPPetsApplyCanvasBackground(self, self.tableView);
+        [self pp_applyCanvasBackground];
+        if (self.usesInboxTags) {
+            [self pp_refreshPetFilter];
+            [self.tableView reloadData];
+        }
     }
 }
 

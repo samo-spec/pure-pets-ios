@@ -195,6 +195,7 @@ struct PPChatActivityPreviewView: View {
     let secondaryText: Color
     var animationsEnabled = true
     var lineLimit: Int = 1
+    var messageSize: CGFloat = 14
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -217,7 +218,7 @@ struct PPChatActivityPreviewView: View {
             }
 
             Text(displayedMessage)
-                .font(isUnread ? Font.ppBeirutiMedium(size: 14, relativeTo: .subheadline) : Font.ppBeirutiRegular(size: 14, relativeTo: .subheadline))
+                .font(isUnread ? Font.ppBeirutiMedium(size: messageSize, relativeTo: .subheadline) : Font.ppBeirutiRegular(size: messageSize, relativeTo: .subheadline))
                 .foregroundStyle(textColor)
                 .lineLimit(lineLimit)
                 .multilineTextAlignment(.leading)

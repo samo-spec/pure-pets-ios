@@ -9,7 +9,6 @@
 #import "UserChatsViewController.h"
 
 #import "ChatPresenceManager.h"
-#import "PPEmptyStateHelper.h"
 #import "PPImageLoaderManager.h"
 #import "PPOverlayCoordinator.h"
 #import "PPHUD.h"
@@ -33,17 +32,156 @@ static const CGFloat PPChatListBaseBottomInset = PPSpaceMD;
 static const CGFloat PPChatListEstimatedRowHeight = 84.0;
 static const CGFloat PPChatInboxHeaderSideInset = 18.0;
 static const CGFloat PPChatInboxHeaderTopInset = 8.0;
-static const CGFloat PPChatInboxComposeButtonSize = 44.0;
+
+#pragma mark - Inbox placeholder
+
+// The table owns scrolling and the tab bar inset, including at accessibility sizes.
+@interface PPChatInboxPlaceholder : UIView
+@property (nonatomic, strong) UIStackView *content;
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *detailLabel;
+@property (nonatomic, strong) UIView *artwork;
+@property (nonatomic, assign) BOOL usesInboxTags;
+@property (nonatomic, strong) UIButton *recoveryButton;
+- (CGFloat)layoutForWidth:(CGFloat)width availableHeight:(CGFloat)height;
+@end
+
+@implementation PPChatInboxPlaceholder
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+
+    _titleLabel = [UILabel new];
+    _titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2]
+                        scaledFontForFont:([GM boldFontWithSize:24] ?: [UIFont boldSystemFontOfSize:25])];
+    _titleLabel.textColor = AppPrimaryTextClr;
+    _titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
+
+    _detailLabel = [UILabel new];
+    _detailLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+                         scaledFontForFont:([GM MidFontWithSize:17] ?: [UIFont systemFontOfSize:18])];
+    _detailLabel.textColor = AppSecondaryTextClr;
+
+    _content = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _detailLabel]];
+    _content.axis = UILayoutConstraintAxisVertical;
+    _content.alignment = UIStackViewAlignmentCenter;
+    _content.spacing = PPSpaceSM;
+    [self addSubview:_content];
+    for (UILabel *label in @[_titleLabel, _detailLabel]) {
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 0;
+        label.adjustsFontForContentSizeCategory = YES;
+        [label.widthAnchor constraintEqualToAnchor:_content.widthAnchor].active = YES;
+    }
+
+    _recoveryButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    _recoveryButton.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
+                                       scaledFontForFont:([GM boldFontWithSize:PPFontHeadline]
+                                                          ?: [UIFont boldSystemFontOfSize:17])];
+    _recoveryButton.titleLabel.adjustsFontForContentSizeCategory = YES;
+    _recoveryButton.titleLabel.numberOfLines = 0;
+    _recoveryButton.titleLabel.textAlignment = NSTextAlignmentCenter;
+    _recoveryButton.tintColor = [UIColor ppAccentText];
+    [_recoveryButton.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin].active = YES;
+    [_recoveryButton.widthAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin].active = YES;
+    return self;
+}
+
+- (UIView *)makeArtwork {
+    UIImage *messenger = self.usesInboxTags ? [UIImage imageNamed:@"PPAuthPaperMessenger"] : nil;
+    if (messenger) {
+        UIImageView *illustration = [[UIImageView alloc] initWithImage:messenger];
+        illustration.contentMode = UIViewContentModeScaleAspectFit;
+        illustration.isAccessibilityElement = NO;
+        [illustration.widthAnchor constraintEqualToConstant:190].active = YES;
+        [illustration.heightAnchor constraintEqualToConstant:136].active = YES;
+        return illustration;
+    }
+    // Mirror the scene as one piece so the pets always face each other.
+    UIView *scene = [UIView new];
+    scene.accessibilityElementsHidden = YES;
+    scene.userInteractionEnabled = NO;
+    scene.semanticContentAttribute = UISemanticContentAttributeSpatial;
+    [scene.widthAnchor constraintEqualToConstant:208].active = YES;
+    [scene.heightAnchor constraintEqualToConstant:138].active = YES;
+
+    UIView *portraits = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 208, 138)];
+    portraits.clipsToBounds = YES;
+    portraits.layer.cornerRadius = 65;
+    portraits.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+    [scene addSubview:portraits];
+
+    UIColor *accent = [PPChatsFunc chatNeutralAccentColor];
+    UIView *wash = [[UIView alloc] initWithFrame:CGRectMake(0, 44, 208, 94)];
+    wash.layer.cornerRadius = 47;
+    wash.backgroundColor = [accent colorWithAlphaComponent:0.10];
+    [portraits addSubview:wash];
+
+    UIImageView *cat = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"homeHeroCat"]];
+    CGFloat portraitWidth = 119;
+    CGFloat baseline = CGRectGetHeight(portraits.bounds);
+    CGFloat catHeight = portraitWidth * cat.image.size.height / MAX(1, cat.image.size.width);
+    cat.frame = CGRectMake(0, baseline - catHeight, portraitWidth, catHeight);
+    cat.contentMode = UIViewContentModeScaleAspectFit;
+    [portraits addSubview:cat];
+    UIImageView *dog = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"homeHeroDog"]];
+    dog.frame = CGRectMake(CGRectGetWidth(portraits.bounds) - portraitWidth, baseline - portraitWidth,
+                           portraitWidth, portraitWidth);
+    dog.contentMode = UIViewContentModeScaleAspectFit;
+    dog.transform = CGAffineTransformMakeScale(-1, 1);
+    [portraits addSubview:dog];
+
+    UIImageView *bubble = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"bubble.left.fill"]];
+    bubble.frame = CGRectMake(87, 0, 44, 44);
+    bubble.contentMode = UIViewContentModeScaleAspectFit;
+    bubble.tintColor = accent;
+    UIImageView *heart = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"heart.fill"]];
+    heart.frame = CGRectMake(12, 9, 20, 20);
+    heart.contentMode = UIViewContentModeScaleAspectFit;
+    heart.tintColor = AppBackgroundClr;
+    [bubble addSubview:heart];
+    bubble.transform = CGAffineTransformMakeRotation(0.14);
+    [scene addSubview:bubble];
+    return scene;
+}
+
+- (CGFloat)layoutForWidth:(CGFloat)width availableHeight:(CGFloat)height {
+    CGFloat measure = MAX(1, MIN(320, width - 2 * PPSpaceXL));
+    BOOL showsArtwork = measure >= 208 && height >= 340 &&
+        !UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    if (showsArtwork && !self.artwork.superview) {
+        if (!self.artwork) self.artwork = [self makeArtwork];
+        [self.content insertArrangedSubview:self.artwork atIndex:0];
+        [self.content setCustomSpacing:PPSpaceLG afterView:self.artwork];
+    } else if (!showsArtwork && self.artwork.superview) {
+        [self.artwork removeFromSuperview];
+    }
+    self.artwork.transform = ([Language isRTL] != self.usesInboxTags) ? CGAffineTransformMakeScale(-1, 1) : CGAffineTransformIdentity;
+
+    CGSize size = [self.content systemLayoutSizeFittingSize:CGSizeMake(measure, 0)
+                            withHorizontalFittingPriority:UILayoutPriorityRequired
+                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    CGFloat contentHeight = ceil(size.height);
+    CGFloat footerHeight = MAX(height, contentHeight + 2 * PPSpaceXL);
+    self.content.frame = CGRectMake(floor((width - measure) / 2), floor((footerHeight - contentHeight) / 2),
+                                    measure, contentHeight);
+    return footerHeight;
+}
+
+@end
 
 @interface UserChatsViewController ()
 <UITableViewDelegate, UITableViewDataSource, UITableViewDataSourcePrefetching>
 
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) NSArray<ChatThreadModel *> *threads;
+@property (nonatomic, copy, nullable) NSArray<ChatThreadModel *> *inboxMatches;
+@property (nonatomic, readonly) NSArray<ChatThreadModel *> *displayThreads;
 @property (nonatomic, strong) id<FIRListenerRegistration> threadsListener;
 @property (nonatomic, copy) NSString *observedChatIdentity;
 @property (nonatomic, strong) id presenceToken;
-@property (nonatomic, strong) PPEmptyStateConfig *config;
+@property (nonatomic, strong) PPChatInboxPlaceholder *inboxPlaceholder;
 @property (nonatomic, strong) UIActivityIndicatorView *loadingIndicator;
 @property (nonatomic, strong) UIView *tableHeaderContainer;
 @property (nonatomic, strong) UIView *inboxHeaderView;
@@ -51,7 +189,6 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
 @property (nonatomic, strong) UILabel *inboxEyebrowLabel;
 @property (nonatomic, strong) UILabel *inboxTitleLabel;
 @property (nonatomic, strong) UILabel *inboxSummaryLabel;
-@property (nonatomic, strong) UIButton *composeButton;
 @property (nonatomic, strong) UIView *storiesHeaderContainer;
 @property (nonatomic, strong) PPStoriesViewController *storiesViewController;
 @property (nonatomic, strong) NSMutableSet<NSString *> *resolvingOtherUserIDs;
@@ -90,7 +227,12 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     self.animatedThreadIDs = [NSMutableSet set];
     self.chatCellBridge = [PPChatCellBridge new];
 
-    if (@available(iOS 15.0, *)) {
+    if (self.shouldHideStories) {
+        __weak typeof(self) weakSelf = self;
+        self.chatCellBridge.inboxDeleteHandler = ^(NSString *threadID) {
+            [weakSelf pp_requestDeleteThreadID:threadID];
+        };
+    } else if (@available(iOS 15.0, *)) {
         self.worldGlassBackgroundController =
             [[PPWorldGlassBackgroundHostingController alloc] initWithIsFaded:NO];
         [self.worldGlassBackgroundController attachTo:self];
@@ -100,7 +242,6 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     [self pp_configureTableView];
     [self pp_configureInboxHeader];
     [self pp_configureStoriesHeader];
-    [self pp_configureEmptyState];
     [self pp_configureLoadingIndicator];
     [self pp_registerNotifications];
     [self pp_updateEmptyState];
@@ -137,6 +278,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     }
     [self pp_layoutTableHeaderIfNeeded];
     [self pp_applyPremiumBottomContentInset];
+    [self pp_layoutInboxPlaceholder];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -167,6 +309,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
             [self pp_layoutTableHeaderIfNeeded];
         }
         [self.tableView setNeedsLayout];
+        [self.view setNeedsLayout];
     }
 }
 
@@ -174,7 +317,6 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     (void)notification;
     if (UIAccessibilityIsReduceMotionEnabled()) {
         self.inboxHeaderView.transform = CGAffineTransformIdentity;
-        self.composeButton.transform = CGAffineTransformIdentity;
         self.inboxAccentRailView.transform = CGAffineTransformIdentity;
         // PPExpandableChatCell handles Reduce Motion internally;
         // no entrance replay needed.
@@ -211,7 +353,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
 
 - (void)pp_configureAppearance {
     self.view.backgroundColor = self.shouldHideStories
-        ? UIColor.clearColor
+        ? PPInboxPalette.canvas
         : [PPChatsFunc chatCanvasBackgroundColor];
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
 }
@@ -324,40 +466,11 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     self.inboxSummaryLabel.numberOfLines = 0;
     [self.inboxHeaderView addSubview:self.inboxSummaryLabel];
 
-    self.composeButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.composeButton.tintColor = [PPChatsFunc chatNeutralAccentColor];
-    self.composeButton.layer.cornerRadius = PPChatInboxComposeButtonSize * 0.5;
-    self.composeButton.clipsToBounds = YES;
-    UIImageSymbolConfiguration *symbolConfig =
-        [UIImageSymbolConfiguration configurationWithPointSize:16.0
-                                                        weight:UIImageSymbolWeightSemibold];
-    UIImage *composeImage = [UIImage systemImageNamed:@"square.and.pencil"
-                                     withConfiguration:symbolConfig];
-    if (@available(iOS 26.0, *)) {
-        UIButtonConfiguration *configuration = [UIButtonConfiguration glassButtonConfiguration];
-        configuration.image = composeImage;
-        self.composeButton.configuration = configuration;
-    } else {
-        self.composeButton.backgroundColor = [AppForgroundColr colorWithAlphaComponent:0.78];
-        [self.composeButton setImage:composeImage forState:UIControlStateNormal];
-    }
-    [self.composeButton addTarget:self
-                           action:@selector(startNewChat)
-                 forControlEvents:UIControlEventTouchUpInside];
-    self.composeButton.accessibilityLabel = kLang(@"empty_chats_button");
-    self.composeButton.accessibilityHint = kLang(@"chat_inbox_compose_hint");
-    [self.inboxHeaderView addSubview:self.composeButton];
-
-    self.inboxHeaderView.accessibilityElements = @[
-        self.inboxTitleLabel,
-        self.inboxSummaryLabel,
-        self.composeButton
-    ];
+    self.inboxHeaderView.accessibilityElements = @[self.inboxTitleLabel, self.inboxSummaryLabel];
     [self pp_updateInboxSummaryAnimated:NO];
 
     if (!UIAccessibilityIsReduceMotionEnabled()) {
         self.inboxHeaderView.transform = CGAffineTransformMakeTranslation(0.0, 8.0);
-        self.composeButton.transform = CGAffineTransformMakeScale(0.92, 0.92);
         self.inboxAccentRailView.transform = CGAffineTransformMakeScale(1.0, 0.08);
     }
 }
@@ -437,17 +550,6 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     [self.storiesViewController reloadStories];
 }
 
-- (void)pp_configureEmptyState {
-    self.config = [PPEmptyStateConfig new];
-    self.config.animationName = @"";
-    self.config.isNetworkFile = NO;
-    self.config.title = kLang(@"empty_chats_title");
-    self.config.subTitle = kLang(@"empty_chats_subtitle");
-    self.config.buttonTitle = kLang(@"empty_chats_button");
-    self.config.target = self;
-    self.config.action = @selector(startNewChat);
-}
-
 - (void)pp_registerNotifications {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleUnreadUpdate)
@@ -489,14 +591,9 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     self.inboxTitleLabel.textAlignment = [Language alignmentForCurrentLanguage];
     self.inboxTitleLabel.text = kLang(@"pet_chats_tab");
     self.inboxSummaryLabel.textAlignment = [Language alignmentForCurrentLanguage];
-    self.composeButton.accessibilityLabel = kLang(@"empty_chats_button");
-    self.composeButton.accessibilityHint = kLang(@"chat_inbox_compose_hint");
     self.loadingIndicator.accessibilityLabel = kLang(@"chat_inbox_loading");
 
-    [self pp_configureEmptyState];
-    [self pp_updateInboxSummaryAnimated:NO];
     [self pp_updateEmptyState];
-    [self pp_layoutTableHeaderIfNeeded];
     [self.tableView reloadData];
 }
 
@@ -582,23 +679,11 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     CGFloat nextY = 0.0;
     if (self.inboxHeaderView) {
         BOOL isRTL = [Language isRTL];
-        BOOL usesAccessibilityLayout =
-            UIContentSizeCategoryIsAccessibilityCategory(
-                self.traitCollection.preferredContentSizeCategory);
         CGFloat headerWidth = MIN(MAX(0.0, width - (PPChatInboxHeaderSideInset * 2.0)), 720.0);
         CGFloat headerX = floor((width - headerWidth) * 0.5);
         CGFloat padding = PPSpaceBase;
-        CGFloat actionX = isRTL
-            ? padding
-            : headerWidth - padding - PPChatInboxComposeButtonSize;
-        self.composeButton.frame = CGRectMake(actionX,
-                                              PPSpaceMD,
-                                              PPChatInboxComposeButtonSize,
-                                              PPChatInboxComposeButtonSize);
-
-        CGFloat actionAllowance = PPChatInboxComposeButtonSize + PPSpaceMD;
-        CGFloat textX = isRTL ? padding + actionAllowance : padding;
-        CGFloat textWidth = MAX(0.0, headerWidth - (padding * 2.0) - actionAllowance);
+        CGFloat textX = padding;
+        CGFloat textWidth = MAX(0.0, headerWidth - (padding * 2.0));
         CGFloat eyebrowY = PPSpaceMD;
         CGFloat eyebrowHeight = MAX(self.inboxEyebrowLabel.font.lineHeight,
                                     ceil([self.inboxEyebrowLabel sizeThatFits:
@@ -609,11 +694,6 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
                                                   eyebrowHeight);
 
         CGFloat titleY = CGRectGetMaxY(self.inboxEyebrowLabel.frame) + PPSpaceXXS;
-        if (usesAccessibilityLayout) {
-            textX = padding;
-            textWidth = MAX(0.0, headerWidth - (padding * 2.0));
-            titleY = MAX(titleY, CGRectGetMaxY(self.composeButton.frame) + PPSpaceSM);
-        }
         CGFloat titleHeight = MAX(self.inboxTitleLabel.font.lineHeight,
                                   ceil([self.inboxTitleLabel sizeThatFits:
                                         CGSizeMake(textWidth, CGFLOAT_MAX)].height));
@@ -622,17 +702,12 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
                                                 textWidth,
                                                 titleHeight);
 
-        CGFloat summaryY = CGRectGetMaxY(self.inboxTitleLabel.frame) + PPSpaceXS;
-        CGFloat summaryHeight = MAX(self.inboxSummaryLabel.font.lineHeight,
-                                    ceil([self.inboxSummaryLabel sizeThatFits:
-                                          CGSizeMake(textWidth, CGFLOAT_MAX)].height));
-        self.inboxSummaryLabel.frame = CGRectMake(textX,
-                                                  summaryY,
-                                                  textWidth,
-                                                  summaryHeight);
-
-        CGFloat headerHeight = MAX(CGRectGetMaxY(self.inboxSummaryLabel.frame) + PPSpaceMD,
-                                   CGRectGetMaxY(self.composeButton.frame) + PPSpaceMD);
+        CGFloat titleBottom = CGRectGetMaxY(self.inboxTitleLabel.frame);
+        CGFloat summaryHeight = self.inboxSummaryLabel.text.length > 0
+            ? ceil([self.inboxSummaryLabel sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height) : 0;
+        CGFloat summaryY = titleBottom + (summaryHeight > 0 ? PPSpaceXS : 0);
+        self.inboxSummaryLabel.frame = CGRectMake(textX, summaryY, textWidth, summaryHeight);
+        CGFloat headerHeight = CGRectGetMaxY(self.inboxSummaryLabel.frame) + PPSpaceMD;
         self.inboxHeaderView.frame = CGRectMake(headerX,
                                                 PPChatInboxHeaderTopInset,
                                                 headerWidth,
@@ -661,6 +736,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     }
     self.tableHeaderContainer.frame = CGRectMake(0.0, 0.0, width, nextY);
     self.tableView.tableHeaderView = self.tableHeaderContainer;
+    [self pp_layoutInboxPlaceholder];
 }
 
 - (NSInteger)pp_totalUnreadCount {
@@ -711,7 +787,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     if (self.loadError && threadCount > 0) {
         summary = kLang(@"chat_inbox_stale_summary");
     } else if (threadCount == 0) {
-        summary = kLang(@"empty_chats_subtitle");
+        summary = @""; // The placeholder already explains the empty inbox.
     } else {
         NSString *conversationPhrase =
             [self pp_localizedCountPhraseWithPrefix:@"chat_inbox_conversation"
@@ -728,6 +804,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     UIColor *accentColor = [PPChatsFunc chatNeutralAccentColor];
     void (^changes)(void) = ^{
         self.inboxSummaryLabel.text = summary ?: @"";
+        self.inboxSummaryLabel.hidden = summary.length == 0;
         self.inboxAccentRailView.backgroundColor = unreadCount > 0
             ? accentColor
             : UIColor.tertiaryLabelColor;
@@ -755,7 +832,6 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
 
     if (UIAccessibilityIsReduceMotionEnabled()) {
         self.inboxHeaderView.transform = CGAffineTransformIdentity;
-        self.composeButton.transform = CGAffineTransformIdentity;
         self.inboxAccentRailView.transform = CGAffineTransformIdentity;
         return;
     }
@@ -767,7 +843,6 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
                                  UIViewAnimationOptionAllowUserInteraction)
                      animations:^{
         self.inboxHeaderView.transform = CGAffineTransformIdentity;
-        self.composeButton.transform = CGAffineTransformIdentity;
     } completion:nil];
 
     [UIView animateWithDuration:0.38
@@ -804,16 +879,59 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
 
 #pragma mark - Data Helpers
 
+// Membership, presence and unread updates always use the full server snapshot.
+// Only the table and its actions consult this optional local projection.
+- (NSArray<ChatThreadModel *> *)displayThreads {
+    return self.threads.count ? (self.inboxMatches ?: self.threads) : @[];
+}
+
+- (void)setInboxSearchText:(NSString *)text {
+    NSString *query = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+    if ([_inboxSearchText isEqualToString:query]) return;
+    _inboxSearchText = query.copy;
+    if (!self.isViewLoaded) return;
+    NSArray *previous = self.displayThreads;
+    [self pp_projectThreads:self.threads];
+    if (![previous isEqualToArray:self.displayThreads]) [self reloadTableAnimated];
+    [self pp_updateEmptyState];
+    [self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:NO];
+}
+
+- (void)pp_projectThreads:(NSArray<ChatThreadModel *> *)threads {
+    BOOL hadThreads = self.threads.count > 0;
+    if (self.shouldHideStories && threads != self.threads) {
+        [self.chatCellBridge pruneInboxToThreads:threads];
+    }
+    self.threads = threads;
+    if (self.inboxAvailabilityChanged && hadThreads != (threads.count > 0)) {
+        self.inboxAvailabilityChanged(threads.count > 0);
+    }
+    NSString *query = self.inboxSearchText;
+    if (query.length && threads.count) {
+        self.inboxMatches = [threads filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:
+            ^BOOL(ChatThreadModel *thread, __unused NSDictionary *bindings) {
+                return [PPChatCellBridge thread:thread matchesInboxText:query];
+            }]];
+    } else {
+        self.inboxMatches = nil;
+    }
+    if (self.shouldHideStories) {
+        NSArray<ChatThreadModel *> *rows = self.displayThreads;
+        [self.chatCellBridge setInboxLeadID:query.length ? nil : rows.firstObject.ID
+                                     nextID:!query.length && rows.count > 1 ? rows[1].ID : nil];
+    }
+}
+
 - (ChatThreadModel *)pp_threadAtIndexPath:(NSIndexPath *)indexPath {
     if (!indexPath || indexPath.section != 0) {
         return nil;
     }
 
-    if (indexPath.row < 0 || indexPath.row >= (NSInteger)self.threads.count) {
+    if (indexPath.row < 0 || indexPath.row >= (NSInteger)self.displayThreads.count) {
         return nil;
     }
 
-    id candidate = self.threads[indexPath.row];
+    id candidate = self.displayThreads[indexPath.row];
     return [candidate isKindOfClass:ChatThreadModel.class] ? candidate : nil;
 }
 
@@ -867,47 +985,82 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     }];
 }
 
-- (void)pp_updateEmptyState {
-    BOOL showsInitialLoading = self.state == UserChatsStateLoading && self.threads.count == 0;
-    if (showsInitialLoading) {
-        [self.loadingIndicator startAnimating];
-        [PPEmptyStateHelper updateEmptyStateForListView:(UICollectionView *)self.tableView
-                                              dataCount:1
-                                                 config:self.config];
-        self.tableView.accessibilityValue = kLang(@"chat_inbox_loading");
-        return;
+- (void)pp_layoutInboxPlaceholder {
+    PPChatInboxPlaceholder *placeholder = self.inboxPlaceholder;
+    CGFloat width = CGRectGetWidth(self.tableView.bounds);
+    if (!placeholder || width <= 0) return;
+
+    UIEdgeInsets insets = self.tableView.adjustedContentInset;
+    CGFloat available = CGRectGetHeight(self.tableView.bounds) - insets.top - insets.bottom
+        - CGRectGetHeight(self.tableView.tableHeaderView.frame);
+    CGFloat height = [placeholder layoutForWidth:width availableHeight:available];
+    if (self.tableView.tableFooterView != placeholder ||
+        !CGSizeEqualToSize(placeholder.bounds.size, CGSizeMake(width, height))) {
+        placeholder.frame = CGRectMake(0, 0, width, height);
+        self.tableView.tableFooterView = placeholder;
     }
+}
 
-    [self.loadingIndicator stopAnimating];
-    self.tableView.accessibilityValue = nil;
+- (void)scrollViewDidChangeAdjustedContentInset:(UIScrollView *)scrollView {
+    if (scrollView == self.tableView) [self pp_layoutInboxPlaceholder];
+}
 
-    if (self.state == UserChatsStateError) {
-        self.config.animationName = @"404.json";
-        self.config.isNetworkFile = NO;
-        self.config.title = kLang(@"load_error_title");
-        self.config.subTitle = kLang(@"chat_inbox_load_error_subtitle");
-        self.config.buttonTitle = kLang(@"empty_retry_button");
-        self.config.action = @selector(forceReloadThreads);
-    } else if (![self pp_hasAuthenticatedSession]) {
-        self.config.animationName = @"";
-        self.config.isNetworkFile = NO;
-        self.config.title = kLang(@"chat_sign_in_required_title");
-        self.config.subTitle = kLang(@"chat_sign_in_required_subtitle");
-        self.config.buttonTitle = kLang(@"chat_sign_in_action");
-        self.config.action = @selector(startNewChat);
+- (void)pp_signInForInbox {
+    if (![self pp_hasAuthenticatedSession]) {
+        [UserManager showPromptOnTopController];
     } else {
-        self.config.animationName = @"";
-        self.config.isNetworkFile = NO;
-        self.config.title = kLang(@"empty_chats_title");
-        self.config.subTitle = kLang(@"empty_chats_subtitle");
-        self.config.buttonTitle = kLang(@"empty_chats_button");
-        self.config.action = @selector(startNewChat);
+        [self forceReloadThreads];
+    }
+}
+
+- (void)pp_updateEmptyState {
+    BOOL loading = self.state == UserChatsStateLoading && self.threads.count == 0;
+    if (loading) {
+        [self.loadingIndicator startAnimating];
+    } else {
+        [self.loadingIndicator stopAnimating];
+    }
+    self.tableView.accessibilityValue = loading ? kLang(@"chat_inbox_loading") : nil;
+    [self pp_updateInboxSummaryAnimated:NO];
+
+    BOOL noMatches = NO;
+    if (loading || self.threads.count > 0) {
+        noMatches = !loading && self.displayThreads.count == 0;
+        if (!noMatches) {
+            if (self.inboxPlaceholder) {
+                self.inboxPlaceholder = nil;
+                self.tableView.tableFooterView = nil;
+            }
+            return;
+        }
     }
 
-    [PPEmptyStateHelper updateEmptyStateForListView:(UICollectionView *)self.tableView
-                                          dataCount:self.threads.count
-                                             config:self.config];
-    [self pp_updateInboxSummaryAnimated:NO];
+    if (!self.inboxPlaceholder) self.inboxPlaceholder = [PPChatInboxPlaceholder new];
+    PPChatInboxPlaceholder *placeholder = self.inboxPlaceholder;
+    placeholder.usesInboxTags = self.shouldHideStories;
+    placeholder.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    UIButton *recovery = placeholder.recoveryButton;
+    [recovery removeTarget:nil action:NULL forControlEvents:UIControlEventTouchUpInside];
+
+    BOOL failed = self.state == UserChatsStateError;
+    if (noMatches) {
+        placeholder.titleLabel.text = kLang(@"inbox_tags_no_matches");
+        placeholder.detailLabel.text = kLang(@"inbox_tags_search_help");
+        [recovery removeFromSuperview];
+    } else if (failed || ![self pp_hasAuthenticatedSession]) {
+        placeholder.titleLabel.text = failed ? kLang(@"load_error_title") : kLang(@"chat_sign_in_required_title");
+        placeholder.detailLabel.text = failed ? kLang(@"chat_inbox_load_error_subtitle") : kLang(@"chat_sign_in_required_subtitle");
+        [recovery setTitle:(failed ? kLang(@"empty_retry_button") : kLang(@"chat_sign_in_action"))
+                  forState:UIControlStateNormal];
+        [recovery addTarget:self action:(failed ? @selector(forceReloadThreads) : @selector(pp_signInForInbox))
+           forControlEvents:UIControlEventTouchUpInside];
+        if (!recovery.superview) [placeholder.content addArrangedSubview:recovery];
+    } else {
+        placeholder.titleLabel.text = kLang(@"empty_chats_title");
+        placeholder.detailLabel.text = kLang(@"empty_chats_subtitle");
+        [recovery removeFromSuperview];
+    }
+    [self pp_layoutInboxPlaceholder];
 }
 
 - (NSString *)pp_contentSignatureForThread:(ChatThreadModel *)thread {
@@ -957,11 +1110,11 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
 }
 
 - (void)pp_applyThreadsSnapshot:(NSArray<ChatThreadModel *> *)newThreads animated:(BOOL)animated {
-    NSArray<ChatThreadModel *> *oldThreads = self.threads ?: @[];
-    NSArray<ChatThreadModel *> *incoming = newThreads ?: @[];
+    NSArray<ChatThreadModel *> *oldThreads = self.displayThreads;
+    [self pp_projectThreads:newThreads ?: @[]];
+    NSArray<ChatThreadModel *> *incoming = self.displayThreads;
 
-    // Capture old identity/order + content signatures BEFORE swapping the
-    // data source so we can tell whether anything actually changed.
+    // Compare the previous and current projections by stable conversation ID.
     NSMutableArray<NSString *> *oldIDsOrdered = [NSMutableArray arrayWithCapacity:oldThreads.count];
     NSMutableDictionary<NSString *, NSString *> *oldSignatures =
         [NSMutableDictionary dictionaryWithCapacity:oldThreads.count];
@@ -976,7 +1129,6 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
         [newIDsOrdered addObject:(t.ID ?: @"")];
     }
 
-    self.threads = incoming;
     [self pp_updateInboxSummaryAnimated:animated];
 
     // ─────────────────────────────────────────────────────────────
@@ -994,7 +1146,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     // SwiftUI host attached, including an active inline reply interaction.
     // ─────────────────────────────────────────────────────────────
     if ([oldIDsOrdered isEqualToArray:newIDsOrdered]) {
-        [self pp_publishHostedContentForThreads:incoming];
+        [self pp_publishHostedContentForThreads:self.threads];
         [self pp_scheduleListEntranceIfNeeded];
         return;
     }
@@ -1083,7 +1235,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
                         // it travels to the destination. Publish the new model
                         // only after the physical move has finished.
                         self.isMovingThreadRow = NO;
-                        NSArray<ChatThreadModel *> *threadsToPublish = self.pendingHostedContentThreads ?: incoming;
+                        NSArray<ChatThreadModel *> *threadsToPublish = self.pendingHostedContentThreads ?: self.threads;
                         ChatThreadModel *threadToPublish = self.pendingHostedContentThread;
                         self.pendingHostedContentThreads = nil;
                         self.pendingHostedContentThread = nil;
@@ -1181,7 +1333,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
                                      withRowAnimation:UITableViewRowAnimationNone];
             }
         } completion:^(__unused BOOL finished) {
-            [self pp_publishHostedContentForThreads:incoming];
+            [self pp_publishHostedContentForThreads:self.threads];
         }];
     }];
 
@@ -1236,7 +1388,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
         self.state = UserChatsStateEmpty;
         self.loadError = nil;
         self.observedChatIdentity = nil;
-        self.threads = @[];
+        [self pp_projectThreads:@[]];
         self.didRunListEntrance = NO;
         [self.animatedThreadIDs removeAllObjects];
         [self reloadTableAnimated];
@@ -1246,7 +1398,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
 
     if (self.observedChatIdentity.length > 0 &&
         ![self.observedChatIdentity isEqualToString:currentUserID]) {
-        self.threads = @[];
+        [self pp_projectThreads:@[]];
         self.didRunListEntrance = NO;
         [self.animatedThreadIDs removeAllObjects];
         [self reloadTableAnimated];
@@ -1274,7 +1426,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
                 ![liveIdentity isEqualToString:currentUserID]) {
                 if (![liveIdentity isEqualToString:currentUserID]) {
                     [self stopObservingChats];
-                    self.threads = @[];
+                    [self pp_projectThreads:@[]];
                     self.loadError = nil;
                     self.state = UserChatsStateEmpty;
                     [self reloadTableAnimated];
@@ -1313,7 +1465,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     if (error) {
         BOOL hasAuthenticatedSession = [self pp_hasAuthenticatedSession];
         if (!hasAuthenticatedSession) {
-            self.threads = @[];
+            [self pp_projectThreads:@[]];
             self.observedChatIdentity = nil;
             self.loadError = nil;
             self.state = UserChatsStateEmpty;
@@ -1391,7 +1543,12 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
                     return;
                 }
 
-                [self pp_publishHostedContentForThreads:self.threads];
+                if (self.inboxSearchText.length) {
+                    [self pp_applyThreadsSnapshot:self.threads animated:YES];
+                    [self pp_updateEmptyState];
+                } else {
+                    [self pp_publishHostedContentForThreads:self.threads];
+                }
                 [self startObservingOnlineStatus];
             });
         }];
@@ -1542,6 +1699,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
     NSArray<ChatThreadModel *> *sortedThreads = [self pp_sortedVisibleThreads:self.threads];
     [self pp_applyThreadsSnapshot:sortedThreads animated:YES];
     [self pp_updateInboxSummaryAnimated:YES];
+    if (self.inboxSearchText.length) [self pp_updateEmptyState];
 }
 
 #pragma mark - Table Refresh
@@ -1555,7 +1713,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.threads.count;
+    return self.displayThreads.count;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
@@ -1582,6 +1740,7 @@ static const CGFloat PPChatInboxComposeButtonSize = 44.0;
 trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
 {
     __weak typeof(self) weakSelf = self;
+    NSString *threadID = [self pp_threadAtIndexPath:indexPath].ID;
     UIContextualAction *deleteAction =
     [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
                                             title:kLang(@"Delete")
@@ -1595,7 +1754,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
         }
 
         completionHandler(NO);
-        [self pp_presentDeleteConfirmationAtIndexPath:indexPath];
+        [self pp_requestDeleteThreadID:threadID];
     }];
     deleteAction.backgroundColor = UIColor.systemRedColor;
 
@@ -1605,8 +1764,16 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
     return configuration;
 }
 
-- (void)pp_presentDeleteConfirmationAtIndexPath:(NSIndexPath *)indexPath {
-    ChatThreadModel *thread = [self pp_threadAtIndexPath:indexPath];
+- (void)pp_requestDeleteThreadID:(NSString *)threadID {
+    NSString *owner = self.observedChatIdentity;
+    if (!threadID.length || !owner.length || ![owner isEqualToString:[self pp_currentChatIdentity]]) return;
+    ChatThreadModel *thread = nil;
+    for (ChatThreadModel *candidate in self.displayThreads) {
+        if ([candidate.ID isEqualToString:threadID]) {
+            thread = candidate;
+            break;
+        }
+    }
     if (!thread) {
         return;
     }
@@ -1624,6 +1791,8 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
         if (!self) {
             return;
         }
+        if (![owner isEqualToString:[self pp_currentChatIdentity]] ||
+            ![owner isEqualToString:self.observedChatIdentity]) return;
         NSIndexPath *currentIndexPath = [self indexPathForChat:thread];
         if (currentIndexPath) {
             [self pp_deleteThreadAtIndexPath:currentIndexPath
@@ -1642,10 +1811,11 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
     }
 
     self.isPerformingLocalMutation = YES;
+    NSString *owner = self.observedChatIdentity;
 
     NSMutableArray<ChatThreadModel *> *mutableThreads = [self.threads mutableCopy];
-    [mutableThreads removeObjectAtIndex:indexPath.row];
-    self.threads = mutableThreads.copy;
+    [mutableThreads removeObjectIdenticalTo:thread];
+    [self pp_projectThreads:mutableThreads.copy];
 
     [self.tableView performBatchUpdates:^{
         [self.tableView deleteRowsAtIndexPaths:@[indexPath]
@@ -1668,6 +1838,8 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
                 return;
             }
             self.isPerformingLocalMutation = NO;
+            if (![owner isEqualToString:[self pp_currentChatIdentity]] ||
+                ![owner isEqualToString:self.observedChatIdentity]) return;
             BOOL alreadyRestored = [self.threads indexOfObjectPassingTest:
                 ^BOOL(ChatThreadModel *candidate, __unused NSUInteger idx, __unused BOOL *stop) {
                     return [candidate.ID isEqualToString:thread.ID];
@@ -1675,7 +1847,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
             if (!alreadyRestored) {
                 NSMutableArray<ChatThreadModel *> *restoredThreads = [self.threads mutableCopy];
                 [restoredThreads addObject:thread];
-                self.threads = [self pp_sortedVisibleThreads:restoredThreads.copy];
+                [self pp_projectThreads:[self pp_sortedVisibleThreads:restoredThreads.copy]];
                 self.state = UserChatsStateLoaded;
                 [self reloadTableAnimated];
                 [self pp_updateEmptyState];
@@ -1928,7 +2100,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
 }
 
 - (NSIndexPath *)indexPathForChat:(ChatThreadModel *)chat {
-    NSUInteger row = [self.threads indexOfObjectPassingTest:^BOOL(ChatThreadModel *candidate, NSUInteger idx, BOOL *stop) {
+    NSUInteger row = [self.displayThreads indexOfObjectPassingTest:^BOOL(ChatThreadModel *candidate, NSUInteger idx, BOOL *stop) {
         (void)idx;
         return [candidate.ID isEqualToString:chat.ID];
     }];

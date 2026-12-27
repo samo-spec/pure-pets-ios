@@ -460,8 +460,24 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     var resultCountText: String {
-        let count = records.count
-        if isRightToLeft {
+        resultCountText(for: records.count)
+    }
+
+    var filterApplyTitle: String {
+        switch filterPreviewCount {
+        case 0:
+            return PPMarketplaceText.localized("marketplace_show_zero_results")
+        case 2:
+            return PPMarketplaceText.localized("marketplace_show_two_results")
+        default:
+            return PPMarketplaceText.formatted(
+                "marketplace_show_results_format", resultCountText(for: filterPreviewCount)
+            )
+        }
+    }
+
+    private func resultCountText(for count: Int) -> String {
+        if isRightToLeft || count == 1 {
             if count == 0 {
                 return PPMarketplaceText.localized("marketplace_results_count_zero")
             } else if count == 1 {
@@ -482,7 +498,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
 
     var filterPreviewCountText: String {
         let count = filterPreviewCount
-        if isRightToLeft {
+        if isRightToLeft || count == 1 {
             if count == 0 {
                 return PPMarketplaceText.localized("marketplace_preview_count_zero")
             } else if count == 1 {
@@ -814,14 +830,14 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func quickFilterOptions(for filterID: String) -> [PPFilterOption] {
-        guard let group = currentFilterState.groups.first(where: { $0.filterID == filterID }) else {
-            return []
-        }
-        guard filterID == PPFilterIDMedicineCategory else {
-            return group.options
-        }
+        let state = currentFilterState
+        guard let group = state.group(forID: filterID) else { return [] }
+        return filterOptions(for: group, in: state)
+    }
 
-        let medicineGroup = currentFilterState.value(forFilterID: PPFilterIDMedicineGroup)
+    func filterOptions(for group: PPFilterGroup, in state: PPFilterState) -> [PPFilterOption] {
+        guard group.filterID == PPFilterIDMedicineCategory else { return group.options }
+        let medicineGroup = state.value(forFilterID: PPFilterIDMedicineGroup)
         if medicineGroup == PPFilterMedicineGroup.veterinaryMedicines.rawValue {
             return group.options.filter { $0.value == 0 || (1...12).contains($0.value) }
         }
@@ -1073,6 +1089,9 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         performMotion(.spring(response: 0.28, dampingFraction: 0.86)) {
             selectedProviderIDs[currentSection.rawValue] = providerID
             selectedProviderID = providerID
+            if providerOptions.contains(where: { $0.itemCount == 0 }) {
+                providerOptions.removeAll { $0.itemCount == 0 && $0.providerID != providerID }
+            }
             activeSheet = nil
             setContentTransitionIntent(.refinement)
             rebuildPresentedRecords()
@@ -1306,6 +1325,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             self.rawItems = incomingItems
             self.rebuildProviderOptions()
             self.rebuildPresentedRecords()
+            if self.filterDraft != nil { self.updateFilterPreview() }
             // The bridge first publishes an intentional empty loading snapshot and
             // later publishes the replacement payload. Commit the visual content
             // transition only for that completed payload; committing on the empty
@@ -1409,7 +1429,23 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             selectedProviderID = nil
             return
         }
-        let nextOptions = bridge.providerOptions(items: rawItems, section: currentSection)
+        var nextOptions = bridge.providerOptions(items: rawItems, section: currentSection)
+        // A draft can legitimately match nothing at this shop. Keep the shop
+        // selected until the shopper changes it or the unfiltered feed loses it.
+        if let selectedProviderID,
+           bridge.activeFilterCount(for: currentSection) > 0,
+           !nextOptions.contains(where: { $0.providerID == selectedProviderID }) {
+            let previous = providerOptions.first { $0.providerID == selectedProviderID }
+            let title = previous?.title ?? bridge.navigationContext(
+                for: currentSection, selectedProviderID: selectedProviderID
+            ).subtitle
+            nextOptions.append(PPMarketplaceProviderOption(
+                providerID: selectedProviderID,
+                title: title,
+                photoURL: previous?.photoURL,
+                itemCount: 0
+            ))
+        }
         if nextOptions.count != providerOptions.count || !zip(nextOptions, providerOptions).allSatisfy({ pair in
             pair.0.providerID == pair.1.providerID && pair.0.title == pair.1.title &&
             pair.0.photoURL == pair.1.photoURL && pair.0.itemCount == pair.1.itemCount
@@ -1421,11 +1457,10 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             section: currentSection
         )
         if let selectedProviderID,
-           !providerOptions.contains(where: {
-               $0.providerID == selectedProviderID
-           }) {
+           !providerOptions.contains(where: { $0.providerID == selectedProviderID }) {
             selectedProviderIDs[currentSection.rawValue] = nil
             self.selectedProviderID = nil
+            rebuildNavigationContext()
         }
     }
 
@@ -1476,7 +1511,9 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             filterPreviewCount = records.count
             return
         }
-        filterPreviewCount = bridge.previewResultCount(for: filterDraft)
+        filterPreviewCount = bridge.previewResultCount(
+            for: filterDraft, matchingProviderID: selectedProviderID
+        )
     }
 
     private func normalizeCategoryDraftSubKind() {

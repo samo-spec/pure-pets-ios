@@ -3676,6 +3676,8 @@ private struct PPUniversalCardRenderer: View {
                     mediaTopRadius: mediaTopRadius,
                     mediaBottomRadius: mediaBottomRadius
                 )
+            } else if usesCompanionCard {
+                companionCard
             } else {
                 VStack(spacing: 8) {
                     if store.showsOwnerRow && !showsCardIdentityEntry {
@@ -4080,6 +4082,112 @@ private struct PPUniversalCardRenderer: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    // Only the Pet Care catalogue supplies this field. Other medicine cards,
+    // including marketplace and Home, keep their existing action layouts.
+    private var usesCompanionCard: Bool {
+        isCareMedicine && store.usesCarePalette && !store.isHomePresentation &&
+            store.viewModel?.careListedSpeciesText != nil
+    }
+
+    private var companionInk: Color {
+        if colorSchemeContrast == .increased { return .ppTextPrimary }
+        return colorScheme == .dark ? Color(red: 0.61, green: 0.87, blue: 0.83) : .ppCarePrimaryAction
+    }
+
+    private var companionPlate: Color {
+        if colorScheme == .dark { return .ppSecondarySurface }
+        let even = (store.viewModel?.indexPath?.item ?? 0).isMultiple(of: 2)
+        return even ? Color(red: 0.99, green: 0.96, blue: 0.92) : Color(red: 0.96, green: 0.96, blue: 0.97)
+    }
+
+    private var companionMedia: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return companionPlate
+            .aspectRatio(1.06, contentMode: .fit)
+            .frame(maxHeight: 300)
+            .overlay {
+                if !isMeasuring {
+                    mediaContent
+                        .padding(12)
+                        .blendMode(colorScheme == .light ? .multiply : .normal)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .compositingGroup()
+            .clipShape(shape)
+            .overlay {
+                if store.isSelected || colorSchemeContrast == .increased {
+                    shape.strokeBorder(companionInk, lineWidth: store.isSelected ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private var companionTitle: some View {
+        let title = Text(verbatim: store.model.title)
+            .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
+            .foregroundStyle(store.palette.ink)
+        return Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                title.lineLimit(nil)
+            } else {
+                title.lineLimit(2, reservesSpace: true)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var companionCard: some View {
+        let available = store.viewModel?.careListingAvailable == true
+        let accessibility = dynamicTypeSize.isAccessibilitySize
+        return Button(action: store.tapCard) {
+            VStack(alignment: .leading, spacing: 5) {
+                companionMedia
+                    .padding(.bottom, 3)
+                companionTitle
+                Text(verbatim: store.viewModel?.careListedSpeciesText ?? "")
+                    .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
+                    .foregroundStyle(discoverySecondaryInk)
+                    .lineLimit(accessibility ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: available ? "checkmark.circle" : "minus.circle")
+                        .font(.footnote.weight(.medium))
+                        .accessibilityHidden(true)
+                    Text(verbatim: store.viewModel?.availabilityText ?? "")
+                        .font(.custom("Beiruti-Bold", size: 15, relativeTo: .footnote))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(available ? companionInk : store.palette.ink)
+                Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    discoveryPrimaryPriceCluster
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.forward")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(companionInk)
+                        .frame(width: 34, height: 34)
+                        .background(companionInk.opacity(0.11), in: Circle())
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 38)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, maxHeight: isMeasuring ? nil : .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPUniversalScaleButtonStyle())
+        .accessibilityHint(PPUniversalCardStore.localized("pet_care_details_button", fallback: ""))
+        .accessibilityAddTraits(store.isSelected ? [.isSelected] : [])
+        .overlay(alignment: .topLeading) {
+            if store.canShowFavorite {
+                favoriteControl.padding(6)
+            }
+        }
     }
 
     private var careMedicineInformation: some View {
@@ -8743,6 +8851,11 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         keyParts.append("discovery-v6")
         let isCareMedicine = viewModel.modelType == "VetMedicineModel"
         keyParts.append(String(isCareMedicine))
+        if let listed = viewModel.careListedSpeciesText {
+            keyParts.append(listed)
+            keyParts.append(viewModel.availabilityText)
+            keyParts.append(String(viewModel.careListingAvailable))
+        }
         keyParts.append(model.id)
         keyParts.append(String(describing: width))
         keyParts.append(contentSizeCategory)

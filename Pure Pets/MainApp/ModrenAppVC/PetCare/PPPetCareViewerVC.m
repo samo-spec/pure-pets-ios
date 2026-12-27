@@ -10,6 +10,7 @@
 #import "PetCareHelpers.h"
 #import "PPBottomBar.h"
 #import "CartManager.h"
+#import "PPUniversalCellHelper.h"
 #import "UIViewController+PPBottomSurface.h"
 #import "PPNetworkRetryHelper.h"
 #import "PPAlertHelper.h"
@@ -29,6 +30,9 @@
 @property (nonatomic, strong) NSLayoutConstraint *dockViewportHeightConstraint;
 @property (nonatomic, assign) BOOL dockWasScrollable;
 @property (nonatomic, strong) PPMedicineViewerHostingController *medicineHost;
+@property (nonatomic, strong) UIButton *medicineFavoriteButton;
+@property (nonatomic, assign) NSUInteger favoriteRevision;
+@property (nonatomic, assign) BOOL changingFavorite;
 @end
 
 @implementation PPPetCareViewerVC
@@ -58,7 +62,13 @@
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = PPPetCareDynamicHex(255, 255, 255, 1, 14, 11, 12, 1);
+    self.view.backgroundColor = PPPetCareCompanionMint();
+    self.medicineFavoriteButton = [self pp_ButtonWithSystemName:@"heart" action:@selector(pp_toggleMedicineFavorite)];
+    self.medicineFavoriteButton.accessibilityIdentifier = @"medicine_record.favorite";
+    self.medicineFavoriteButton.backgroundColor = UIColor.clearColor;
+    self.medicineFavoriteButton.layer.borderWidth = 0;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_refreshMedicineFavorite:)
+                                               name:UIApplicationDidBecomeActiveNotification object:nil];
     self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [self pp_setupLayout];
     [self pp_syncBottomBarState];
@@ -75,11 +85,76 @@
 {
     [super viewWillAppear:animated];
     [self.navigationController setNavigationBarHidden:NO animated:animated];
-    NSString *navTitle = kLang(@"pet_care_medicines");
-    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto button:nil title:navTitle showBack:YES];
-    self.navigationItem.title = navTitle;
+    [self pp_installMedicineNavigation];
+    [self pp_refreshMedicineFavorite:nil];
     [self pp_syncBottomBarState];
     [self pp_applyBottomSurfaceAnimated:animated];
+}
+
+- (void)pp_installMedicineNavigation
+{
+    NSString *navTitle = kLang(@"pet_care_medicines");
+    NSString *identifier = PPPetCareMedicineItemIdentifier(self.medicine);
+    BOOL identifiable = identifier.length > 0 && ![identifier containsString:@"/"];
+    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto button:identifiable ? self.medicineFavoriteButton : nil
+                       title:navTitle showBack:YES];
+    self.navigationItem.title = navTitle;
+
+    // Scope the mint background to this navigation item, including the status area.
+    UINavigationBarAppearance *appearance = [self.navigationController.navigationBar.standardAppearance copy];
+    appearance.backgroundColor = self.view.backgroundColor;
+    appearance.backgroundEffect = nil;
+    appearance.shadowColor = UIColor.clearColor;
+    self.navigationItem.standardAppearance = appearance;
+    self.navigationItem.scrollEdgeAppearance = appearance;
+    self.navigationItem.compactAppearance = appearance;
+}
+
+- (void)pp_displayFavoriteKnown:(BOOL)known saved:(BOOL)saved
+{
+    UIButton *button = self.medicineFavoriteButton;
+    [button setImage:[UIImage systemImageNamed:saved ? @"heart.fill" : @"heart"] forState:UIControlStateNormal];
+    button.tintColor = saved ? AppPrimaryClr : AppPrimaryTextClr;
+    button.accessibilityLabel = !known ? kLang(@"universal_favorite_manage")
+        : (saved ? kLang(@"myitems_orion_remove") : kLang(@"universal_favorite_add"));
+    button.enabled = !self.changingFavorite;
+}
+
+- (void)pp_refreshMedicineFavorite:(NSNotification *)notification
+{
+    if (self.changingFavorite || (notification && !self.viewIfLoaded.window)) { return; }
+    self.favoriteRevision += 1;
+    NSUInteger revision = self.favoriteRevision;
+    [self pp_displayFavoriteKnown:NO saved:NO];
+    NSString *account = [PPUniversalCellSwiftUIBridge favoriteUserID];
+    __weak typeof(self) weakSelf = self;
+    [PPUniversalCellSwiftUIBridge readFavoriteItem:PPPetCareMedicineItemIdentifier(self.medicine)
+        collection:[PPUniversalCellSwiftUIBridge favoritesCollectionForContext:PPCellForMarket]
+        completion:^(BOOL known, BOOL saved) {
+            if (revision != weakSelf.favoriteRevision ||
+                ![account isEqualToString:[PPUniversalCellSwiftUIBridge favoriteUserID]]) { return; }
+            [weakSelf pp_displayFavoriteKnown:known saved:known && saved];
+        }];
+}
+
+- (void)pp_toggleMedicineFavorite
+{
+    if (self.changingFavorite) { return; }
+    self.favoriteRevision += 1;
+    self.changingFavorite = YES;
+    self.medicineFavoriteButton.enabled = NO;
+    NSString *account = [PPUniversalCellSwiftUIBridge favoriteUserID];
+    __weak typeof(self) weakSelf = self;
+    [PPUniversalCellSwiftUIBridge requestFavoriteChangeForItem:PPPetCareMedicineItemIdentifier(self.medicine)
+        collection:[PPUniversalCellSwiftUIBridge favoritesCollectionForContext:PPCellForMarket]
+        completion:^(BOOL changed, BOOL saved) {
+            weakSelf.changingFavorite = NO;
+            if (changed && [account isEqualToString:[PPUniversalCellSwiftUIBridge favoriteUserID]]) {
+                [weakSelf pp_displayFavoriteKnown:YES saved:saved];
+            } else {
+                [weakSelf pp_refreshMedicineFavorite:nil];
+            }
+        }];
 }
 
 - (void)viewWillLayoutSubviews
@@ -135,7 +210,7 @@
     self.dockViewport.alwaysBounceVertical = NO;
     self.dockViewport.showsHorizontalScrollIndicator = NO;
     self.dockViewport.delaysContentTouches = NO;
-    self.dockViewport.backgroundColor = PPPetCareDynamicHex(255, 255, 255, 1, 14, 11, 12, 1);
+    self.dockViewport.backgroundColor = PPPetCareMedicineCanvas();
     self.dockViewport.accessibilityIdentifier = @"medicine_record.cart_dock";
     self.dockViewportHeightConstraint = [self.dockViewport.heightAnchor constraintEqualToConstant:108.0];
     [self.view addSubview:self.dockViewport];
@@ -191,13 +266,7 @@
     content.identifier = PPPetCareMedicineItemIdentifier(self.medicine);
     content.title = PPPetCareSafeString(self.medicine.title);
     content.category = PPPetCareSafeString(self.medicine.category);
-    NSMutableArray<NSString *> *species = [NSMutableArray array];
-    for (id value in self.medicine.animalTypes) {
-        NSString *name = [PPPetCareSafeString(value)
-            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (name.length > 0) { [species addObject:name]; }
-    }
-    content.speciesNames = species;
+    content.speciesNames = PPPetCareListedSpecies(self.medicine);
     // This is browsing context, never evidence that a medicine suits a species.
     content.discoveryContext = self.mainKindName;
     content.descriptionText = PPPetCareSafeString(self.medicine.medicineDescription);
@@ -222,7 +291,10 @@
     (void)notification;
     dispatch_async(dispatch_get_main_queue(), ^{
         self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-        self.navigationItem.title = kLang(@"pet_care_medicines");
+        if (self.navigationController.topViewController == self) {
+            [self pp_installMedicineNavigation];
+            [self pp_refreshMedicineFavorite:nil];
+        }
         self.bottomBar.favButton.accessibilityLabel = kLang(@"pet_care_viewer_share");
         [self pp_syncBottomBarState];
         [self.view setNeedsLayout];
@@ -244,8 +316,7 @@
 
 - (BOOL)pp_canPurchaseMedicine
 {
-    return self.medicine.isAvailable && self.medicine.isPublished && !self.medicine.isDisabled
-        && PPPetCareMedicineItemIdentifier(self.medicine).length > 0 && isfinite(self.medicine.price);
+    return PPPetCareMedicinePurchaseEligible(self.medicine);
 }
 
 - (NSNumberFormatter *)pp_numberFormatter
@@ -274,8 +345,15 @@
 - (NSString *)pp_formattedPrice
 {
     NSNumberFormatter *formatter = [self pp_numberFormatter];
-    formatter.numberStyle = NSNumberFormatterCurrencyISOCodeStyle;
-    formatter.currencyCode = PPPetCareMedicineCurrencyCode(self.medicine);
+    NSString *currency = PPPetCareMedicineCurrencyCode(self.medicine);
+    if ([currency isEqualToString:@"QAR"] && Language.isRTL) {
+        formatter.numberStyle = NSNumberFormatterCurrencyStyle;
+        formatter.currencyCode = currency;
+        formatter.currencySymbol = kLang(@"pet_care_vet_currency");
+    } else {
+        formatter.numberStyle = NSNumberFormatterCurrencyISOCodeStyle;
+        formatter.currencyCode = currency;
+    }
     formatter.minimumFractionDigits = 2;
     formatter.maximumFractionDigits = 2;
     return [formatter stringFromNumber:@([self pp_unitAmount])] ?: @"";
@@ -317,7 +395,8 @@
     self.bottomBar.countLabel.text = [self pp_numberString:selectedQuantity];
     self.bottomBar.countLabel.accessibilityValue = self.bottomBar.countLabel.text;
     self.bottomBar.amountLabel.text = [self pp_amountString:total];
-    self.bottomBar.currencyLabel.text = PPPetCareMedicineCurrencyCode(self.medicine);
+    NSString *currency = PPPetCareMedicineCurrencyCode(self.medicine);
+    self.bottomBar.currencyLabel.text = [currency isEqualToString:@"QAR"] ? kLang(@"pet_care_vet_currency") : currency;
     self.bottomBar.totalContainer.accessibilityValue = [NSString stringWithFormat:@"\u2068%@\u2069 \u2068%@\u2069",
         self.bottomBar.amountLabel.text, self.bottomBar.currencyLabel.text];
     [self.medicineHost updateWithContent:[self pp_presentationContent]];

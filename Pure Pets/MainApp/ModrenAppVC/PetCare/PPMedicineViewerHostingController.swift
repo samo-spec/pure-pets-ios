@@ -64,6 +64,7 @@ struct PPMedicineViewerSnapshot: Equatable {
     let imageURL: String
     let displayPrice: String
     let addedDateText: String
+    let stockCountText: String
     let stockText: String
     let cartText: String
     let availability: Availability
@@ -113,8 +114,9 @@ struct PPMedicineViewerSnapshot: Equatable {
 
         let stock = max(0, content.stockQuantity)
         let inCart = max(0, content.cartQuantity)
+        stockCountText = PPMedicineViewerL10n.number(stock)
         stockText = PPMedicineViewerL10n.format(
-            "medicine_record_stock_format", PPMedicineViewerL10n.number(stock)
+            "medicine_record_stock_format", stockCountText
         )
         cartText = inCart > 0
             ? PPMedicineViewerL10n.format(

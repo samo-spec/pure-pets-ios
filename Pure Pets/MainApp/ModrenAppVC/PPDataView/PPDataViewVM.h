@@ -56,6 +56,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applyFilterState:(PPFilterState *)state;
 - (void)setFilterState:(nullable PPFilterState *)state forSection:(PPDataSection)section;
 - (NSInteger)previewResultCountForFilterState:(PPFilterState *)state;
+/// Applies a presentation constraint to this section's local preview only.
+- (NSInteger)previewResultCountForFilterState:(PPFilterState *)state
+                                matchingModel:(BOOL (^ _Nullable)(id model))matches;
 
 - (NSString *)subKindKeyForMainKind:(nullable MainKindsModel *)mainKind;
 // Cell access

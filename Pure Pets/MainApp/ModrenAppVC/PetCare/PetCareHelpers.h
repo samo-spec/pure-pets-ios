@@ -12,6 +12,7 @@
 #import "VetManager.h"
 #import "CartManager.h"
 #import "CartItem.h"
+#import <math.h>
 #ifndef PPPetCareHelperInline
 #define PPPetCareHelperInline static inline __attribute__((unused))
 #endif
@@ -35,6 +36,16 @@ PPPetCareHelperInline UIColor *PPPetCareDynamicHex(CGFloat lr, CGFloat lg, CGFlo
         }];
     }
     return light;
+}
+
+PPPetCareHelperInline UIColor *PPPetCareCompanionMint(void)
+{
+    return PPPetCareDynamicHex(227, 245, 240, 1, 23, 51, 51, 1);
+}
+
+PPPetCareHelperInline UIColor *PPPetCareMedicineCanvas(void)
+{
+    return PPPetCareDynamicHex(255, 255, 255, 1, 14, 11, 12, 1);
 }
 
 PPPetCareHelperInline UIColor *PPPetCareCanvasColor(void)
@@ -224,6 +235,25 @@ PPPetCareHelperInline NSString *PPPetCareMedicineItemIdentifier(VetMedicineModel
         return @"";
     }
     return PPPetCareSafeString(medicine.medicineID);
+}
+
+PPPetCareHelperInline BOOL PPPetCareMedicinePurchaseEligible(VetMedicineModel *medicine)
+{
+    return medicine.isAvailable && medicine.isPublished && !medicine.isDisabled
+        && PPPetCareMedicineItemIdentifier(medicine).length > 0 && isfinite(medicine.price);
+}
+
+// Only the listing supplies these names. A selected browsing filter cannot
+// establish which animals the seller has listed for a medicine.
+PPPetCareHelperInline NSArray<NSString *> *PPPetCareListedSpecies(VetMedicineModel *medicine)
+{
+    NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
+    for (id value in medicine.animalTypes) {
+        NSString *name = [PPPetCareSafeString(value)
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (name.length > 0) { [names addObject:name]; }
+    }
+    return names.array;
 }
 
 PPPetCareHelperInline NSString *PPPetCareMedicineCurrencyCode(VetMedicineModel *medicine)

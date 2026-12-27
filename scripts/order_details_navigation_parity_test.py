@@ -32,7 +32,7 @@ class OrderDetailsNavigationParity(unittest.TestCase):
         self.assertIsNotNone(target)
         self.assertGreaterEqual(float(target.group(1)), 44)
         header = section(source, "private func titleRow(", "// MARK: Content")
-        for token in ("PPHubText(model.selectedTab.actionTitleKey)", "Text(action)",
+        for token in ("if let command = model.selectedTab.headerAction", "PPHubText(descriptor.titleKey)", "Text(action)",
                       "minWidth: PPHubMetrics.touchTargetMin", "minHeight: PPHubMetrics.touchTargetMin",
                       ".contentShape(Rectangle())", ".accessibilityLabel(action)", ".buttonStyle(.plain)",
                       "!dynamicTypeSize.isAccessibilitySize", ".fixedSize(horizontal: false, vertical: true)"):
@@ -45,16 +45,18 @@ class OrderDetailsNavigationParity(unittest.TestCase):
     def test_hub_actions_match_the_visible_tab(self):
         source = read("ModrenAppVC/Helpers/NotificationsHub/PPNotificationsHubViewController.swift")
         actions = section(source, "func performPrimaryAction()", "// MARK: - UIKit child bridge")
-        titles = section(source, "var actionTitleKey:", "// MARK: - Model")
+        titles = section(source, "var headerAction:", "// MARK: - Model")
         self.assertIn("switch selectedTab", actions)
+        self.assertRegex(actions, r"case \.chats:\s*return\s*case \.reminders:")
+        self.assertIn("case .chats: return nil", titles)
+        self.assertNotIn("startNewChat", source)
         for tab, command, key in (
-            ("chats", "chatsController.startNewChat()", "empty_chats_button"),
             ("reminders", "remindersController.pp_addReminder()", "pet_reminder_add"),
             ("notifications", "inboxStore.reloadNotifications()", "empty_retry_button")
         ):
             with self.subTest(tab=tab):
                 self.assertRegex(actions, rf"case \.{tab}:\s*{re.escape(command)}")
-                self.assertRegex(titles, rf'case \.{tab}:\s*return "{key}"')
+                self.assertRegex(titles, rf'case \.{tab}:\s*return \("{key}",')
 
     def test_profile_back_save_and_logout(self):
         nav = section(read("UserFiles/ProfileVC.m"), "#pragma mark - Nav Bar", "#pragma mark - Header")

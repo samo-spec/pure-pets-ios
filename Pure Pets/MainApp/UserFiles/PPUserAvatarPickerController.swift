@@ -7,6 +7,132 @@ private func avatarText(_ key: String) -> String {
     Language.get(key, alter: key) ?? key
 }
 
+// The picker and the account menu use the same scalable artwork. These views
+// have no user data and do not intercept taps or become VoiceOver elements.
+final class PPAccountStitchView: UIView {
+    enum Artwork: Equatable {
+        case fabric
+        case portrait(progress: CGFloat)
+    }
+
+    static let linen = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 50/255, green: 36/255, blue: 31/255, alpha: 1)
+            : UIColor(red: 1, green: 242/255, blue: 223/255, alpha: 1)
+    }
+    // Keep the app's rose ink legible against the darker fabric as well.
+    static let threadColor = UIColor { traits in
+        let ink: UIColor = traits.userInterfaceStyle == .dark ? .ppQuickActionShopping : .ppAccentText
+        return ink.resolvedColor(with: traits)
+    }
+    static let hemHeight: CGFloat = 9
+    var artwork: Artwork {
+        didSet { if oldValue != artwork { setNeedsDisplay() } }
+    }
+
+    init(_ artwork: Artwork) {
+        self.artwork = artwork
+        super.init(frame: .zero)
+        isOpaque = false
+        backgroundColor = .clear
+        contentMode = .redraw
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        setNeedsDisplay()
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        switch artwork {
+        case .fabric:
+            drawFabric()
+        case .portrait(let progress):
+            drawPortrait(progress)
+        }
+    }
+
+    private func drawFabric() {
+        let width = bounds.width
+        let edge = bounds.height - Self.hemHeight
+        let count = max(1, Int((width / (2 * Self.hemHeight)).rounded()))
+        let step = width / CGFloat(count)
+        let panel = UIBezierPath()
+        panel.move(to: .zero)
+        panel.addLine(to: CGPoint(x: 0, y: edge))
+        for i in 0..<count {
+            let x = step * CGFloat(i)
+            panel.addCurve(to: CGPoint(x: x + step, y: edge),
+                           controlPoint1: CGPoint(x: x + 1, y: edge + 12),
+                           controlPoint2: CGPoint(x: x + step - 1, y: edge + 12))
+        }
+        panel.addLine(to: CGPoint(x: width, y: 0))
+        panel.close()
+        Self.linen.setFill()
+        panel.fill()
+
+        let seam = UIBezierPath()
+        seam.move(to: CGPoint(x: 0, y: edge - 7))
+        seam.addLine(to: CGPoint(x: width, y: edge - 7))
+        seam.setLineDash([3, 3], count: 2, phase: 0)
+        UIColor.ppMenuPetsAccent.withAlphaComponent(0.38).setStroke()
+        seam.stroke()
+
+        let thread = UIBezierPath()
+        thread.move(to: CGPoint(x: -2, y: 25))
+        thread.addCurve(to: CGPoint(x: 22, y: 36), controlPoint1: CGPoint(x: 19, y: 10),
+                        controlPoint2: CGPoint(x: 45, y: 40))
+        thread.addCurve(to: CGPoint(x: 68, y: 42), controlPoint1: CGPoint(x: 4, y: 32),
+                        controlPoint2: CGPoint(x: 30, y: 3))
+        thread.move(to: CGPoint(x: width + 1, y: edge - 51))
+        thread.addCurve(to: CGPoint(x: width - 35, y: edge - 39),
+                        controlPoint1: CGPoint(x: width - 18, y: edge - 64),
+                        controlPoint2: CGPoint(x: width - 54, y: edge - 26))
+        thread.addCurve(to: CGPoint(x: width - 79, y: edge - 14),
+                        controlPoint1: CGPoint(x: width - 15, y: edge - 63),
+                        controlPoint2: CGPoint(x: width - 68, y: edge - 54))
+        thread.lineCapStyle = .round
+        thread.lineWidth = 1.4
+        if effectiveUserInterfaceLayoutDirection == .leftToRight {
+            thread.apply(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: width, ty: 0))
+        }
+        thread.setLineDash([4, 5], count: 2, phase: 0)
+        UIColor.ppMenuPetsAccent.withAlphaComponent(0.32).setStroke()
+        thread.stroke()
+    }
+
+    private func drawPortrait(_ progress: CGFloat) {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let radius = min(bounds.width, bounds.height) / 2
+        UIColor.ppElevatedSurface.setFill()
+        UIBezierPath(ovalIn: bounds).fill()
+        // Two stitches per field. The picker uses a full decorative ring.
+        let count = PPMenuCompletionField.allCases.count * 2
+        let step = 2 * CGFloat.pi / CGFloat(count)
+        let active = Int((CGFloat(count) * progress).rounded())
+        for index in 0..<count {
+            let start = CGFloat(index) * step - .pi / 2
+            let mark = UIBezierPath(arcCenter: center, radius: max(0, radius - 3.5),
+                                    startAngle: start + step * 0.11, endAngle: start + step * 0.89,
+                                    clockwise: true)
+            mark.lineWidth = 2.4
+            mark.lineCapStyle = .round
+            Self.threadColor.withAlphaComponent(index < active ? 1 : 0.20).setStroke()
+            mark.stroke()
+        }
+    }
+}
+
+private func avatarFont(_ weight: String, _ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont {
+    guard let font = UIFont(name: "Beiruti-\(weight)", size: size) else { return .preferredFont(forTextStyle: style) }
+    return UIFontMetrics(forTextStyle: style).scaledFont(for: font)
+}
+
 // The manifest is discoverable only via the signed-in SDK. A preset carries the
 // same kind of Firebase download URL as a normal photo for existing readers.
 private struct AccountAvatarCatalog: Decodable {
@@ -66,6 +192,7 @@ private final class AccountAvatarCell: UICollectionViewCell {
     private let spinner = UIActivityIndicatorView(style: .medium)
     private var imageTask: AppRemoteImageTask?
     private var representedID: String?
+    private var representsChoice = false
     var downloadedImage: UIImage? { picture.image }
     var failed: Bool { !retry.isHidden }
 
@@ -103,18 +230,32 @@ private final class AccountAvatarCell: UICollectionViewCell {
         representedID = nil
         imageTask?.cancel()
         picture.image = nil
+        picture.backgroundColor = .ppBackground
+        isAccessibilityElement = true
+        spinner.stopAnimating()
+        retry.isHidden = true
+        mark(false)
+    }
+
+    func showPlaceholder() {
+        isAccessibilityElement = false
+        picture.backgroundColor = .ppSecondarySurface
+        retry.isHidden = true
+        mark(false)
     }
 
     func mark(_ selected: Bool) {
-        check.isHidden = !selected
-        contentView.layer.borderColor = (selected ? UIColor.ppAccentText : .clear)
+        representsChoice = selected
+        let checked = selected && picture.image != nil
+        check.isHidden = !checked
+        contentView.layer.borderColor = (checked ? UIColor.ppAccentText : .clear)
             .resolvedColor(with: traitCollection).cgColor
-        accessibilityTraits = selected ? [.button, .selected] : .button
+        accessibilityTraits = checked ? [.button, .selected] : .button
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        mark(!check.isHidden)
+        mark(representsChoice)
     }
 
     func show(_ item: AccountAvatarCatalog.Item, selected: Bool) {
@@ -122,15 +263,17 @@ private final class AccountAvatarCell: UICollectionViewCell {
         accessibilityIdentifier = "profile.avatar." + item.id
         accessibilityLabel = item.name
         accessibilityHint = nil
-        mark(selected)
         retry.isHidden = true
         spinner.startAnimating()
         imageTask?.cancel()
         picture.image = nil
-        imageTask = AppRemoteImagePipeline.load(urlString: item.url.absoluteString) { [weak self] image in
+        mark(selected)
+        imageTask = AppRemoteImagePipeline.load(urlString: item.url.absoluteString,
+                                                displaySize: CGSize(width: 120, height: 120)) { [weak self] image in
             guard let self = self, self.representedID == item.id else { return }
             self.spinner.stopAnimating()
             self.picture.image = image
+            self.mark(self.representsChoice)
             if image == nil {
                 self.retry.isHidden = false
                 self.accessibilityHint = avatarText("Retry")
@@ -145,17 +288,33 @@ final class PPUserAvatarPickerController: UIViewController, UICollectionViewData
     private let flow = AvatarGridLayout()
     private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
     private let portrait = UIImageView()
+    private let badge = UIImageView(image: UIImage(systemName: "pawprint.fill"))
+    private let menuPortrait = UIImageView()
+    private let actionPortrait = UIImageView()
+    private let previewRow = UIStackView()
+    private let detail = UIStackView()
+    private let sample = UIStackView()
+    private let previewLabel = UILabel()
     private let caption = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
-    private let retry = UIButton(type: .system)
+    private enum Failure: Equatable { case catalog, preview }
+    private var failure: Failure?
+    private let useButton = UIButton(type: .custom)
+    private let useTitle = UILabel()
+    private let saveHint = UILabel()
+    private var portraitWidth: NSLayoutConstraint!
+    private var resolvedSelection: (id: String, image: UIImage)?
+    private var previewGeneration = 0
     private var owner = ""
     private var currentURL: URL?
     private var onChoose: ((UIImage, URL) -> Void)?
     private var entries: [AccountAvatarCatalog.Item] = []
+    private var loadingCatalog = false
     private var selected: AccountAvatarCatalog.Item?
     private var previewTask: AppRemoteImageTask?
     private var loadTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
+    private var authObserver: AuthStateDidChangeListenerHandle?
 
     @objc(presentFrom:currentURL:preview:completion:)
     static func present(from presenter: UIViewController, currentURL: URL?, preview: UIImage?,
@@ -171,7 +330,7 @@ final class PPUserAvatarPickerController: UIViewController, UICollectionViewData
         nav.modalPresentationStyle = .pageSheet
         nav.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage()
         nav.navigationBar.semanticContentAttribute = nav.view.semanticContentAttribute
-        nav.navigationBar.tintColor = .ppAccentText
+        nav.navigationBar.tintColor = PPAccountStitchView.threadColor
         nav.sheetPresentationController?.prefersGrabberVisible = true
         presenter.present(nav, animated: !UIAccessibility.isReduceMotionEnabled)
     }
@@ -179,46 +338,28 @@ final class PPUserAvatarPickerController: UIViewController, UICollectionViewData
     override func viewDidLoad() {
         super.viewDidLoad()
         title = avatarText("profile_avatar_gallery_title")
-        view.backgroundColor = .ppSurface
+        view.backgroundColor = .ppElevatedSurface
         view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage()
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: avatarText("Cancel"), style: .plain,
                                                            target: self, action: #selector(close))
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: avatarText("profile_avatar_use"), style: .done,
-                                                            target: self, action: #selector(useAvatar))
-        navigationItem.rightBarButtonItem?.isEnabled = false
-        navigationItem.rightBarButtonItem?.accessibilityIdentifier = "profile.avatar.use"
-        portrait.clipsToBounds = true
-        portrait.contentMode = .scaleAspectFill
-        portrait.layer.cornerRadius = 44
-        caption.font = UIFontMetrics(forTextStyle: .headline).scaledFont(
-            for: UIFont(name: "Beiruti-Bold", size: 19) ?? .preferredFont(forTextStyle: .headline))
-        caption.adjustsFontForContentSizeCategory = true
-        caption.numberOfLines = 0
-        caption.textAlignment = Language.alignmentForCurrentLanguage()
-        caption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        retry.setTitle(avatarText("Retry"), for: .normal)
-        retry.tintColor = .ppAccentText
-        retry.titleLabel?.font = .preferredFont(forTextStyle: .body)
-        retry.titleLabel?.adjustsFontForContentSizeCategory = true
-        retry.contentHorizontalAlignment = .leading
-        retry.addTarget(self, action: #selector(loadGallery), for: .touchUpInside)
-        let labels = UIStackView(arrangedSubviews: [caption, retry])
-        labels.axis = .vertical
-        let header = UIStackView(arrangedSubviews: [portrait, labels, spinner])
-        header.alignment = .center
-        header.spacing = 14
-        header.translatesAutoresizingMaskIntoConstraints = false
-        // At accessibility sizes in landscape the preview can scroll on its
-        // own, so the user always has space to reach the collection.
-        let headerScroll = UIScrollView()
-        headerScroll.translatesAutoresizingMaskIntoConstraints = false
-        headerScroll.contentInsetAdjustmentBehavior = .never
-        headerScroll.addSubview(header)
-        view.addSubview(headerScroll)
-        flow.minimumLineSpacing = 12
-        flow.minimumInteritemSpacing = 8
-        flow.sectionInset = UIEdgeInsets(top: 12, left: 14, bottom: 24, right: 14)
+        let chrome = UINavigationBarAppearance()
+        chrome.configureWithTransparentBackground()
+        chrome.titleTextAttributes = [.font: avatarFont("Bold", 20, .headline), .foregroundColor: UIColor.ppTextPrimary]
+        navigationItem.standardAppearance = chrome
+        navigationItem.scrollEdgeAppearance = chrome
+        navigationItem.compactAppearance = chrome
+
+        let header = buildPreview()
+        let footer = buildDecision()
+        let fabric = PPAccountStitchView(.fabric)
+        fabric.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(fabric, at: 0)
+
+        flow.minimumLineSpacing = 6
+        flow.minimumInteritemSpacing = 6
+        flow.sectionInset = UIEdgeInsets(top: 12, left: 16, bottom: 20, right: 16)
         grid.backgroundColor = .clear
+        grid.contentInsetAdjustmentBehavior = .never
         grid.semanticContentAttribute = view.semanticContentAttribute
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.dataSource = self
@@ -226,39 +367,251 @@ final class PPUserAvatarPickerController: UIViewController, UICollectionViewData
         grid.accessibilityIdentifier = "profile.avatar.gallery"
         grid.register(AccountAvatarCell.self, forCellWithReuseIdentifier: "portrait")
         view.addSubview(grid)
+
         let safe = view.safeAreaLayoutGuide
-        let retryHeight = retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
-        retryHeight.priority = .defaultHigh
-        let fitHeader = headerScroll.heightAnchor.constraint(equalTo: header.heightAnchor)
-        fitHeader.priority = UILayoutPriority(749)
-        let gridMinimum = grid.heightAnchor.constraint(greaterThanOrEqualToConstant: 116)
-        gridMinimum.priority = UILayoutPriority(999)
+        let minimumGrid = grid.heightAnchor.constraint(greaterThanOrEqualToConstant: 76)
+        minimumGrid.priority = .defaultHigh
+        let minimumHeader = header.heightAnchor.constraint(greaterThanOrEqualToConstant: 56)
+        minimumHeader.priority = UILayoutPriority(751)
+        let minimumFooter = footer.heightAnchor.constraint(greaterThanOrEqualToConstant: 56)
+        minimumFooter.priority = UILayoutPriority(751)
         NSLayoutConstraint.activate([
-            portrait.widthAnchor.constraint(equalToConstant: 88),
-            portrait.heightAnchor.constraint(equalTo: portrait.widthAnchor),
-            retryHeight,
-            headerScroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 20),
-            headerScroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -20),
-            headerScroll.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
-            header.leadingAnchor.constraint(equalTo: headerScroll.contentLayoutGuide.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: headerScroll.contentLayoutGuide.trailingAnchor),
-            header.topAnchor.constraint(equalTo: headerScroll.contentLayoutGuide.topAnchor),
-            header.bottomAnchor.constraint(equalTo: headerScroll.contentLayoutGuide.bottomAnchor),
-            header.widthAnchor.constraint(equalTo: headerScroll.frameLayoutGuide.widthAnchor),
-            fitHeader, gridMinimum,
-            grid.topAnchor.constraint(equalTo: headerScroll.bottomAnchor, constant: 6),
+            fabric.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            fabric.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            fabric.topAnchor.constraint(equalTo: view.topAnchor),
+            fabric.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
+            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: PPSpace.lg),
+            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -PPSpace.lg),
+            header.topAnchor.constraint(equalTo: safe.topAnchor, constant: PPSpace.sm),
+            header.heightAnchor.constraint(lessThanOrEqualTo: safe.heightAnchor, multiplier: 0.40),
+            grid.topAnchor.constraint(equalTo: fabric.bottomAnchor),
             grid.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             grid.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            grid.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
+            grid.bottomAnchor.constraint(equalTo: footer.topAnchor),
+            minimumHeader, minimumGrid, minimumFooter,
+            footer.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            footer.heightAnchor.constraint(lessThanOrEqualTo: safe.heightAnchor, multiplier: 0.38)
         ])
+        updatePreviewLayout()
+        authObserver = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            guard let self, self.onChoose != nil else { return }
+            if user?.uid != self.owner || user?.isAnonymous != false { self.close() }
+        }
         loadGallery()
+    }
+
+    // Keep the collection reachable when a long Arabic name or accessibility
+    // text needs more space than a landscape sheet has above or below the grid.
+    private func fittedScroll(_ content: UIView, priority: Float) -> UIScrollView {
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        content.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(content)
+        view.addSubview(scroll)
+        let fit = scroll.heightAnchor.constraint(equalTo: content.heightAnchor)
+        fit.priority = UILayoutPriority(priority)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            fit
+        ])
+        return scroll
+    }
+
+    private func preparePhoto(_ image: UIImageView, diameter: CGFloat,
+                              priority: UILayoutPriority = .required) -> NSLayoutConstraint {
+        image.translatesAutoresizingMaskIntoConstraints = false
+        image.contentMode = .scaleAspectFill
+        image.clipsToBounds = true
+        image.layer.cornerRadius = diameter / 2
+        image.isAccessibilityElement = false
+        let width = image.widthAnchor.constraint(equalToConstant: diameter)
+        width.priority = priority
+        NSLayoutConstraint.activate([width, image.heightAnchor.constraint(equalTo: image.widthAnchor)])
+        return width
+    }
+
+    private func buildPreview() -> UIScrollView {
+        let frame = PPAccountStitchView(.portrait(progress: 1))
+        badge.tintColor = .white
+        badge.backgroundColor = .ppPrimary
+        badge.contentMode = .center
+        badge.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.layer.cornerRadius = 14
+        badge.layer.borderWidth = 2
+        portraitWidth = preparePhoto(portrait, diameter: 78)
+        frame.addSubview(portrait)
+        frame.addSubview(badge)
+        NSLayoutConstraint.activate([
+            portrait.centerXAnchor.constraint(equalTo: frame.centerXAnchor),
+            portrait.centerYAnchor.constraint(equalTo: frame.centerYAnchor),
+            frame.widthAnchor.constraint(equalTo: portrait.widthAnchor, constant: 16),
+            frame.heightAnchor.constraint(equalTo: frame.widthAnchor),
+            badge.widthAnchor.constraint(equalToConstant: 28),
+            badge.heightAnchor.constraint(equalTo: badge.widthAnchor),
+            badge.trailingAnchor.constraint(equalTo: frame.trailingAnchor),
+            badge.bottomAnchor.constraint(equalTo: frame.bottomAnchor)
+        ])
+
+        previewLabel.text = avatarText("profile_avatar_preview")
+        previewLabel.font = avatarFont("Medium", 15, .subheadline)
+        previewLabel.textColor = .ppTextSecondary
+        caption.font = avatarFont("Black", 24, .title2)
+        caption.textColor = .ppTextPrimary
+        caption.accessibilityIdentifier = "profile.avatar.caption"
+        for label in [previewLabel, caption] {
+            label.adjustsFontForContentSizeCategory = true
+            label.numberOfLines = 0
+            label.textAlignment = Language.alignmentForCurrentLanguage()
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        let labels = UIStackView(arrangedSubviews: [previewLabel, caption])
+        labels.axis = .vertical
+        labels.spacing = PPSpace.xs
+        detail.addArrangedSubview(frame)
+        detail.addArrangedSubview(labels)
+        detail.alignment = .center
+        detail.spacing = PPSpace.md
+        detail.semanticContentAttribute = view.semanticContentAttribute
+
+        // PPRootAvatarView and the legacy UIKit tab use different selected sizes.
+        let menuDiameter: CGFloat
+        if #available(iOS 17.0, *), PPRootFeatureFlag.shared.isSwiftUIRootEnabled {
+            menuDiameter = 26
+        } else {
+            menuDiameter = 22
+        }
+        _ = preparePhoto(menuPortrait, diameter: menuDiameter)
+        menuPortrait.layer.borderWidth = 2
+        menuPortrait.image = portrait.image
+        let menuName = UILabel()
+        menuName.font = avatarFont("Bold", 14, .caption1)
+        menuName.adjustsFontForContentSizeCategory = true
+        menuName.textColor = .ppAccentText
+        menuName.numberOfLines = 0
+        menuName.text = avatarText("user_menu_tab_title")
+        sample.addArrangedSubview(menuPortrait)
+        sample.addArrangedSubview(menuName)
+        sample.semanticContentAttribute = view.semanticContentAttribute
+        sample.spacing = PPSpace.xs
+        sample.alignment = .center
+        sample.isLayoutMarginsRelativeArrangement = true
+        sample.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 14, bottom: 8, trailing: 14)
+        sample.backgroundColor = .ppSurface
+        sample.layer.cornerRadius = PPCorner.medium
+        sample.layer.cornerCurve = .continuous
+        sample.isAccessibilityElement = true
+        sample.accessibilityLabel = avatarText("profile_avatar_menu_preview")
+        sample.setContentHuggingPriority(.required, for: .horizontal)
+        previewRow.addArrangedSubview(detail)
+        previewRow.addArrangedSubview(spinner)
+        previewRow.alignment = .center
+        previewRow.spacing = PPSpace.md
+        previewRow.semanticContentAttribute = view.semanticContentAttribute
+        return fittedScroll(previewRow, priority: 748)
+    }
+
+    private func buildDecision() -> UIScrollView {
+        let footer = UIStackView()
+        footer.axis = .vertical
+        footer.spacing = PPSpace.sm
+        footer.isLayoutMarginsRelativeArrangement = true
+        footer.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 18, bottom: 10, trailing: 18)
+        footer.backgroundColor = .ppSurface
+        saveHint.font = avatarFont("Bold", 15, .footnote)
+        saveHint.textColor = .ppTextSecondary
+        saveHint.textAlignment = .center
+        saveHint.adjustsFontForContentSizeCategory = true
+        saveHint.numberOfLines = 0
+        footer.addArrangedSubview(saveHint)
+
+        useButton.layer.cornerCurve = .continuous
+        useButton.layer.cornerRadius = PPCorner.medium
+        useButton.accessibilityIdentifier = "profile.avatar.use"
+        useButton.addTarget(self, action: #selector(useAvatar), for: .touchUpInside)
+        useButton.addTarget(self, action: #selector(press), for: [.touchDown, .touchDragEnter])
+        useButton.addTarget(self, action: #selector(releasePress), for: [.touchCancel, .touchUpOutside, .touchDragExit])
+        // The stack collapses this thumbnail while there is no usable choice.
+        _ = preparePhoto(actionPortrait, diameter: 32, priority: UILayoutPriority(999))
+        actionPortrait.layer.borderWidth = 1.5
+        actionPortrait.layer.borderColor = UIColor.white.cgColor
+        useTitle.font = avatarFont("Bold", 19, .headline)
+        useTitle.numberOfLines = 0
+        useTitle.adjustsFontForContentSizeCategory = true
+        useTitle.textAlignment = .center
+        useTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let content = UIStackView(arrangedSubviews: [actionPortrait, useTitle])
+        content.spacing = 10
+        content.alignment = .center
+        content.isUserInteractionEnabled = false
+        content.accessibilityElementsHidden = true
+        content.semanticContentAttribute = view.semanticContentAttribute
+        content.translatesAutoresizingMaskIntoConstraints = false
+        useButton.addSubview(content)
+        NSLayoutConstraint.activate([
+            useButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 52),
+            content.centerXAnchor.constraint(equalTo: useButton.centerXAnchor),
+            content.leadingAnchor.constraint(greaterThanOrEqualTo: useButton.leadingAnchor, constant: 14),
+            content.topAnchor.constraint(equalTo: useButton.topAnchor, constant: 10),
+            content.bottomAnchor.constraint(equalTo: useButton.bottomAnchor, constant: -10)
+        ])
+        footer.addArrangedSubview(useButton)
+        let scroll = fittedScroll(footer, priority: 749)
+        let line = UIView()
+        line.backgroundColor = .ppSeparator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(line)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            line.bottomAnchor.constraint(equalTo: scroll.topAnchor),
+            line.heightAnchor.constraint(equalToConstant: 1 / max(1, traitCollection.displayScale))
+        ])
+        return scroll
+    }
+
+    private func updatePreviewLayout() {
+        let large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let compact = traitCollection.verticalSizeClass == .compact
+        previewRow.axis = large ? .vertical : .horizontal
+        previewRow.alignment = large ? .fill : .center
+        detail.axis = large ? .vertical : .horizontal
+        detail.alignment = large ? .leading : .center
+        sample.axis = large ? .horizontal : .vertical
+        menuPortrait.layer.borderColor = UIColor.ppAccentText.cgColor
+        badge.layer.borderColor = UIColor.ppElevatedSurface.cgColor
+        portraitWidth.constant = compact ? 44 : 78
+        portrait.layer.cornerRadius = portraitWidth.constant / 2
+        badge.isHidden = compact
+        updateDecision()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if isViewLoaded, portraitWidth != nil { updatePreviewLayout() }
+    }
+
+    @objc private func press() {
+        if useButton.isEnabled { useButton.backgroundColor = .ppPressedAction }
+    }
+
+    @objc private func releasePress() {
+        useButton.backgroundColor = useButton.isEnabled ? .ppPrimary : .ppSecondarySurface
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let width = grid.bounds.width - flow.sectionInset.left - flow.sectionInset.right
         guard width > 0 else { return }
-        let columns = max(1, min(6, Int((width + 8) / 88)))
+        // Keep the four-column sheet on phone widths while protecting small targets.
+        let columns = max(1, min(width < 450 ? 4 : 6, Int((width + 8) / 76)))
         let side = floor((width - CGFloat(columns - 1) * 8) / CGFloat(columns))
         if flow.itemSize.width != side { flow.itemSize = CGSize(width: side, height: side) }
     }
@@ -266,29 +619,65 @@ final class PPUserAvatarPickerController: UIViewController, UICollectionViewData
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if navigationController?.isBeingDismissed == true || view.window == nil {
-            loadTask?.cancel()
-            timeoutTask?.cancel()
-            previewTask?.cancel()
+            stopRequests()
         }
     }
 
-    @objc private func loadGallery() {
+    deinit {
+        if let authObserver { Auth.auth().removeStateDidChangeListener(authObserver) }
+    }
+
+    private var isOwner: Bool {
+        guard let account = Auth.auth().currentUser else { return false }
+        return !account.isAnonymous && account.uid == owner
+    }
+
+    private func stopRequests() {
+        previewGeneration &+= 1
+        previewTask?.cancel()
         loadTask?.cancel()
         timeoutTask?.cancel()
-        retry.isHidden = true
+        if let authObserver {
+            Auth.auth().removeStateDidChangeListener(authObserver)
+            self.authObserver = nil
+        }
+    }
+
+    private func loadGallery() {
+        guard isOwner else { close(); return }
+        loadTask?.cancel()
+        timeoutTask?.cancel()
+        loadingCatalog = true
+        failure = nil
+        grid.backgroundView = nil
+        grid.isScrollEnabled = false
+        grid.reloadData()
+        resolvedSelection = nil
+        previewLabel.isHidden = true
+        sample.removeFromSuperview()
         spinner.startAnimating()
+        updateDecision()
         caption.text = avatarText("profile_avatar_loading")
         loadTask = Task { [weak self] in
             do {
                 let items = try await AccountAvatarCatalog.load()
                 guard let self = self, !Task.isCancelled else { return }
                 self.timeoutTask?.cancel()
-                guard Auth.auth().currentUser?.uid == self.owner else { self.close(); return }
+                guard self.isOwner else { self.close(); return }
                 self.spinner.stopAnimating()
+                self.loadingCatalog = false
+                self.grid.isScrollEnabled = true
                 self.entries = items
                 self.selected = items.first(where: { $0.url == self.currentURL })
                 self.caption.text = self.selected?.name ?? avatarText("profile_avatar_pick_hint")
+                self.previewRow.addArrangedSubview(self.sample)
+                self.previewLabel.isHidden = self.selected == nil
+                self.previewLabel.text = avatarText("profile_avatar_current")
+                self.sample.accessibilityValue = self.selected?.name
+                self.updateDecision()
                 self.grid.reloadData()
+                if let current = self.selected { self.refreshCurrentPortrait(current) }
+                UIAccessibility.post(notification: .layoutChanged, argument: self.caption)
             } catch {
                 if !Task.isCancelled { self?.showError() }
             }
@@ -299,73 +688,177 @@ final class PPUserAvatarPickerController: UIViewController, UICollectionViewData
         }
     }
 
+    // The editor can still be displaying its placeholder when the sheet opens.
+    // Resolve only a matching catalog URL, without treating it as a new choice.
+    private func refreshCurrentPortrait(_ item: AccountAvatarCatalog.Item) {
+        let generation = previewGeneration
+        previewTask = AppRemoteImagePipeline.load(urlString: item.url.absoluteString,
+                                                  displaySize: CGSize(width: 120, height: 120)) { [weak self] image in
+            guard let self, let image, self.isOwner, self.previewGeneration == generation,
+                  self.selected?.id == item.id, item.url == self.currentURL else { return }
+            self.portrait.image = image
+            self.menuPortrait.image = image
+        }
+    }
+
     private func showError() {
         loadTask?.cancel()
         timeoutTask?.cancel()
+        loadingCatalog = false
+        failure = .catalog
+        grid.reloadData()
+        let offline = UIImageView(image: UIImage(systemName: "photo.on.rectangle.angled"))
+        offline.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 54, weight: .light)
+        offline.contentMode = .center
+        offline.tintColor = .ppTextSecondary
+        grid.backgroundView = offline
         spinner.stopAnimating()
+        previewLabel.isHidden = false
+        previewLabel.text = avatarText("profile_avatar_unchanged")
         caption.text = avatarText("profile_avatar_unavailable")
-        retry.isHidden = false
-        UIAccessibility.post(notification: .layoutChanged, argument: retry)
+        updateDecision()
+        UIAccessibility.post(notification: .layoutChanged, argument: caption)
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        entries.count
+        loadingCatalog ? 12 : entries.count
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "portrait", for: indexPath)
+        if loadingCatalog {
+            (cell as? AccountAvatarCell)?.showPlaceholder()
+            return cell
+        }
         let item = entries[indexPath.item]
-        (cell as? AccountAvatarCell)?.show(item, selected: item.id == selected?.id)
+        (cell as? AccountAvatarCell)?.show(item, selected: failure == nil && item.id == selected?.id)
         return cell
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        guard Auth.auth().currentUser?.uid == owner else { close(); return }
-        guard let cell = grid.cellForItem(at: indexPath) as? AccountAvatarCell else { return }
+        guard isOwner else { close(); return }
+        guard !loadingCatalog, entries.indices.contains(indexPath.item),
+              let cell = grid.cellForItem(at: indexPath) as? AccountAvatarCell, onChoose != nil else { return }
         let item = entries[indexPath.item]
+        if item.id != selected?.id { UISelectionFeedbackGenerator().selectionChanged() }
+        preview(item, cell: cell)
+    }
+
+    private func preview(_ item: AccountAvatarCatalog.Item, cell: AccountAvatarCell?) {
+        previewGeneration &+= 1
+        let generation = previewGeneration
         previewTask?.cancel()
-        navigationItem.rightBarButtonItem?.isEnabled = false
+        failure = nil
+        resolvedSelection = nil
         selected = item
+        previewLabel.isHidden = false
+        previewLabel.text = avatarText(item.url == currentURL ? "profile_avatar_current" : "profile_avatar_preview")
         caption.text = item.name
         for case let visible as AccountAvatarCell in grid.visibleCells { visible.mark(visible === cell) }
-        if let image = cell.downloadedImage {
-            finishPreview(image)
+        if let image = cell?.downloadedImage {
+            finishPreview(item, image: image)
             return
         }
-        if cell.failed { cell.show(item, selected: true) }
+
+        // A new name must never appear beside the previous selection's image.
+        portrait.image = nil
+        menuPortrait.image = nil
+        portrait.backgroundColor = .ppSecondarySurface
+        menuPortrait.backgroundColor = .ppSecondarySurface
+        sample.accessibilityValue = nil
         spinner.startAnimating()
-        // A fast tap must select the requested item even if its cell scrolls
-        // away while the thumbnail request is still in flight.
-        previewTask = AppRemoteImagePipeline.load(urlString: item.url.absoluteString) { [weak self] image in
-            guard let self = self, self.selected?.id == item.id else { return }
-            self.spinner.stopAnimating()
+        updateDecision()
+        if let cell, cell.failed { cell.show(item, selected: true) }
+        previewTask = AppRemoteImagePipeline.load(urlString: item.url.absoluteString,
+                                                  displaySize: CGSize(width: 120, height: 120)) { [weak self] image in
+            guard let self, self.previewGeneration == generation, self.selected?.id == item.id else { return }
+            guard self.isOwner else { self.close(); return }
             if let image {
-                self.finishPreview(image)
+                self.finishPreview(item, image: image)
             } else {
-                self.caption.text = avatarText("profile_avatar_retry_item")
-                UIAccessibility.post(notification: .announcement, argument: self.caption.text)
+                self.spinner.stopAnimating()
+                self.failure = .preview
+                for case let visible as AccountAvatarCell in self.grid.visibleCells { visible.mark(false) }
+                self.portrait.image = UIImage(systemName: "arrow.clockwise.circle")
+                self.menuPortrait.image = UIImage(systemName: "person.crop.circle")
+                self.previewLabel.text = avatarText("profile_avatar_retry_item")
+                self.updateDecision()
+                UIAccessibility.post(notification: .announcement, argument: self.previewLabel.text)
             }
         }
     }
 
-    private func finishPreview(_ image: UIImage) {
+    private func finishPreview(_ item: AccountAvatarCatalog.Item, image: UIImage) {
         spinner.stopAnimating()
+        resolvedSelection = (item.id, image)
+        portrait.backgroundColor = .clear
+        menuPortrait.backgroundColor = .clear
         portrait.image = image
-        navigationItem.rightBarButtonItem?.isEnabled = true
-        UIAccessibility.post(notification: .announcement, argument: selected?.name)
+        menuPortrait.image = image
+        for path in grid.indexPathsForVisibleItems where entries.indices.contains(path.item) {
+            (grid.cellForItem(at: path) as? AccountAvatarCell)?.mark(entries[path.item].id == item.id)
+        }
+        sample.accessibilityValue = item.name
+        updateDecision()
+        UIAccessibility.post(notification: .announcement, argument: item.name)
+    }
+
+    private func updateDecision() {
+        let choice = selected.flatMap { item -> AccountAvatarCatalog.Item? in
+            guard item.id == resolvedSelection?.id, item.url != currentURL else { return nil }
+            return item
+        }
+        let current = selected.map { $0.url == currentURL } ?? false
+        let ready = choice != nil && onChoose != nil && failure == nil
+        let title = choice.map { String(format: avatarText("profile_avatar_use_named"), $0.name) }
+        let fallback = avatarText(current ? "profile_avatar_current" : "profile_avatar_use")
+        let action = failure == nil ? (title ?? fallback) : avatarText("Retry")
+        useButton.isEnabled = ready || (failure != nil && onChoose != nil)
+        useButton.accessibilityLabel = action
+        useButton.accessibilityHint = ready ? avatarText("profile_avatar_draft_hint") : nil
+        useTitle.text = traitCollection.preferredContentSizeCategory.isAccessibilityCategory && ready
+            ? avatarText("profile_avatar_use") : action
+        useTitle.textColor = useButton.isEnabled ? .white : .ppTextSecondary
+        if failure == .preview {
+            saveHint.text = avatarText("profile_avatar_preview_failed")
+        } else if ready {
+            saveHint.text = avatarText("profile_avatar_save_next")
+        } else {
+            saveHint.text = current && !spinner.isAnimating ? avatarText("profile_avatar_different") : nil
+        }
+        saveHint.isHidden = saveHint.text == nil
+        actionPortrait.image = ready ? resolvedSelection?.image : nil
+        actionPortrait.isHidden = !ready
+        releasePress()
     }
 
     @objc private func close() {
+        onChoose = nil
+        stopRequests()
         dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     @objc private func useAvatar() {
-        guard navigationItem.rightBarButtonItem?.isEnabled == true,
-              let selected, let image = portrait.image, let callback = onChoose,
-              Auth.auth().currentUser?.uid == owner else { return }
+        guard isOwner else { close(); return }
+        if failure == .catalog {
+            loadGallery()
+            return
+        }
+        if failure == .preview, let selected, let index = entries.firstIndex(where: { $0.id == selected.id }) {
+            let cell = grid.cellForItem(at: IndexPath(item: index, section: 0)) as? AccountAvatarCell
+            preview(selected, cell: cell)
+            return
+        }
+        guard useButton.isEnabled, let selected, let resolvedSelection,
+              selected.id == resolvedSelection.id, selected.url != currentURL,
+              let callback = onChoose else { return }
+        let originalOwner = owner
         onChoose = nil
+        useButton.isEnabled = false
+        stopRequests()
         dismiss(animated: !UIAccessibility.isReduceMotionEnabled) {
-            callback(image, selected.url)
+            guard let account = Auth.auth().currentUser, account.uid == originalOwner, !account.isAnonymous else { return }
+            callback(resolvedSelection.image, selected.url)
         }
     }
 }

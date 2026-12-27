@@ -14,14 +14,30 @@ import SwiftUI
 import UIKit
 import FirebaseFirestore
 
+// Shared by the hosted SwiftUI views and the UIKit agenda.
+@objcMembers final class PPInboxPalette: NSObject {
+    private static func adaptive(_ day: Int, _ night: Int) -> UIColor {
+        UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? night : day
+            return UIColor(red: CGFloat((hex >> 16) & 255) / 255,
+                           green: CGFloat((hex >> 8) & 255) / 255,
+                           blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+    }
+    static let canvas = adaptive(0xFAF5EE, 0x1D1916)
+    static let card = adaptive(0xFFFFFF, 0x302622)
+    static let honey = adaptive(0xFFE7B7, 0x563527)
+    static let thread = adaptive(0x80501B, 0xFFCF9C)
+    static let ink = adaptive(0x291D21, 0xFFF6EE)
+    static let secondary = adaptive(0x65534A, 0xE3D2C8)
+}
+
 // MARK: - Metrics
 
 enum PPHubMetrics {
     static let titleInset: CGFloat = 19
     static let trackInset: CGFloat = 14
-    static let trackPadding: CGFloat = 3
     static let symbolSize: CGFloat = 19
-    static let segmentContentSpacing: CGFloat = 6
     static let selectionDuration: Double = 0.22
     static let minimumContentHeight: CGFloat = 112
 
@@ -31,8 +47,6 @@ enum PPHubMetrics {
     /// without leaving a hole.
     static let listBaseBottomInset: CGFloat = PPSpace.md
 
-    /// `PPCorner16` has no Swift design-system mirror.
-    static let iconContainerCorner: CGFloat = 16
     /// `PPTouchTargetMin` has no Swift design-system mirror.
     static let touchTargetMin: CGFloat = 44
 }
@@ -95,10 +109,6 @@ enum PPHubTypography {
 
     static func rowTitle(isRead: Bool) -> Font {
         .custom(isRead ? "Beiruti-Medium" : "Beiruti-Bold", size: 17.5, relativeTo: .headline)
-    }
-
-    static func rowSubtitle() -> Font {
-        .custom("Beiruti-Medium", size: 15, relativeTo: .subheadline)
     }
 
     static func rowMeta() -> Font {

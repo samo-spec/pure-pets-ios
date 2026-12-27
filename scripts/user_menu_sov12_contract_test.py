@@ -16,6 +16,13 @@ ROOT_STORE = (ROOT / "ModrenAppVC/SwiftUIRoot/Coordinator/PPRootStore.swift").re
 MAIN_KIND_CELLS = (ROOT / "ModrenAppVC/HomeCells/MainKindsCellV2.swift").read_text()
 EN = (ROOT.parent / "en.lproj/Localizable.strings").read_text()
 AR = (ROOT.parent / "ar.lproj/Localizable.strings").read_text()
+HEADER = SOURCE.split("private struct PPUserMenuIdentityHeader: View", 1)[1].split("private struct PPMenuCompletionSheet:", 1)[0]
+PORTRAIT = SOURCE.split("private struct PPStitchPortrait:", 1)[1].split("private struct PPUserMenuIdentityHeader:", 1)[0]
+ROW = SOURCE.split("private struct PPStitchMenuLabel:", 1)[1].split("private struct PPProfileOverviewProgressBar:", 1)[0]
+PICKER = (ROOT / "UserFiles/PPUserAvatarPickerController.swift").read_text()
+SETUP = (ROOT / "UserFiles/SignIn Files/PPCompleteProfileVC.m").read_text()
+
+
 class MenuContract(unittest.TestCase):
     def test_lens_absent_from_both_menu_layouts_only(self):
         for section in (PHONE,PAD):
@@ -23,72 +30,64 @@ class MenuContract(unittest.TestCase):
             self.assertNotIn("onAction(.pureLens)",section)
         self.assertIn("case pureLens", SOURCE)
     def test_actions_and_counts_preserved(self):
-        for action in ("toggleAppearance","switchLanguage","requestNotifications","requestLocation","cart","orders","favorites","myAds","purchased","production","settings","support","logout"):
-            self.assertIn("onAction(."+action+")",PHONE)
-            self.assertIn("onAction(."+action+")",PAD)
-        for count in ("cartCount","activeOrdersCount","favoritesCount","myAdsCount"):
-            self.assertIn("badgeCount: state."+count,PHONE)
-        self.assertIn("state.isLoggedIn ? .profile : .login",SOURCE)
-        self.assertIn("state.isProductionActive",PHONE)
+        for action in ("switchLanguage", "requestNotifications", "requestLocation", "cart", "orders",
+                       "favorites", "myAds", "purchased", "production", "settings", "support", "logout"):
+            self.assertRegex(PHONE, rf"(?:onAction|row|commerceButton)\(\.{action}\b")
+            self.assertIn(f"onAction(.{action})", PAD)
+        self.assertIn("onAction(.toggleAppearance)", PAD)
+        for count in ("cartCount", "activeOrdersCount", "favoritesCount", "myAdsCount"):
+            self.assertIn("state." + count, PHONE)
+        self.assertIn("state.isLoggedIn ? .profile : .login", HEADER)
+        self.assertRegex(PHONE, r"if state\.isProductionActive \{\s*separator\s*row\(\.production,")
+
     def test_compact_adaptive_menu(self):
-        self.assertIn("PPMenuSurfaceTokens",SOURCE)
-        self.assertIn("typeSize >= .xxLarge",PHONE)
-        self.assertIn("menuGroupedSurface",PHONE)
-        self.assertIn("grouped: true",PHONE)
-        self.assertIn("state.notificationsAuthorized",PHONE)
-        self.assertIn("accessibilityReduceMotion",SOURCE)
+        self.assertIn("PPMenuSurfaceTokens", SOURCE)
+        self.assertIn("typeSize >= .xxLarge", PHONE)
+        self.assertIn("state.notificationsAuthorized", PHONE)
+        self.assertIn("accessibilityReduceMotion", SOURCE)
+        self.assertIn("PPConnectivityDidChangeNotification", CONTROLLER)
+        self.assertIn("updateMenuConnectivity:", CONTROLLER)
+        self.assertIn("if connected { state.retryPortrait() }", SOURCE)
+        self.assertIn("Button(action: state.retryPortrait)", PHONE)
+        self.assertIn(".id(state.portraitRevision)", PORTRAIT)
+
     def test_phone_menu_prioritizes_account_and_activity(self):
         body = PHONE.split("var body: some View", 1)[1].split("private var offlineStatusBanner:", 1)[0]
-        ordered = ("heroProfileVitrine", "activitySection", "quickAccessMatrix", "toolsSection")
+        ordered = ["PPUserMenuIdentityHeader(", "offlineStatusBanner", "accountSummarySection",
+                   "activitySection", "preferencesSection", "toolsSection"]
         positions = [body.index(item) for item in ordered]
         self.assertEqual(positions, sorted(positions))
-        self.assertNotIn("profileQuickActions", body)
         self.assertIn("Self.temporarilyHidesPersonalInformationSection", body)
-        hero = PHONE.split("private var profileHeroCard: some View {", 1)[1].split("private var profileCompletionText:", 1)[0]
-        self.assertIn("profileIdentityLayout", hero)
-        self.assertIn("profileCompletionSummary", hero)
-        self.assertIn("profileQuickActionsContent", hero)
-        self.assertIn("Color.ppMenuCardSurface", hero)
-        actions = PHONE.split("private var profileQuickActionsContent: some View {", 1)[1].split("private func profileShortcutButton(", 1)[0]
-        self.assertNotIn(".background(", actions)
-        self.assertNotIn(".overlay", actions)
-        self.assertIn('Text(loc("profile_overview_title"))', PHONE)
-        self.assertIn("private var activityGrid: some View", PHONE)
-        self.assertEqual(PHONE.count("PPUserMenuPreferenceRow("), 4)
         self.assertIn("phonePresentation: true", PHONE)
         self.assertNotIn("phonePresentation: true", PAD)
         self.assertNotIn("communicationPreferencesCard", PHONE)
         self.assertNotIn("PPProfileOverviewActionTile(", PHONE)
-        activity_tile = SOURCE.split("private struct PPMenuActivityTile: View", 1)[1].split("struct PPUserMenuPhoneView:", 1)[0]
-        self.assertIn(".accessibilityLabel", activity_tile)
-        self.assertIn(".accessibilityValue(badgeCount > 0", activity_tile)
-        self.assertIn(".accessibilityHint", activity_tile)
-        self.assertNotIn(".background(Color.ppMenuCardSurface", activity_tile)
+        self.assertLess(PHONE.index('heading("stitch_activity")'), PHONE.index("row(.favorites"))
+        self.assertIn(".accessibilityLabel(loc(title))", PHONE)
+        self.assertIn(".accessibilityValue(countText(count))", PHONE)
+        self.assertIn(".accessibilityHint(loc(hint))", PHONE)
 
-    def test_profile_shortcut_titles_only_shift_in_horizontal_rail(self):
-        shortcut = SOURCE.split("private func profileShortcutButton(", 1)[1].split("private func profileSectionHeader", 1)[0]
-        stacked = shortcut.split("if stacked {", 1)[1].split("} else {", 1)[0]
-        horizontal = shortcut.split("} else {", 1)[1].split(".frame(minWidth: 66", 1)[0]
-        self.assertNotIn(".offset(y:", stacked)
-        self.assertIn("label.multilineTextAlignment(.center)", horizontal)
-        self.assertIn(".frame(minHeight: 34, alignment: .top)", horizontal)
-        self.assertIn(".offset(y: PPSpace.xs)", horizontal)
-        self.assertLess(
-            horizontal.index("label.multilineTextAlignment(.center)"),
-            horizontal.index(".offset(y: PPSpace.xs)"),
-        )
-        self.assertEqual(horizontal.count(".offset(y:"), 1)
-        self.assertIn(".frame(minWidth: 66, maxWidth: .infinity, minHeight: 76)", shortcut)
+    def test_profile_shortcut_titles_wrap_in_both_layouts(self):
+        shortcut = HEADER.split("private func shortcut(", 1)[1]
+        self.assertNotIn(".offset(y:", shortcut)
+        self.assertNotIn(".lineLimit(1)", shortcut)
+        self.assertIn(".multilineTextAlignment(stacked ? .leading : .center)", shortcut)
+        self.assertIn(".fixedSize(horizontal: false, vertical: true)", shortcut)
+        self.assertIn(".accessibilityIdentifier(identifier)", shortcut)
 
-    def test_preference_rows_reflow_and_explain_next_action(self):
-        row = SOURCE.split("private struct PPUserMenuPreferenceRow: View", 1)[1].split("struct PPUserMenuPhoneView:", 1)[0]
-        self.assertIn("typeSize >= .xxLarge", row)
-        self.assertIn(".frame(minHeight: 64)", row)
-        self.assertIn(".accessibilityLabel(title)", row)
-        self.assertIn(".accessibilityValue(value)", row)
-        self.assertEqual(PHONE.count('loc("user_menu_switch_to_format")'), 2)
-        for strings in (EN, AR):
-            self.assertIn('"user_menu_switch_to_format"', strings)
+    def test_preference_rows_expose_the_current_value_and_choose_explicitly(self):
+        self.assertIn("typeSize >= .xxLarge", ROW)
+        self.assertIn(".accessibilityLabel(loc(titleKey))", ROW)
+        self.assertIn(".accessibilityValue(value)", ROW)
+        self.assertIn("state.currentAppearance = currentTheme", SOURCE)
+        self.assertIn("get: { state.currentAppearance }", PHONE)
+        self.assertIn("get: { state.isArabic }", PHONE)
+        self.assertIn("if $0 != state.isArabic", PHONE)
+        self.assertNotIn("state.languageTitleKey", PHONE)
+        self.assertNotIn("state.appearanceTitleKey", PHONE)
+        for suffix in ("System", "Light", "Dark"):
+            self.assertIn(f"onAction(.appearance{suffix})", PHONE)
+            self.assertIn(f"case PPUserMenuActionTypeAppearance{suffix}:", CONTROLLER)
         self.assertIn("getNotificationSettings", SOURCE)
         self.assertIn("UIApplication.didBecomeActiveNotification", SOURCE)
         self.assertNotIn("requestAuthorization(", SOURCE)
@@ -130,28 +129,21 @@ class MenuContract(unittest.TestCase):
         self.assertIn("accessibilityHint",SOURCE)
 
     def test_profile_overview_matches_approved_reference_and_uses_live_account_data(self):
-        for view in (
-            "profileHeaderBar",
-            "profileTitleBlock",
-            "heroProfileVitrine",
-            "profileQuickActionsContent",
-            "accountSummarySection",
-            "activitySection",
-            "quickAccessMatrix",
-            "toolsSection",
-        ):
+        for view in ("PPUserMenuIdentityHeader(", "accountSummarySection", "activitySection",
+                     "preferencesSection", "toolsSection"):
             self.assertIn(view, PHONE)
 
         for source_token in (
-            "PPProfileOverviewAvatar(",
-            "PPMenuActivityTile(",
-            "profileSummaryTile(",
+            "PPStitchPortrait(",
+            "PPStitchIdentityText(",
+            "PPMenuCompletionSheet(",
             "PPProfileOverviewProgressBar(",
             "CountryModel.safeUser()",
             "countryModel?.name ??",
             "countryID > 0",
             "user.mobileNo",
-            "user.userImageUrl",
+            "PPRootLegacyAdapter.currentUserImageURL()",
+            "AppRemoteImage(url: url",
             "user.value(forKey: \"FirstName\")",
             "user.value(forKey: \"LastName\")",
             "case username, firstName, lastName, phone, country",
@@ -185,30 +177,24 @@ class MenuContract(unittest.TestCase):
                 self.assertIn('"' + key + '"', strings)
 
     def test_menu_tab_header_is_title_led_without_back_or_brand(self):
-        header = PHONE.split("private var profileHeaderBar: some View {", 1)[1].split("private func profileHeaderButton(", 1)[0]
-        title = PHONE.split("private var profileTitleBlock: some View {", 1)[1].split("private var profileHeroAvatar:", 1)[0]
-        body = PHONE.split("var body: some View {", 1)[1].split("private var profileHeaderBar:", 1)[0]
-        self.assertNotIn('symbol: "arrow.left"', header)
-        self.assertNotIn("onAction(.home)", header)
-        self.assertNotIn('Image("newlogo")', header)
-        self.assertNotIn('Text(verbatim: "Pure Pets")', header)
-        self.assertIn("profileTitleBlock", header)
-        self.assertLess(header.index("profileTitleBlock"), header.index('symbol: "bell"'))
-        self.assertIn("showsBadge: true", header)
-        self.assertIn("state.isLoggedIn ? .notificationsInbox : .login", header)
-        self.assertNotIn("profileTitleBlock", body)
-        self.assertIn('loc("profile_overview_title")', title)
-        self.assertIn('loc("profile_overview_subtitle")', title)
-        self.assertIn(".fixedSize(horizontal: false, vertical: true)", title)
-        self.assertNotIn(".frame(height: 58)", header)
+        self.assertNotIn('symbol: "arrow.left"', HEADER)
+        self.assertNotIn("onAction(.home)", HEADER)
+        self.assertNotIn('Image("newlogo")', HEADER)
+        self.assertNotIn('Text(verbatim: "Pure Pets")', HEADER)
+        self.assertLess(HEADER.index('loc("stitch_my_profile")'), HEADER.index("notifications"))
+        self.assertIn('Image(systemName: "bell")', HEADER)
+        self.assertIn("state.notificationBadgeCount", HEADER)
+        self.assertIn("state.isLoggedIn ? .notificationsInbox : .login", HEADER)
+        self.assertNotIn(".frame(height: 58)", HEADER)
 
-    def test_unified_hero_exposes_saved_country_without_device_guessing(self):
-        country = PHONE.split("private var profileCountryIdentity: some View {", 1)[1].split("private var profileIdentityLayout:", 1)[0]
-        self.assertIn("state.countryName", country)
-        self.assertIn("onAction(.profileCountry)", country)
-        self.assertIn('loc("profile_overview_country")', country)
-        self.assertIn(".accessibilityValue", country)
-        self.assertIn("profileCountryIdentity", PHONE)
+    def test_identity_masks_phone_and_uses_only_matching_country_data(self):
+        self.assertIn("digits.suffix(4)", PORTRAIT)
+        self.assertIn("digits.hasPrefix(code)", PORTRAIT)
+        self.assertNotIn("+974", PORTRAIT)
+        self.assertNotIn("state.metaInfo", PORTRAIT)
+        self.assertIn("savedCountryID > 0 && countryModel?.countryID == savedCountryID", SOURCE)
+        self.assertIn('row(.profileCountry, "profile_overview_country"', PHONE)
+        self.assertIn("state.countryName", PHONE)
         self.assertIn("temporarilyHidesPersonalInformationSection = true", PHONE)
 
     def test_country_lookup_uses_imported_optional_safe_api(self):
@@ -237,98 +223,92 @@ class MenuContract(unittest.TestCase):
 
     def test_completion_checklist_and_existing_brand_background(self):
         self.assertIn("state.missingProfileFields = completion.missing", SOURCE)
-        self.assertIn("profileCompletionNudge", PHONE)
-        self.assertIn("state.missingProfileFields.map", PHONE)
-        self.assertIn("onAction(.profile)", PHONE)
+        self.assertIn("PPMenuCompletionSheet(state: state)", HEADER)
+        self.assertIn("onDismiss:", HEADER)
+        self.assertIn("guard editAfterDismiss else { return }", HEADER)
+        self.assertIn("PPMenuCompletionField.allCases, id:", SOURCE)
+        self.assertIn("state.missingProfileFields.contains(field)", SOURCE)
         self.assertIn("PPMenuCompletionChecklist(fields: state.missingProfileFields", PAD)
         self.assertIn(".background(Color.homeCanvas.ignoresSafeArea())", SOURCE)
         self.assertEqual(CONTROLLER.count("self.view.backgroundColor = UIColor.ppSurfaceBase;"), 2)
         self.assertNotIn("PPBackgroundView *menuBackground", CONTROLLER)
         self.assertIn("ppMenuCardSurface", SOURCE)
         for key in ("username", "firstName", "lastName", "phone", "country",
-                    "done", "remaining", "missing_title", "action"):
+                    "avatar", "done", "remaining", "missing_title", "action"):
             for strings in (EN, AR):
                 self.assertIn('"user_menu_completion_' + key + '"', strings)
 
     def test_profile_menu_uses_coherent_visual_tokens_and_large_text_reflow(self):
-        for token in (
-            "static let card: CGFloat = PPCorner.card",
-            "static let hero: CGFloat = PPCorner.card",
-            "static let section: CGFloat = PPCorner.card",
-            "static let nested: CGFloat = PPCorner.medium",
-            "static let action: CGFloat = PPCorner.small",
-            "static let headerControl: CGFloat = PPCorner.small",
-            "static let pageTitle: CGFloat = 29",
-            "static let sectionTitle: CGFloat = 19",
-            "static let screenSpacing: CGFloat = PPSpace.base",
-            "static let sectionSpacing: CGFloat = PPSpace.md",
-            "static let card: CGFloat = 20",
-            "static let hero: CGFloat = 24",
-            "private enum PPMenuPhoneSurfaceTokens",
-            "private enum PPMenuPhoneTypographyMetrics",
-        ):
-            self.assertIn(token, SOURCE)
-        tile = SOURCE.split("private struct PPProfileOverviewActionTile: View", 1)[1].split("private struct PPProfileOverviewInfoRow:", 1)[0]
-        self.assertIn(".font(.system(size: 17, weight: .semibold))", tile)
-        self.assertIn(".frame(width: 30, height: 30)", tile)
-        self.assertIn("minHeight: 76", tile)
-        self.assertIn(".frame(maxWidth: .infinity, alignment: .topLeading)", tile)
-        self.assertIn(".frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)", tile)
-        self.assertNotIn("minHeight: 30", tile)
-        compact = tile.split("} else {", 1)[1].split(".padding(.horizontal, 11)", 1)[0]
-        self.assertIn("HStack(spacing: 6)", compact)
-        self.assertIn("Spacer(minLength: 0)", compact)
-        self.assertLess(compact.index("icon"), compact.index('Image(systemName: "chevron.forward")'))
-        self.assertIn("VStack(alignment: .leading, spacing: 7)", compact)
-        self.assertIn("PPMenuPhoneIconMetrics.section", SOURCE)
-        self.assertIn("profileIdentityLayout", PHONE)
-        self.assertIn("profileCompletionSummary", PHONE)
-        self.assertIn("profileCompletionNudge", PHONE)
-        self.assertIn("typeSize >= .xxLarge", PHONE)
-        self.assertIn("private var activityGrid: some View", PHONE)
-        self.assertIn("profileShortcutButton", PHONE)
-        self.assertIn("Divider()", PHONE.split("private var activityGrid: some View {", 1)[1].split("private var activityCartRow:", 1)[0])
-        self.assertIn(".background { menuGroupedSurface }", PHONE.split("private var activityGrid: some View {", 1)[1].split("private var activityCartRow:", 1)[0])
-        self.assertIn(".accessibilityLabel(title)", SOURCE)
-        self.assertIn('.accessibilityValue(Text(verbatim: subtitle))', SOURCE)
+        self.assertIn("PPCorner.medium", PHONE)
+        self.assertIn("PPSpace.lg", PHONE)
+        self.assertIn("Color.ppElevatedSurface.ignoresSafeArea()", PHONE)
+        self.assertIn(".frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)", PHONE)
+        self.assertIn("VStack(spacing: PPSpace.md) { commerce }", PHONE)
+        self.assertIn("HStack(alignment: .top, spacing: PPSpace.md) { commerce }", PHONE)
+        self.assertIn("typeSize >= .xxLarge", HEADER)
+        self.assertIn("typeSize >= .xxLarge", ROW)
+        self.assertIn(".fixedSize(horizontal: false, vertical: true)", ROW)
 
     def test_phone_sections_reduce_nested_card_chrome(self):
-        summary = PHONE.split("private var accountSummarySection: some View {", 1)[1].split("private var profileCardSurface:", 1)[0]
-        preferences = PHONE.split("private var quickAccessMatrix: some View {", 1)[1].split("private var toolsSection:", 1)[0]
-        self.assertIn("profileCardSurface", summary)
-        self.assertIn("profileSummaryTile(", summary)
+        self.assertNotIn("profileCardSurface", PHONE)
         self.assertNotIn("communicationPreferencesCard", PHONE)
-        self.assertIn("PPUserMenuPreferenceRow(", preferences)
-        self.assertIn("menuGroupedSurface", preferences)
-        self.assertNotIn("PPProfileOverviewPreferenceRow(", preferences)
+        self.assertIn("Divider().padding(.leading", PHONE)
+        self.assertIn("PPStitchMenuLabel(", PHONE)
+        self.assertNotIn(".background(", ROW)
 
     def test_phone_tools_separate_destructive_sign_out(self):
-        tools = PHONE.split("private var toolsSection: some View {", 1)[1].split("private var menuRowDivider:", 1)[0]
-        self.assertIn("onAction(.settings)", tools)
-        self.assertIn("onAction(.support)", tools)
-        self.assertIn("onAction(.logout)", tools)
-        self.assertIn("isDestructive: true", tools)
-        self.assertIn("grouped: false", tools)
+        tools = PHONE.split("private var toolsSection: some View {", 1)[1]
+        self.assertLess(tools.index("row(.settings"), tools.index("row(.support"))
+        self.assertRegex(tools, r"if state\.isLoggedIn \{\s*separator\s*row\(\.logout,")
+        self.assertIn("destructive: action == .logout", PHONE)
+        self.assertIn("destructive ? Color.ppError", ROW)
 
     def test_phone_color_mode_keeps_single_global_selection_owner(self):
         phone = SOURCE.split("private var phoneBody: some View {", 1)[1].split("private var regularBody: some View {", 1)[0]
-        self.assertIn("phoneOption(isCategory: false)", phone)
-        self.assertIn("phoneOption(isCategory: true)", phone)
-        self.assertIn("animation(reduceMotion ? nil", phone)
-        option = SOURCE.split("private func phoneOption(isCategory: Bool)", 1)[1].split("private var phoneCategorySwatches:", 1)[0]
-        self.assertIn("guard !selected else { return }", option)
-        self.assertIn(".accessibilityValue(selected", option)
-        self.assertIn(".accessibilityAddTraits(selected ? .isSelected : [])", option)
-        self.assertIn("phoneCategorySwatches", option)
+        self.assertIn('Picker(loc("stitch_colors")', phone)
+        self.assertIn("get: { usesCategoryColors }", phone)
+        self.assertIn("if $0 != usesCategoryColors { onSelect($0) }", phone)
+        self.assertIn('Text(loc("stitch_color_brand")).tag(false)', phone)
+        self.assertIn('Text(loc("stitch_color_category")).tag(true)', phone)
+        self.assertNotIn("UserDefaults", phone)
 
-    def test_phone_rows_remain_comfortable_and_iPad_row_density_is_unchanged(self):
-        activity = SOURCE.split("struct PPActivityMenuRow: View", 1)[1].split("// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", 1)[0]
-        self.assertIn("phonePresentation ? 64 : 56", activity)
+    def test_phone_rows_remain_comfortable_and_ipad_row_density_is_unchanged(self):
+        activity = SOURCE.split("struct PPActivityMenuRow: View", 1)[1].split("// ━", 1)[0]
+        self.assertIn(".frame(minHeight: 56)", activity)
         self.assertIn("phonePresentation ? 34 : 36", activity)
         self.assertIn("phonePresentation ? 16.5 : 16", activity)
-        preference = SOURCE.split("private struct PPUserMenuPreferenceRow: View", 1)[1].split("private struct PPProfileOverviewAvatar:", 1)[0]
-        self.assertIn(".frame(minHeight: 60)", preference)
-        self.assertIn(".frame(width: 34, height: 34)", preference)
+        self.assertIn(".frame(maxWidth: .infinity, minHeight: 52)", ROW)
+        self.assertIn(".contentShape(Rectangle())", ROW)
+
+    def test_avatar_picker_requires_one_resolved_image_for_both_previews_and_return(self):
+        finish = PICKER.split("private func finishPreview(", 1)[1].split("private func updateDecision", 1)[0]
+        self.assertIn("portrait.image = image", finish)
+        self.assertIn("menuPortrait.image = image", finish)
+        self.assertIn("resolvedSelection = (item.id, image)", finish)
+        self.assertIn("self.previewGeneration == generation", PICKER)
+        self.assertIn("item.id == resolvedSelection?.id, item.url != currentURL", PICKER)
+        self.assertIn("actionPortrait.image = ready ? resolvedSelection?.image : nil", PICKER)
+        self.assertIn("selected.id == resolvedSelection.id, selected.url != currentURL", PICKER)
+        confirm = PICKER.split("private func useAvatar()", 1)[1]
+        self.assertIn("guard isOwner", confirm)
+        self.assertIn("account.uid == originalOwner, !account.isAnonymous", confirm)
+        self.assertLess(confirm.index("onChoose = nil"), confirm.index("callback(resolvedSelection.image"))
+        self.assertEqual(PICKER.count("callback(resolvedSelection.image, selected.url)"), 1)
+        for editor in (PROFILE, SETUP):
+            self.assertIn("[PPUserAvatarPickerController presentFrom:self", editor)
+            self.assertIn("[self pp_stageAvatar:image presetURL:presetURL]", editor)
+        self.assertNotIn("updateData(", PICKER)
+
+    def test_stitch_strings_are_bilingual_and_preserve_format_arguments(self):
+        keys = set(re.findall(r'"((?:stitch_|profile_avatar_)[A-Za-z_]+)"', SOURCE + PICKER))
+        self.assertIn("stitch_complete_format", keys)
+        self.assertIn("profile_avatar_use_named", keys)
+        for key in keys:
+            for catalog in (EN, AR):
+                entries = re.findall(rf'^"{key}"\s*=\s*"([^"]+)";', catalog, re.MULTILINE)
+                self.assertEqual(len(entries), 1, key)
+                expected = 1 if key in ("stitch_complete_format", "profile_avatar_use_named") else 0
+                self.assertEqual(entries[0].count("%@"), expected, key)
 
     def test_profile_overview_routes_to_existing_native_owners(self):
         for route in (

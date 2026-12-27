@@ -66,6 +66,9 @@ private func loc(_ key: String, alter: String? = nil) -> String {
     case notificationsInbox
     case home
     case profileCountry
+    case appearanceSystem
+    case appearanceLight
+    case appearanceDark
 }
 
 @objc public protocol PPUserMenuHostingDelegate: AnyObject {
@@ -122,6 +125,7 @@ public final class PPUserMenuState: ObservableObject {
     @Published public var metaInfo: String = ""
     @Published public var profileHandle: String = ""
     @Published public var phoneNumber: String = ""
+    @Published var accountDialCode: String = ""
     @Published public var countryName: String = ""
     @Published var missingProfileFields: [PPMenuCompletionField] = PPMenuCompletionField.allCases
     public var profileCompletion: Int {
@@ -139,6 +143,7 @@ public final class PPUserMenuState: ObservableObject {
     @Published public var isProductionActive: Bool = false
     
     // Quick Access Settings States
+    @Published var currentAppearance: UIUserInterfaceStyle = .unspecified
     @Published public var appearanceTitleKey: String = "DarkMode"
     @Published public var appearanceIcon: String = "moon.fill"
     @Published public var appearanceTint: Color = .indigo
@@ -153,6 +158,10 @@ public final class PPUserMenuState: ObservableObject {
     // Telemetry & States
     @Published public var isLoading: Bool = false
     @Published public var isOffline: Bool = false
+    @Published private(set) var portraitRevision = 0
+
+    func retryPortrait() { portraitRevision &+= 1 }
+
     @Published public var recentOrderStep: Int = 2 // 0: Placed, 1: Confirmed, 2: Preparing, 3: In Transit, 4: Delivered
     @Published public var hasActiveInFlightOrder: Bool = true
 
@@ -192,19 +201,8 @@ private enum PPMenuSurfaceTokens {
 }
 
 private enum PPMenuPhoneSurfaceTokens {
-    // Phone-only geometry: compact and aligned to the shared app spacing/radius scale.
     static let card: CGFloat = PPCorner.card
-    static let hero: CGFloat = PPCorner.card
-    static let section: CGFloat = PPCorner.card
-    static let nested: CGFloat = PPCorner.medium
-    static let action: CGFloat = PPCorner.small
-    static let option: CGFloat = PPCorner.small
     static let icon: CGFloat = PPCorner.verysmall
-    static let headerControl: CGFloat = PPCorner.small
-    static let horizontal: CGFloat = PPSpace.lg
-    static let screenSpacing: CGFloat = PPSpace.base
-    static let sectionSpacing: CGFloat = PPSpace.md
-    static let cardPadding: CGFloat = PPSpace.base
 }
 
 private enum PPMenuIconMetrics {
@@ -215,14 +213,6 @@ private enum PPMenuIconMetrics {
     static let utility: CGFloat = 12
 }
 
-private enum PPMenuPhoneIconMetrics {
-    static let header: CGFloat = 18
-    static let section: CGFloat = 19
-    static let action: CGFloat = 27
-    static let row: CGFloat = 18
-    static let utility: CGFloat = 11
-}
-
 private enum PPMenuTypographyMetrics {
     static let pageTitle: CGFloat = 30
     static let sectionTitle: CGFloat = 20
@@ -231,16 +221,6 @@ private enum PPMenuTypographyMetrics {
     static let body: CGFloat = 15
     static let supporting: CGFloat = 14
     static let caption: CGFloat = 13
-}
-
-private enum PPMenuPhoneTypographyMetrics {
-    static let pageTitle: CGFloat = 29
-    static let sectionTitle: CGFloat = 19
-    static let identityTitle: CGFloat = 22
-    static let rowTitle: CGFloat = 16
-    static let body: CGFloat = 15
-    static let supporting: CGFloat = 13.5
-    static let caption: CGFloat = 12.5
 }
 
 struct PPMenuCardButtonStyle: ButtonStyle {
@@ -255,126 +235,39 @@ struct PPMenuCardButtonStyle: ButtonStyle {
     }
 }
 
-/// AXIOM OMEGA H6 — Luminous Tri-Chromatic Ceramic Tray cell press style:
-/// Frosted porcelain category-tinted medallion, subtle bottom accent capsule,
-/// per-bay radial category mist, and crisp tactile spring feedback.
 private struct PPMenuActionTrayCellPressStyle: ButtonStyle {
     let symbol: String
     let accent: Color
     let stacked: Bool
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        let ink = contrast == .increased ? Color.ppTextPrimary : accent
-        let medallionShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        let bayShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-
-        let medallionBorder: LinearGradient = contrast == .increased
-            ? LinearGradient(colors: [Color.ppTextPrimary, Color.ppTextPrimary], startPoint: .top, endPoint: .bottom)
-            : LinearGradient(
-                colors: [
-                    accent.opacity(scheme == .dark ? (pressed ? 0.46 : 0.34) : (pressed ? 0.36 : 0.22)),
-                    accent.opacity(scheme == .dark ? (pressed ? 0.24 : 0.16) : (pressed ? 0.18 : 0.10))
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-        let medallion = ZStack {
-            medallionShape
-                .fill(Color.ppSurface)
-            if contrast != .increased {
-                medallionShape
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                accent.opacity(scheme == .dark ? (pressed ? 0.16 : 0.12) : (pressed ? 0.13 : 0.09)),
-                                accent.opacity(scheme == .dark ? (pressed ? 0.09 : 0.06) : (pressed ? 0.06 : 0.03))
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            }
-            medallionShape
-                .strokeBorder(
-                    medallionBorder,
-                    lineWidth: contrast == .increased ? 1.5 : 0.8
-                )
-            Image(systemName: symbol)
-                .font(.system(size: 19, weight: .semibold))
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(ink)
-        }
-        .frame(width: 44, height: 44)
-        .shadow(
-            color: (scheme == .dark || contrast == .increased)
-                ? .clear
-                : accent.opacity(pressed ? 0.04 : 0.08),
-            radius: pressed ? 2 : 6,
-            x: 0,
-            y: pressed ? 1 : 3
-        )
-        .scaleEffect(pressed && !reduceMotion ? 0.93 : 1)
-        .accessibilityHidden(true)
-
-        let accentBar = Capsule()
-            .fill(ink.opacity(contrast == .increased ? 1 : (pressed ? 1 : 0.82)))
-            .frame(width: stacked ? 18 : (pressed && !reduceMotion ? 26 : 18), height: 2.5)
+        let icon = Image(systemName: symbol)
+            .font(.system(size: 21, weight: .medium))
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : accent)
+            .frame(width: 42, height: 40)
+            .background(accent.opacity(configuration.isPressed ? 0.20 : 0.09),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .accessibilityHidden(true)
-
         return Group {
             if stacked {
-                HStack(alignment: .center, spacing: 12) {
-                    medallion
+                HStack(spacing: PPSpace.md) {
+                    icon
                     configuration.label
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    accentBar
-                    Image(systemName: "chevron.forward")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
             } else {
-                VStack(spacing: PPSpace.xs + 2) {
-                    medallion
+                VStack(spacing: 6) {
+                    icon
                     configuration.label
-                    accentBar
                 }
-                .padding(.vertical, PPSpace.sm)
-                .padding(.horizontal, PPSpace.xs)
-                .frame(maxWidth: .infinity, minHeight: 82)
-            }
-        }
-        .background {
-            ZStack {
-                if contrast != .increased {
-                    RadialGradient(
-                        colors: [
-                            accent.opacity(scheme == .dark ? 0.12 : 0.055),
-                            .clear
-                        ],
-                        center: stacked ? UnitPoint(x: 0.12, y: 0.5) : UnitPoint(x: 0.5, y: 0.28),
-                        startRadius: 2,
-                        endRadius: 56
-                    )
-                    .clipShape(bayShape)
-                }
-                bayShape.fill(ink.opacity(pressed ? (reduceMotion ? 0.14 : 0.10) : 0))
+                .frame(maxWidth: .infinity, minHeight: 68, alignment: .top)
             }
         }
         .contentShape(Rectangle())
-        .animation(
-            reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78),
-            value: pressed
-        )
+        .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 
@@ -525,123 +418,21 @@ struct PPMarketplaceAccentModeControl: View {
         }
     }
 
-    /// LUMA Candidate E: Compact single-row native segmented switcher for iPhone,
-    /// replacing the tall double-radio stack while preserving every state and accessibility trait.
     private var phoneBody: some View {
-        let header = HStack(spacing: 10) {
-            Image(systemName: "paintpalette.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.ppPrimary)
-                .frame(width: 32, height: 32)
-                .background(Color.ppPrimary.opacity(0.09), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(loc("user_menu_color_system_title"))
-                    .font(PPUserMenuFont.bold(size: 15.5, relativeTo: .headline))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(loc("user_menu_color_system_scope"))
-                    .font(PPUserMenuFont.regular(size: 12, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    .fixedSize(horizontal: false, vertical: true)
+        Menu {
+            Picker(loc("stitch_colors"), selection: Binding(
+                get: { usesCategoryColors },
+                set: { if $0 != usesCategoryColors { onSelect($0) } }
+            )) {
+                Text(loc("stitch_color_brand")).tag(false)
+                Text(loc("stitch_color_category")).tag(true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-
-        let segmentedTrack = Group {
-            if typeSize.isAccessibilitySize {
-                VStack(spacing: 6) {
-                    phoneOption(isCategory: false)
-                    phoneOption(isCategory: true)
-                }
-            } else {
-                HStack(spacing: 4) {
-                    phoneOption(isCategory: false)
-                    phoneOption(isCategory: true)
-                }
-            }
-        }
-        .padding(3)
-        .background(Color.ppSurface.opacity(0.68), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.72), lineWidth: 0.8)
-                .allowsHitTesting(false)
-        }
-
-        return VStack(alignment: .leading, spacing: 10) {
-            header
-            segmentedTrack
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-                .strokeBorder(
-                    Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.78),
-                    lineWidth: contrast == .increased ? 1 : 0.8
-                )
-                .allowsHitTesting(false)
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: usesCategoryColors)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func phoneOption(isCategory: Bool) -> some View {
-        let selected = usesCategoryColors == isCategory
-        let titleKey = isCategory ? "settings_marketplace_accent_main_kind" : "settings_marketplace_accent_brand"
-
-        return Button {
-            guard !selected else { return }
-            UISelectionFeedbackGenerator().selectionChanged()
-            onSelect(isCategory)
         } label: {
-            HStack(spacing: 6) {
-                if isCategory {
-                    phoneCategorySwatches
-                } else {
-                    Circle()
-                        .fill(selected ? Color.white : Color.ppPrimary)
-                        .frame(width: 9, height: 9)
-                        .accessibilityHidden(true)
-                }
-                Text(loc(titleKey))
-                    .font(PPUserMenuFont.bold(size: 13.5, relativeTo: .footnote))
-                    .foregroundStyle(selected ? Color.white : Color.ppTextPrimary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.82)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 38)
-            .background(
-                selected ? Color.ppPrimary : Color.clear,
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            PPStitchMenuLabel(symbol: "paintpalette", tint: .ppAccentText, titleKey: "stitch_colors",
+                              value: loc(usesCategoryColors ? "stitch_color_category" : "stitch_color_brand"),
+                              isMenu: true)
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(loc(titleKey))
-        .accessibilityValue(selected ? loc("user_menu_color_system_selected") : loc("user_menu_color_system_not_selected"))
         .accessibilityHint(loc("user_menu_color_system_hint"))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var phoneCategorySwatches: some View {
-        HStack(spacing: 3) {
-            Circle().fill(Color.ppSoftRose)
-            Circle().fill(Color.ppQuickActionServices)
-            Circle().fill(Color.ppMineralBeige)
-            Circle().fill(Color.ppInfo)
-        }
-        .frame(width: 32, height: 10)
-        .accessibilityHidden(true)
     }
 
     private var regularBody: some View {
@@ -887,675 +678,400 @@ struct PPActivityMenuRow: View {
 // MARK: - 6. DEDICATED IPHONE ARCHITECTURE (THUMB-ZONE)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-private struct PPUserMenuIdentityHeader: View {
+private struct PPMenuStitchArtwork: UIViewRepresentable {
+    let artwork: PPAccountStitchView.Artwork
+
+    func makeUIView(context: Context) -> PPAccountStitchView {
+        PPAccountStitchView(artwork)
+    }
+
+    func updateUIView(_ view: PPAccountStitchView, context: Context) {
+        view.artwork = artwork
+        view.semanticContentAttribute = context.environment.layoutDirection == .rightToLeft
+            ? .forceRightToLeft : .forceLeftToRight
+    }
+}
+
+private struct PPStitchPortrait: View {
     @ObservedObject var state: PPUserMenuState
-    let onAction: (PPUserMenuActionType) -> Void
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var usesStackedTray: Bool {
-        typeSize >= .xxLarge
-    }
-
-    private var accountTitle: String {
-        state.displayName.isEmpty ? "PurePets" : state.displayName
-    }
-
-    private var detail: String {
-        state.metaInfo.isEmpty
-            ? loc(state.isLoggedIn ? "user_menu_subtitle" : "user_menu_guest_subtitle")
-            : state.metaInfo
+    @ViewBuilder private var fallback: some View {
+        if state.isLoggedIn {
+            Image("UserAvatarBerry").resizable().scaledToFill()
+        } else {
+            Image(systemName: "person.crop.circle")
+                .font(.system(size: 46))
+                .foregroundStyle(Color.ppMenuPetsAccent)
+        }
     }
 
     var body: some View {
-        let heroShape = RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.hero, style: .continuous)
+        Group {
+            if state.isLoggedIn, let url = state.avatarURL {
+                AppRemoteImage(url: url, displaySize: CGSize(width: 90, height: 90),
+                               contentMode: .fill, showsRetryAction: false) {
+                    fallback
+                } failurePlaceholder: {
+                    fallback
+                }
+                .id(url)
+                .id(state.portraitRevision)
+            } else {
+                fallback
+            }
+        }
+        .frame(width: 90, height: 90)
+        .clipShape(Circle())
+        .padding(8)
+        .background(PPMenuStitchArtwork(artwork: .portrait(progress: CGFloat(state.profileCompletion) / 100)))
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "pawprint.fill")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.white)
+                .frame(width: 28, height: 28)
+                .background(Color.ppPrimary, in: Circle())
+                .overlay(Circle().stroke(Color.ppElevatedSurface, lineWidth: 2))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct PPStitchIdentityText: View {
+    @ObservedObject var state: PPUserMenuState
+
+    private var detail: String {
+        guard state.isLoggedIn else { return loc("Guest") }
+        let digits = state.phoneNumber.filter(\.isNumber)
+        guard !digits.isEmpty else {
+            return state.profileHandle.isEmpty ? loc("user_menu_signed_in_eyebrow") : state.profileHandle
+        }
+        // Reveal the stored calling code only when it really prefixes this number.
+        let code = state.accountDialCode.filter(\.isNumber)
+        let includeCode = state.phoneNumber.hasPrefix("+") && !code.isEmpty &&
+            digits.hasPrefix(code) && digits.count > code.count + 4
+        let prefix = includeCode ? "+\(code) " : ""
+        let suffix = digits.count > 4 ? " \(digits.suffix(4))" : ""
+        return "\u{2066}\(prefix)••••\(suffix)\u{2069}"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: state.isLoggedIn ? state.displayName : loc("user_menu_guest_eyebrow"))
+                .font(PPUserMenuFont.black(size: 27, relativeTo: .title2))
+                .foregroundStyle(Color.ppTextPrimary)
+            Text(verbatim: detail)
+                .font(PPUserMenuFont.medium(size: 16, relativeTo: .subheadline))
+                .foregroundStyle(Color.ppTextSecondary)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct PPUserMenuIdentityHeader: View {
+    @ObservedObject var state: PPUserMenuState
+    let onAction: (PPUserMenuActionType) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showCompletion = false
+    @State private var editAfterDismiss = false
+
+    private var completionTitle: String {
+        guard state.isLoggedIn else { return loc("user_menu_login_action") }
+        guard !state.missingProfileFields.isEmpty else { return loc("stitch_complete") }
+        let percent = (Double(state.profileCompletion) / 100)
+            .formatted(.percent.precision(.fractionLength(0)).locale(Locale(identifier: state.languageCode)))
+        return String(format: loc("stitch_complete_format"), percent)
+    }
+
+    var body: some View {
+        VStack(spacing: PPSpace.md) {
+            VStack(alignment: .leading, spacing: PPSpace.base) {
+                HStack(spacing: PPSpace.sm) {
+                    Text(loc("stitch_my_profile"))
+                        .font(PPUserMenuFont.black(size: 26, relativeTo: .title2))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    if state.isLoading { ProgressView() }
+                    notifications
+                }
+                if typeSize >= .xxLarge {
+                    VStack(alignment: .leading, spacing: PPSpace.sm) { account }
+                } else {
+                    HStack(spacing: PPSpace.base) { account }
+                }
+            }
+            .foregroundStyle(Color.ppTextPrimary)
+            .padding(.top, 6)
+            .padding(.horizontal, PPSpace.lg)
+            .padding(.bottom, 34)
+            .background(PPMenuStitchArtwork(artwork: .fabric))
+
+            heroActionTray
+                .padding(.horizontal, PPSpace.base)
+        }
+        .sheet(isPresented: $showCompletion, onDismiss: {
+            guard editAfterDismiss else { return }
+            editAfterDismiss = false
+            onAction(state.isLoggedIn ? .profile : .login)
+        }) {
+            PPMenuCompletionSheet(state: state) {
+                editAfterDismiss = true
+                showCompletion = false
+            }
+            .environment(\.layoutDirection, state.isArabic ? .rightToLeft : .leftToRight)
+        }
+        .onReceive(state.$isLoggedIn) { signedIn in
+            if !signedIn && (showCompletion || editAfterDismiss) {
+                editAfterDismiss = false
+                showCompletion = false
+            }
+        }
+    }
+
+    private var notifications: some View {
+        let count = state.isLoggedIn ? state.notificationBadgeCount : 0
+        return Button {
+            onAction(state.isLoggedIn ? .notificationsInbox : .login)
+        } label: {
+            Image(systemName: "bell")
+                .font(.system(size: 21, weight: .medium))
+                .frame(width: 46, height: 46)
+                .background(Color.ppElevatedSurface, in: Circle())
+                .overlay(Circle().strokeBorder(Color.ppSeparator, lineWidth: 0.5))
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text(count > 99 ? "99+" : "\(count)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 19, minHeight: 19)
+                            .background(Color.ppPrimary, in: Capsule())
+                            .offset(y: -3)
+                    }
+                }
+        }
+        .buttonStyle(PPMenuCardButtonStyle())
+        .accessibilityLabel(loc(state.isLoggedIn ? "profile_overview_notifications" : "user_menu_login_action"))
+        .accessibilityValue(count > 0 ? "\(count)" : "")
+    }
+
+    @ViewBuilder private var account: some View {
+        Button {
+            onAction(state.isLoggedIn ? .profile : .login)
+        } label: {
+            PPStitchPortrait(state: state)
+        }
+        .buttonStyle(PPMenuCardButtonStyle())
+        .accessibilityLabel(loc(state.isLoggedIn ? "profile_overview_avatar_action" : "user_menu_login_action"))
+        .accessibilityIdentifier("menu.hero.portrait")
 
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 onAction(state.isLoggedIn ? .profile : .login)
             } label: {
-                VStack(alignment: .leading, spacing: 10) {
-                    if typeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: 12) {
-                            portrait
-                            identity
-                        }
-                    } else {
-                        HStack(alignment: .center, spacing: 14) {
-                            portrait
-                            identity
-                            Image(systemName: "chevron.forward")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    if !state.isLoggedIn {
-                        HStack(spacing: 7) {
-                            Image(systemName: "person.crop.circle.badge.plus")
-                                .font(.system(size: 15, weight: .medium))
-                                .accessibilityHidden(true)
-                            Text(loc("user_menu_login_action"))
-                                .font(PPUserMenuFont.bold(size: 17, relativeTo: .body))
-                        }
-                        .foregroundStyle(Color.ppPrimary)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                PPStitchIdentityText(state: state)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accountTitle)
-            .accessibilityValue(detail)
-            .accessibilityHint(loc("profile_overview_open_hint"))
+            .accessibilityHint(loc(state.isLoggedIn ? "profile_overview_edit_profile" : "user_menu_guest_subtitle"))
 
-            heroActionTray
-                .padding(.horizontal, PPSpace.md)
-                .padding(.bottom, PPSpace.md)
+            Button {
+                if state.isLoggedIn { showCompletion = true } else { onAction(.login) }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(verbatim: completionTitle)
+                        .font(PPUserMenuFont.bold(size: 16, relativeTo: .subheadline))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 12, weight: .medium))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Color(uiColor: PPAccountStitchView.threadColor))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PPMenuCardButtonStyle())
+            .accessibilityIdentifier("menu.hero.completion")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            heroShape.fill(Color.ppMenuCardSurface)
-        }
-        .clipShape(heroShape)
-        .overlay {
-            heroShape
-                .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder, lineWidth: 1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .contain)
     }
 
-    /// AXIOM OMEGA H6 — Luminous Tri-Chromatic Ceramic Tray nested inside the Hero:
-    /// Warm-alabaster ceramic canvas, crisp top rim, directional bezel, tapered
-    /// neutral dividers, per-bay radial category mist, and frosted category-tinted medallions.
     private var heroActionTray: some View {
-        let railShape = RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-
-        return Group {
-            if usesStackedTray {
+        Group {
+            if typeSize >= .xxLarge {
                 VStack(spacing: 0) { heroShortcutButtons(stacked: true) }
-            } else if #available(iOS 16.0, *) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) { heroShortcutButtons(stacked: false) }
-                        .fixedSize(horizontal: false, vertical: true)
-                    VStack(spacing: 0) { heroShortcutButtons(stacked: true) }
-                }
             } else {
-                HStack(spacing: 0) { heroShortcutButtons(stacked: false) }
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: 0) { heroShortcutButtons(stacked: false) }
             }
-        }
-        .padding(.horizontal, PPSpace.xs + 2)
-        .padding(.vertical, PPSpace.xs + 2)
-        .background { heroTrayBackground(shape: railShape) }
-        .clipShape(railShape)
-        .overlay {
-            railShape.strokeBorder(
-                heroTrayBorderStyle,
-                lineWidth: contrast == .increased ? 1.5 : 0.85
-            )
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu.hero.actionTray")
     }
 
-    @ViewBuilder
-    private func heroTrayBackground(shape: RoundedRectangle) -> some View {
-        if contrast == .increased {
-            shape.fill(Color.ppSecondarySurface)
-        } else {
-            shape
-                .fill(
-                    LinearGradient(
-                        colors: colorScheme == .dark
-                            ? [Color.ppElevatedSurface, Color.ppSurface]
-                            : [Color.ppElevatedSurface, Color.ppBackground],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.90))
-                        .frame(height: 0.75)
-                }
-                .clipShape(shape)
-                .transaction { $0.animation = nil }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+    @ViewBuilder private func heroShortcutButtons(stacked: Bool) -> some View {
+        shortcut("profile_overview_edit_profile", "square.and.pencil", Color(uiColor: PPAccountStitchView.threadColor),
+                 .profile, "menu.hero.shortcut.profile", stacked)
+        shortcutDivider(stacked)
+        shortcut("stitch_addresses", "mappin.and.ellipse", .ppMenuAddressAccent,
+                 .savedAddresses, "menu.hero.shortcut.addresses", stacked)
+        shortcutDivider(stacked)
+        shortcut("profile_overview_my_pets", "pawprint", .ppMenuPetsAccent,
+                 .pets, "menu.hero.shortcut.pets", stacked)
     }
 
-    private var heroTrayBorderStyle: LinearGradient {
-        if contrast == .increased {
-            let edge = Color.ppTextPrimary.opacity(0.62)
-            return LinearGradient(colors: [edge, edge], startPoint: .top, endPoint: .bottom)
-        }
-        return LinearGradient(
-            colors: colorScheme == .dark
-                ? [Color.white.opacity(0.13), Color.ppSurfaceBorder.opacity(0.55)]
-                : [Color.ppSeparator.opacity(0.90), Color.ppSurfaceBorder.opacity(0.55)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    @ViewBuilder
-    private func heroTrayDivider(stacked: Bool) -> some View {
-        let dividerColor: Color = contrast == .increased
-            ? Color.ppTextPrimary.opacity(0.55)
-            : (colorScheme == .dark ? Color.white.opacity(0.12) : Color.ppSeparator.opacity(0.88))
+    @ViewBuilder private func shortcutDivider(_ stacked: Bool) -> some View {
         if stacked {
-            LinearGradient(
-                colors: [.clear, dividerColor, .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(height: 1)
-            .padding(.vertical, PPSpace.xxs)
-            .accessibilityHidden(true)
+            Divider()
         } else {
-            LinearGradient(
-                colors: [.clear, dividerColor, .clear],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(width: 1, height: 44)
-            .padding(.horizontal, PPSpace.xxs)
-            .accessibilityHidden(true)
+            Divider().frame(height: 34).padding(.top, 16)
         }
     }
 
-    @ViewBuilder
-    private func heroShortcutButtons(stacked: Bool) -> some View {
-        heroShortcutButton(
-            symbol: "square.and.pencil",
-            title: loc("profile_overview_edit_profile"),
-            tint: Color.ppMenuProfileAccent,
-            identifier: "menu.hero.shortcut.profile",
-            stacked: stacked
-        ) { onAction(state.isLoggedIn ? .profile : .login) }
-
-        heroTrayDivider(stacked: stacked)
-
-        heroShortcutButton(
-            symbol: "mappin.and.ellipse",
-            title: loc("profile_overview_saved_addresses"),
-            tint: Color.ppMenuAddressAccent,
-            identifier: "menu.hero.shortcut.addresses",
-            stacked: stacked
-        ) { onAction(state.isLoggedIn ? .savedAddresses : .login) }
-
-        heroTrayDivider(stacked: stacked)
-
-        heroShortcutButton(
-            symbol: "pawprint",
-            title: loc("profile_overview_my_pets"),
-            tint: Color.ppMenuPetsAccent,
-            identifier: "menu.hero.shortcut.pets",
-            stacked: stacked
-        ) { onAction(state.isLoggedIn ? .pets : .login) }
-    }
-
-    private func heroShortcutButton(
-        symbol: String,
-        title: String,
-        tint: Color,
-        identifier: String,
-        stacked: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
+    private func shortcut(_ key: String, _ icon: String, _ tint: Color, _ action: PPUserMenuActionType,
+                          _ identifier: String, _ stacked: Bool) -> some View {
         Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            action()
+            onAction(state.isLoggedIn ? action : .login)
         } label: {
-            Text(verbatim: title)
-                .font(PPUserMenuFont.bold(size: stacked ? 15.5 : 14, relativeTo: stacked ? .callout : .footnote))
+            Text(loc(key))
+                .font(PPUserMenuFont.bold(size: stacked ? 17 : 15, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextPrimary)
-                .lineLimit(stacked ? 2 : 1)
-                .minimumScaleFactor(0.82)
                 .multilineTextAlignment(stacked ? .leading : .center)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .center)
         }
-        .buttonStyle(
-            PPMenuActionTrayCellPressStyle(
-                symbol: symbol,
-                accent: tint,
-                stacked: stacked
-            )
-        )
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityHint(loc("profile_overview_open_hint"))
+        .buttonStyle(PPMenuActionTrayCellPressStyle(symbol: icon, accent: tint, stacked: stacked))
+        .accessibilityHint(loc(state.isLoggedIn ? "profile_overview_open_hint" : "user_menu_login_action"))
         .accessibilityIdentifier(identifier)
     }
-
-    private var portrait: some View {
-        let shape = RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-        return Group {
-            if let url = state.avatarURL, !url.absoluteString.isEmpty, state.isLoggedIn {
-                AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase {
-                        image.resizable().scaledToFill()
-                    } else {
-                        portraitFallback
-                    }
-                }
-                .id(url)
-            } else {
-                portraitFallback
-            }
-        }
-        .frame(width: 68, height: 68)
-        .clipShape(shape)
-        .accessibilityHidden(true)
-    }
-
-    private var portraitFallback: some View {
-        ZStack {
-            Color.ppPrimary.opacity(0.10)
-            if state.isLoggedIn {
-                Image("UserAvatarBerry").resizable().scaledToFill()
-            } else {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 32, weight: .regular))
-                    .foregroundStyle(Color.ppTextPrimary)
-            }
-        }
-    }
-
-    private var identity: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(loc(state.isLoggedIn ? "user_menu_signed_in_eyebrow" : "user_menu_guest_eyebrow"))
-                .font(PPUserMenuFont.medium(size: 13, relativeTo: .caption))
-                .foregroundStyle(Color.ppTextSecondary)
-
-            Text(verbatim: accountTitle)
-                .font(PPUserMenuFont.bold(size: 25, relativeTo: .title2))
-                .foregroundStyle(Color.ppTextPrimary)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(verbatim: detail)
-                .font(PPUserMenuFont.regular(size: 14.5, relativeTo: .subheadline))
-                .foregroundStyle(Color.ppTextSecondary)
-
-            if state.isLoggedIn && !state.missingProfileFields.isEmpty {
-                let percentText = (Double(state.profileCompletion) / 100)
-                    .formatted(.percent.precision(.fractionLength(0)).locale(Locale(identifier: state.languageCode)))
-                HStack(spacing: 5) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 11, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text(verbatim: "\(percentText) · \(loc("user_menu_completion_action"))")
-                        .font(PPUserMenuFont.bold(size: 12.5, relativeTo: .caption))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(Color.ppPrimary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3.5)
-                .background(Color.ppPrimary.opacity(0.10), in: Capsule())
-                .padding(.top, 3)
-            }
-        }
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
 }
 
-private struct PPUserMenuPreferenceRow: View {
-    let icon: String
-    let title: String
-    let value: String
-    let tint: Color
-    let action: () -> Void
+private struct PPMenuCompletionSheet: View {
+    @ObservedObject var state: PPUserMenuState
+    let edit: () -> Void
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 11) {
-                Image(systemName: icon)
-                    .font(.system(size: PPMenuPhoneIconMetrics.row, weight: .medium))
-                    .foregroundStyle(tint)
-                    .frame(width: 34, height: 34)
-                    .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-                    .accessibilityHidden(true)
-                if typeSize >= .xxLarge {
-                    VStack(alignment: .leading, spacing: 4) {
-                        titleText
-                        valueText
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    titleText
-                    Spacer(minLength: 8)
-                    valueText
-                        .multilineTextAlignment(.trailing)
+        VStack(spacing: 0) {
+            HStack(spacing: PPSpace.md) {
+                Text(loc("profile_overview_profile_completion"))
+                    .font(PPUserMenuFont.black(size: 24, relativeTo: .title2))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Color.ppSeparator.opacity(0.35), in: Circle())
                 }
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: PPMenuPhoneIconMetrics.utility, weight: .medium))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .accessibilityHidden(true)
+                .accessibilityLabel(loc("Close"))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 60)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityValue(value)
-    }
+            .padding(PPSpace.base)
 
-    private var titleText: some View {
-        Text(verbatim: title)
-            .font(PPUserMenuFont.medium(size: 16, relativeTo: .body))
-            .foregroundStyle(Color.ppTextPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var valueText: some View {
-        Text(verbatim: value)
-            .font(PPUserMenuFont.regular(size: 14, relativeTo: .subheadline))
-            .foregroundStyle(Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-
-private struct PPProfileOverviewAvatar: View {
-    let url: URL?
-    let displayName: String
-    let isLoggedIn: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(Color.ppPrimary.opacity(0.08))
-
-                Group {
-                    if let url, isLoggedIn {
-                        AsyncImage(url: url) { phase in
-                            if case .success(let image) = phase {
-                                image.resizable().scaledToFill()
-                            } else {
-                                fallback
+            ScrollView {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    if typeSize.isAccessibilitySize {
+                        PPStitchPortrait(state: state)
+                        PPStitchIdentityText(state: state)
+                    } else {
+                        HStack(spacing: PPSpace.base) {
+                            PPStitchPortrait(state: state)
+                            PPStitchIdentityText(state: state)
+                        }
+                    }
+                    ForEach(PPMenuCompletionField.allCases, id: \.rawValue) { field in
+                        let missing = state.missingProfileFields.contains(field)
+                        HStack(spacing: PPSpace.md) {
+                            Image(systemName: missing ? "plus.circle" : "checkmark.circle.fill")
+                                .foregroundStyle(missing ? Color.ppAccentText : Color.ppSuccess)
+                                .accessibilityHidden(true)
+                            Text(loc(field.titleKey))
+                                .font(PPUserMenuFont.bold(size: 17))
+                            Spacer(minLength: 0)
+                            if missing {
+                                Text(loc("stitch_missing"))
+                                    .font(PPUserMenuFont.medium(size: 15, relativeTo: .subheadline))
+                                    .foregroundStyle(Color.ppAccentText)
                             }
                         }
-                        .id(url)
-                    } else {
-                        fallback
+                        .frame(minHeight: 44)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(loc(field.titleKey))
+                        .accessibilityValue(loc(missing ? "stitch_missing" : "Completed"))
+                        Divider()
                     }
+                    Button(action: edit) {
+                        Text(loc("profile_overview_edit_profile"))
+                            .font(PPUserMenuFont.bold(size: 19, relativeTo: .headline))
+                            .foregroundStyle(Color.white)
+                            .padding(.vertical, PPSpace.md)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: PPCorner.medium))
+                    }
+                    .buttonStyle(PPMenuCardButtonStyle())
+                    .padding(.top, PPSpace.base)
                 }
-                .frame(width: 76, height: 76)
-                .clipShape(Circle())
-
-                Circle()
-                    .strokeBorder(Color.ppPrimary.opacity(0.22), lineWidth: 2)
-                    .frame(width: 82, height: 82)
-            }
-            .frame(width: 84, height: 84)
-            .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "camera.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.ppPrimary)
-                    .frame(width: 30, height: 30)
-                    .background(Color.ppSurfaceElevated, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 1))
-                    .padding(1)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
-        .accessibilityLabel(loc("profile_overview_avatar_action"))
-        .accessibilityHint(loc("profile_overview_open_hint"))
-    }
-
-    @ViewBuilder
-    private var fallback: some View {
-        ZStack {
-            Circle().fill(Color.ppPrimary.opacity(0.10))
-            if isLoggedIn {
-                Image("UserAvatarBerry").resizable().scaledToFill()
-            } else {
-                Image(systemName: "person.crop.circle").foregroundStyle(Color.ppTextPrimary)
+                .padding(.horizontal, PPSpace.lg)
+                .padding(.bottom, PPSpace.xl)
             }
         }
+        .foregroundStyle(Color.ppTextPrimary)
+        .background(Color.ppElevatedSurface.ignoresSafeArea())
     }
 }
 
-private struct PPProfileOverviewActionTile: View {
+private struct PPStitchMenuLabel: View {
     let symbol: String
-    let title: String
     let tint: Color
-    let action: () -> Void
-
+    let titleKey: String
+    var value = ""
+    var isMenu = false
+    var destructive = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var icon: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(tint)
-            .frame(width: 30, height: 30)
-            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-            .accessibilityHidden(true)
-    }
-
-    private var label: some View {
-        Text(verbatim: title)
-            .font(PPUserMenuFont.bold(size: 14, relativeTo: .subheadline))
-            .foregroundStyle(Color.ppTextPrimary)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     var body: some View {
-        Button(action: action) {
-            Group {
-                if typeSize >= .xxLarge {
-                    HStack(spacing: 10) {
-                        icon
-                        label
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(tint)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                } else {
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack(spacing: 6) {
-                            icon
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.forward")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(tint.opacity(0.9))
-                                .accessibilityHidden(true)
-                        }
-                        label
-                    }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-            .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.action, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.action, style: .continuous)
-                    .strokeBorder(
-                        tint.opacity(contrast == .increased ? 0.8 : 0.20),
-                        lineWidth: contrast == .increased ? 1.5 : 0.8
-                    )
-                    .allowsHitTesting(false)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.action, style: .continuous))
-        }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityHint(loc("profile_overview_open_hint"))
-    }
-}
-
-private struct PPProfileOverviewInfoRow: View {
-    let symbol: String
-    let title: String
-    let value: String
-    var forceLeftToRight = false
-    let action: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.layoutDirection) private var layoutDirection
-
-    private var iconAndTitle: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: PPSpace.md) {
             Image(systemName: symbol)
-                .font(.system(size: PPMenuPhoneIconMetrics.row, weight: .medium))
-                .foregroundStyle(Color.ppTextSecondary)
-                .frame(width: 20)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : tint)
+                .frame(width: 26)
                 .accessibilityHidden(true)
+            if typeSize >= .xxLarge {
+                VStack(alignment: .leading, spacing: 3) { labels }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: PPSpace.sm) { labels }
+            }
+            Image(systemName: isMenu ? "chevron.up.chevron.down" : "chevron.forward")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.ppTextSecondary)
+                .accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(loc(titleKey))
+        .accessibilityValue(value)
+    }
 
-            Text(verbatim: title)
-                .font(PPUserMenuFont.medium(size: 14.5, relativeTo: .body))
+    @ViewBuilder private var labels: some View {
+        Text(loc(titleKey))
+            .font(PPUserMenuFont.bold(size: 17))
+            .foregroundStyle(destructive ? Color.ppError : Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+        if typeSize < .xxLarge { Spacer(minLength: 0) }
+        if !value.isEmpty {
+            Text(verbatim: value)
+                .font(PPUserMenuFont.medium(size: 16, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private var valueText: some View {
-        Text(verbatim: value.isEmpty ? loc("profile_overview_missing_value") : value)
-            .font(PPUserMenuFont.bold(size: 15.5, relativeTo: .body))
-            .foregroundStyle(Color.ppTextPrimary)
-            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            .minimumScaleFactor(0.86)
-            .multilineTextAlignment(.trailing)
-            .environment(\.layoutDirection, forceLeftToRight ? .leftToRight : layoutDirection)
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Group {
-                if typeSize.isAccessibilitySize || typeSize >= .xxLarge {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
-                            iconAndTitle
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.forward")
-                                .font(.system(size: PPMenuPhoneIconMetrics.utility, weight: .medium))
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .accessibilityHidden(true)
-                        }
-                        valueText
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } else {
-                    HStack(spacing: 10) {
-                        iconAndTitle
-                        Spacer(minLength: 8)
-                        valueText
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: PPMenuPhoneIconMetrics.utility, weight: .medium))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(minHeight: 60)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.995))
-        .accessibilityLabel(title)
-        .accessibilityValue(value.isEmpty ? loc("profile_overview_missing_value") : value)
-        .accessibilityHint(loc("profile_overview_open_hint"))
-    }
-}
-
-private struct PPProfileOverviewPreferenceRow: View {
-    let symbol: String
-    let title: String
-    let subtitle: String
-    let action: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var iconView: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(Color.ppPrimary)
-            .frame(width: 36, height: 36)
-            .background(Color.ppPrimary.opacity(0.09), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-            .accessibilityHidden(true)
-    }
-
-    private var copyView: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: title)
-                .font(PPUserMenuFont.bold(size: 15.5, relativeTo: .body))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(verbatim: subtitle)
-                .font(PPUserMenuFont.regular(size: 13, relativeTo: .subheadline))
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Group {
-                if typeSize >= .xxLarge {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
-                            iconView
-                            copyView
-                        }
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: PPMenuPhoneIconMetrics.utility, weight: .medium))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                } else {
-                    HStack(spacing: 11) {
-                        iconView
-                        copyView
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: PPMenuPhoneIconMetrics.utility, weight: .medium))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(minHeight: 64)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(loc("profile_overview_open_hint"))
     }
 }
 
@@ -1651,653 +1167,256 @@ struct PPUserMenuPhoneView: View {
     let onAction: (PPUserMenuActionType) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.layoutDirection) private var layoutDirection
 
-    // Temporary presentation switch: set to false to restore the separate personal-information summary.
     private static let temporarilyHidesPersonalInformationSection = true
-
-    private var usesStackedLayout: Bool {
-        typeSize >= .xxLarge
-    }
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: usesStackedLayout ? 18 : PPMenuPhoneSurfaceTokens.screenSpacing) {
-                profileHeaderBar
-
-                if state.isOffline {
-                    offlineStatusBanner
-                }
-
-                // Unified phone hero: identity entry + nested AXIOM OMEGA H6 ceramic action tray,
-                // followed by a single task-oriented activity list.
+            VStack(spacing: PPSpace.base) {
                 PPUserMenuIdentityHeader(state: state, onAction: onAction)
-                    .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-
-                if state.isLoggedIn && !Self.temporarilyHidesPersonalInformationSection {
-                    accountSummarySection
+                VStack(alignment: .leading, spacing: PPSpace.lg) {
+                    if state.isOffline { offlineStatusBanner }
+                    if state.isLoggedIn && !Self.temporarilyHidesPersonalInformationSection {
+                        accountSummarySection
+                    }
+                    activitySection
+                    preferencesSection
+                    toolsSection
                 }
-
-                activitySection
-                quickAccessMatrix
-                toolsSection
+                .padding(.horizontal, PPSpace.lg)
             }
-            .padding(.top, 8)
             .padding(.bottom, 120)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
         }
-        .background(Color.clear)
+        .background {
+            // Draw the linen above the scroll viewport, behind the status bar.
+            GeometryReader { geometry in
+                let topInset = geometry.safeAreaInsets.top
+                Color(uiColor: PPAccountStitchView.linen)
+                    .frame(height: topInset)
+                    .offset(y: -topInset)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .background(Color.ppElevatedSurface.ignoresSafeArea())
     }
 
     private var offlineStatusBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "wifi.slash")
-                .font(.system(size: 13, weight: .semibold))
-                .accessibilityHidden(true)
-
+        HStack(spacing: PPSpace.sm) {
+            Image(systemName: "wifi.slash").accessibilityHidden(true)
             Text(loc("user_menu_offline_pill"))
-                .font(PPUserMenuFont.medium(size: 12.5, relativeTo: .caption))
-
-            Spacer(minLength: 8)
-
-            Button {
-                onAction(.profile)
-            } label: {
-                Text(loc("user_menu_retry_action"))
-                    .font(PPUserMenuFont.bold(size: 14, relativeTo: .footnote))
-                    .underline()
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
-        }
-        .foregroundStyle(Color.ppWarning)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Capsule().fill(Color.ppWarning.opacity(0.12)))
-        .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-    }
-
-    private var profileHeaderBar: some View {
-        HStack(alignment: .center, spacing: 16) {
-            profileTitleBlock
-                .layoutPriority(1)
-
-            profileHeaderButton(
-                symbol: "bell",
-                label: loc("profile_overview_notifications"),
-                showsBadge: true
-            ) {
-                onAction(state.isLoggedIn ? .notificationsInbox : .login)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-    }
-
-    private func profileHeaderButton(
-        symbol: String,
-        label: String,
-        showsBadge: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.headerControl, style: .continuous)
-                    .fill(Color.ppMenuCardSurface)
-
-                Image(systemName: symbol)
-                    .font(.system(size: PPMenuPhoneIconMetrics.header, weight: .semibold))
-                    .foregroundStyle(Color.ppTextPrimary)
-            }
-            .frame(width: 46, height: 46)
-            .overlay(alignment: .topTrailing) {
-                if showsBadge && state.notificationBadgeCount > 0 {
-                    Circle()
-                        .fill(Color.ppPrimary)
-                        .frame(width: 10, height: 10)
-                        .overlay(Circle().stroke(Color.ppSurfaceElevated, lineWidth: 2))
-                        .padding(3)
-                }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.headerControl, style: .continuous)
-                    .stroke(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.76), lineWidth: 1)
-            }
-        }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.975))
-        .accessibilityLabel(label)
-    }
-
-    private var profileTitleBlock: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(loc("profile_overview_title"))
-                .font(PPUserMenuFont.black(size: PPMenuPhoneTypographyMetrics.pageTitle, relativeTo: .largeTitle))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(loc("profile_overview_subtitle"))
-                .font(PPUserMenuFont.regular(size: 15, relativeTo: .subheadline))
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func profileSectionHeader(title: String, subtitle: String, symbol: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.ppPrimary)
-                .frame(width: 34, height: 34)
-                .background(Color.ppPrimary.opacity(0.085), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
-                    .font(PPUserMenuFont.bold(size: PPMenuPhoneTypographyMetrics.sectionTitle, relativeTo: .title3))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(verbatim: subtitle)
-                    .font(PPUserMenuFont.regular(size: PPMenuPhoneTypographyMetrics.caption, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
+                .font(PPUserMenuFont.medium(size: 15))
             Spacer(minLength: 0)
+            if state.isLoggedIn && state.avatarURL != nil {
+                Button(action: state.retryPortrait) {
+                    Text(loc("user_menu_retry_action"))
+                        .font(PPUserMenuFont.bold(size: 16))
+                        .underline()
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(PPMenuCardButtonStyle())
+                .accessibilityHint(loc("stitch_retry_portrait"))
+            }
         }
+        .foregroundStyle(Color.ppTextPrimary)
+        .padding(.horizontal, PPSpace.md)
+        .background(Color.ppWarning.opacity(0.12), in: RoundedRectangle(cornerRadius: PPCorner.small))
     }
 
-    private func profileSummaryTile(
-        symbol: String,
-        title: String,
-        value: String,
-        forceLeftToRight: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 6) {
-                    Image(systemName: symbol)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .accessibilityHidden(true)
+    private func heading(_ key: String) -> some View {
+        Text(loc(key))
+            .font(PPUserMenuFont.black(size: 22, relativeTo: .title3))
+            .foregroundStyle(Color.ppTextPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
 
-                    Text(verbatim: title)
-                        .font(PPUserMenuFont.medium(size: 13, relativeTo: .caption))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+    private var separator: some View {
+        Divider().padding(.leading, 26 + PPSpace.md)
+    }
 
-                    Spacer(minLength: 0)
-
-                    Image(systemName: "chevron.forward")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color.ppTextSecondary.opacity(0.85))
-                        .accessibilityHidden(true)
-                }
-
-                Text(verbatim: value.isEmpty ? loc("profile_overview_missing_value") : value)
-                    .font(PPUserMenuFont.bold(size: 15, relativeTo: .body))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    .minimumScaleFactor(0.86)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .environment(\.layoutDirection, forceLeftToRight ? .leftToRight : layoutDirection)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
-            .background(Color.ppSurface.opacity(0.46), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.nested, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.nested, style: .continuous))
+    private func row(_ action: PPUserMenuActionType, _ title: String, _ symbol: String, _ tint: Color,
+                     value: String = "", hint: String? = nil) -> some View {
+        Button {
+            onAction(action)
+        } label: {
+            PPStitchMenuLabel(symbol: symbol, tint: tint, titleKey: title, value: value,
+                              destructive: action == .logout)
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.995))
-        .accessibilityLabel(title)
-        .accessibilityValue(value.isEmpty ? loc("profile_overview_missing_value") : value)
-        .accessibilityHint(loc("profile_overview_open_hint"))
+        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
+        .accessibilityHint(loc(hint ?? "profile_overview_open_hint"))
     }
 
     private var accountSummarySection: some View {
-        VStack(alignment: .leading, spacing: PPMenuPhoneSurfaceTokens.sectionSpacing) {
-            profileSectionHeader(
-                title: loc("profile_overview_personal_info"),
-                subtitle: loc("profile_overview_personal_info_subtitle"),
-                symbol: "person.text.rectangle"
-            )
-
-            if usesStackedLayout {
-                VStack(spacing: 8) {
-                    profileSummaryTile(
-                        symbol: "person",
-                        title: loc("profile_overview_name"),
-                        value: state.displayName
-                    ) { onAction(.profile) }
-
-                    profileSummaryTile(
-                        symbol: "flag",
-                        title: loc("profile_overview_country"),
-                        value: state.countryName
-                    ) { onAction(.profileCountry) }
-
-                    profileSummaryTile(
-                        symbol: "iphone",
-                        title: loc("profile_overview_phone"),
-                        value: state.phoneNumber,
-                        forceLeftToRight: true
-                    ) { onAction(.profile) }
-                }
-            } else {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        profileSummaryTile(
-                            symbol: "person",
-                            title: loc("profile_overview_name"),
-                            value: state.displayName
-                        ) { onAction(.profile) }
-
-                        profileSummaryTile(
-                            symbol: "flag",
-                            title: loc("profile_overview_country"),
-                            value: state.countryName
-                        ) { onAction(.profileCountry) }
-                    }
-
-                    profileSummaryTile(
-                        symbol: "iphone",
-                        title: loc("profile_overview_phone"),
-                        value: state.phoneNumber,
-                        forceLeftToRight: true
-                    ) { onAction(.profile) }
-                }
-            }
+        VStack(spacing: 0) {
+            heading("profile_overview_personal_info")
+            row(.profile, "profile_overview_name", "person", .ppMenuProfileAccent, value: state.displayName)
+            separator
+            row(.profileCountry, "profile_overview_country", "flag", .ppMenuAddressAccent,
+                value: state.countryName.isEmpty ? loc("profile_overview_missing_value") : state.countryName)
+            separator
+            row(.profile, "profile_overview_phone", "iphone", .ppMenuPetsAccent,
+                value: state.phoneNumber.isEmpty ? loc("profile_overview_missing_value") : "\u{2066}\(state.phoneNumber)\u{2069}")
         }
-        .padding(PPMenuPhoneSurfaceTokens.cardPadding)
-        .background(profileCardSurface)
-        .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
     }
 
-    private var profileCardSurface: some View {
-        RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-            .fill(Color.ppMenuCardSurface)
-            .overlay {
-                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-                    .stroke(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.72), lineWidth: 1)
-            }
+    private func countText(_ count: Int) -> String {
+        count > 0 ? count.formatted(.number.locale(Locale(identifier: state.languageCode))) : ""
     }
 
-    private func menuSectionHeading(title: String, symbol: String, tint: Color = .ppTextSecondary) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: PPMenuPhoneIconMetrics.section, weight: .semibold))
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-
-            Text(verbatim: title)
-                .font(PPUserMenuFont.bold(size: PPMenuPhoneTypographyMetrics.sectionTitle, relativeTo: .title3))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-    }
-
-    /// LUMA Candidate E: 2-up primary commerce cards (Cart + Orders) above a crisp
-    /// native inset-grouped list for secondary activity destinations.
     private var activitySection: some View {
-        VStack(alignment: .leading, spacing: PPMenuPhoneSurfaceTokens.sectionSpacing) {
-            menuSectionHeading(title: loc("user_menu_activity_section"), symbol: "square.grid.2x2.fill")
-
-            Group {
-                if usesStackedLayout {
-                    VStack(spacing: 10) {
-                        primaryCommerceTile(
-                            icon: "cart.fill",
-                            titleKey: "Cart",
-                            subtitleKey: "user_menu_cart_subtitle",
-                            tint: Color.ppSuccess,
-                            badgeCount: state.cartCount
-                        ) { onAction(.cart) }
-
-                        primaryCommerceTile(
-                            icon: "bag.fill",
-                            titleKey: "OrderHistory",
-                            subtitleKey: "user_menu_orders_subtitle",
-                            tint: Color.ppInfo,
-                            badgeCount: state.activeOrdersCount
-                        ) { onAction(.orders) }
-                    }
-                } else {
-                    HStack(spacing: 10) {
-                        primaryCommerceTile(
-                            icon: "cart.fill",
-                            titleKey: "Cart",
-                            subtitleKey: "user_menu_cart_subtitle",
-                            tint: Color.ppSuccess,
-                            badgeCount: state.cartCount
-                        ) { onAction(.cart) }
-
-                        primaryCommerceTile(
-                            icon: "bag.fill",
-                            titleKey: "OrderHistory",
-                            subtitleKey: "user_menu_orders_subtitle",
-                            tint: Color.ppInfo,
-                            badgeCount: state.activeOrdersCount
-                        ) { onAction(.orders) }
-                    }
-                }
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            heading("stitch_activity")
+            if typeSize >= .xxLarge {
+                VStack(spacing: PPSpace.md) { commerce }
+            } else {
+                HStack(alignment: .top, spacing: PPSpace.md) { commerce }
             }
-            .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-
             VStack(spacing: 0) {
-                activityFavoritesRow
-                menuRowDivider
-                activityAdsRow
-                menuRowDivider
-                activityPurchasedRow
-
+                row(.favorites, "stitch_favorites", "heart", .ppAccentText,
+                    value: countText(state.favoritesCount), hint: "user_menu_favorites_subtitle")
+                separator
+                row(.myAds, "showMyAds", "megaphone", .ppMenuProfileAccent,
+                    value: countText(state.myAdsCount), hint: "user_menu_ads_subtitle")
+                separator
+                row(.purchased, "stitch_purchases", "doc.text", .ppMenuAddressAccent,
+                    hint: "user_menu_purchased_subtitle")
                 if state.isProductionActive {
-                    menuRowDivider
-                    activityProductionRow
+                    separator
+                    row(.production, "showProdection", "doc.on.doc", .ppMenuPetsAccent,
+                        hint: "user_menu_production_subtitle")
                 }
             }
-            .background { menuGroupedSurface }
-            .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
         }
     }
 
-    private func primaryCommerceTile(
-        icon: String,
-        titleKey: String,
-        subtitleKey: String,
-        tint: Color,
-        badgeCount: Int,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            action()
+    @ViewBuilder private var commerce: some View {
+        commerceButton(.cart, "Cart", "cart", .ppAccentText, state.cartCount, "user_menu_cart_subtitle")
+        commerceButton(.orders, "stitch_orders", "bag", .ppMenuAddressAccent,
+                       state.activeOrdersCount, "user_menu_orders_subtitle")
+    }
+
+    private func commerceButton(_ action: PPUserMenuActionType, _ title: String, _ icon: String,
+                                _ tint: Color, _ count: Int, _ hint: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+        return Button {
+            onAction(action)
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 8) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous)
-                            .fill(tint.opacity(0.11))
-                            .frame(width: 34, height: 34)
-                        Image(systemName: icon)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: PPSpace.md) {
+                HStack(spacing: PPSpace.sm) {
+                    Image(systemName: icon)
+                        .font(.system(size: 23, weight: .medium))
+                        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : tint)
+                    if count > 0 {
+                        Text(verbatim: countText(count))
+                            .font(PPUserMenuFont.bold(size: 16, relativeTo: .callout))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .lineLimit(1)
                     }
-                    .accessibilityHidden(true)
-
-                    Spacer(minLength: 4)
-
-                    if badgeCount > 0 {
-                        Text("\(badgeCount)")
-                            .font(PPUserMenuFont.bold(size: 12.5, relativeTo: .caption))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2.5)
-                            .background(Capsule().fill(tint))
-                    } else {
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.ppTextTertiary)
-                            .accessibilityHidden(true)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(loc(titleKey))
-                        .font(PPUserMenuFont.bold(size: 16.5, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                        .minimumScaleFactor(0.88)
-
-                    Text(loc(subtitleKey))
-                        .font(PPUserMenuFont.regular(size: 12.5, relativeTo: .footnote))
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                        .minimumScaleFactor(0.85)
                 }
+                Text(loc(title))
+                    .font(PPUserMenuFont.bold(size: 18, relativeTo: .headline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
-            .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
+            .padding(.horizontal, PPSpace.base)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+            .background(tint.opacity(action == .cart ? 0.11 : 0.09), in: shape)
             .overlay {
-                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-                    .strokeBorder(
-                        contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder.opacity(0.76),
-                        lineWidth: contrast == .increased ? 1 : 0.8
-                    )
-                    .allowsHitTesting(false)
+                if contrast == .increased { shape.strokeBorder(tint, lineWidth: 1) }
             }
-            .contentShape(RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
+            .contentShape(shape)
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
+        .buttonStyle(PPMenuCardButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(loc(titleKey))
-        .accessibilityValue(badgeCount > 0 ? "\(badgeCount)" : loc(subtitleKey))
-        .accessibilityHint(loc("profile_overview_open_hint"))
+        .accessibilityLabel(loc(title))
+        .accessibilityValue(countText(count))
+        .accessibilityHint(loc(hint))
     }
 
-    private var activityFavoritesRow: some View {
-        PPActivityMenuRow(
-            icon: "star.fill",
-            titleKey: "showfav",
-            subtitleKey: "user_menu_favorites_subtitle",
-            tint: Color.ppWarning,
-            badgeCount: state.favoritesCount,
-            grouped: true,
-            phonePresentation: true
-        ) { onAction(.favorites) }
-    }
-
-    private var activityAdsRow: some View {
-        PPActivityMenuRow(
-            icon: "circle.hexagonpath.fill",
-            titleKey: "myadsTitle",
-            subtitleKey: "user_menu_ads_subtitle",
-            tint: Color.purple,
-            badgeCount: state.myAdsCount,
-            grouped: true,
-            phonePresentation: true
-        ) { onAction(.myAds) }
-    }
-
-    private var activityPurchasedRow: some View {
-        PPActivityMenuRow(
-            icon: "bag.badge.plus",
-            titleKey: "purchased_profile_menu_title",
-            subtitleKey: "user_menu_purchased_subtitle",
-            tint: Color.ppInfo,
-            grouped: true,
-            phonePresentation: true
-        ) { onAction(.purchased) }
-    }
-
-    private var activityProductionRow: some View {
-        PPActivityMenuRow(
-            icon: "doc.on.doc.fill",
-            titleKey: "showProdection",
-            subtitleKey: "user_menu_production_subtitle",
-            tint: Color.ppPremiumAccent,
-            grouped: true,
-            phonePresentation: true
-        ) { onAction(.production) }
-    }
-
-    /// LUMA Candidate E: Compact 2×2 Quick Controls grid (1-col at xxLarge+) paired with
-    /// the sleek 1-row segmented Marketplace Accent switcher.
-    private var quickAccessMatrix: some View {
-        let columns: [GridItem] = usesStackedLayout
-            ? [GridItem(.flexible(), spacing: 10)]
-            : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-
-        return VStack(alignment: .leading, spacing: PPMenuPhoneSurfaceTokens.sectionSpacing) {
-            menuSectionHeading(title: loc("user_menu_quick_access_title"), symbol: "slider.horizontal.3")
-
-            LazyVGrid(columns: columns, spacing: 10) {
-                quickControlTile(
-                    icon: state.appearanceIcon,
-                    title: loc("quick_access_desc_appearance"),
-                    value: loc(state.appearanceTitleKey),
-                    accessibilityValueText: String(format: loc("user_menu_switch_to_format"), loc(state.appearanceTitleKey)),
-                    tint: state.appearanceTint
-                ) { onAction(.toggleAppearance) }
-
-                quickControlTile(
-                    icon: "globe",
-                    title: loc("quick_access_desc_language"),
-                    value: loc(state.languageTitleKey),
-                    accessibilityValueText: String(format: loc("user_menu_switch_to_format"), loc(state.languageTitleKey)),
-                    tint: Color.ppInfo
-                ) { onAction(.switchLanguage) }
-
-                quickControlTile(
-                    icon: "bell",
-                    title: loc("quick_access_desc_notifications"),
-                    value: state.notificationsAuthorized
-                        ? loc("settings_studio_notifications_enabled")
-                        : loc("user_menu_quick_access_alerts", alter: "Allow Alerts"),
-                    tint: state.notificationsAuthorized ? Color.ppSuccess : Color.ppTextSecondary
-                ) { onAction(.requestNotifications) }
-
-                quickControlTile(
-                    icon: "location",
-                    title: loc("quick_access_desc_location"),
-                    value: "\(state.countryFlag) \(state.countryCode)",
-                    tint: Color.ppCareAccent
-                ) { onAction(.requestLocation) }
+    private var preferencesSection: some View {
+        VStack(spacing: 0) {
+            heading("stitch_preferences").padding(.bottom, PPSpace.xs)
+            appearanceMenu
+            separator
+            languageMenu
+            separator
+            row(.requestNotifications, "profile_overview_notifications", "bell", .ppMenuPetsAccent,
+                value: loc(state.notificationsAuthorized ? "stitch_enabled" : "user_menu_quick_access_alerts"))
+            separator
+            row(.requestLocation, "quick_access_desc_location", "location", .ppMenuAddressAccent,
+                value: loc("stitch_manage"))
+            separator
+            PPMarketplaceAccentModeControl(usesCategoryColors: state.usesCategoryAccentColors, phonePresentation: true) {
+                onAction($0 ? .setCategoryAccentColors : .setBrandAccentColors)
             }
-            .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-
-            PPMarketplaceAccentModeControl(
-                usesCategoryColors: state.usesCategoryAccentColors,
-                phonePresentation: true
-            ) { usesCategoryColors in
-                onAction(usesCategoryColors ? .setCategoryAccentColors : .setBrandAccentColors)
-            }
-            .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
         }
     }
 
-    private func quickControlTile(
-        icon: String,
-        title: String,
-        value: String,
-        accessibilityValueText: String? = nil,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            action()
+    // Phone menus display persisted values. The regular iPad tiles still
+    // describe the next action in their existing one-tap cycles.
+    private var appearanceMenu: some View {
+        let current = state.currentAppearance
+        let title = current == .dark ? "DarkMode" : (current == .light ? "LightMode" : "SystemMode")
+        let symbol = current == .dark ? "moon" : (current == .light ? "sun.max" : "circle.lefthalf.filled")
+        return Menu {
+            Picker(loc("quick_access_desc_appearance"), selection: Binding(
+                get: { state.currentAppearance },
+                set: { style in
+                    guard style != state.currentAppearance else { return }
+                    switch style {
+                    case .light: onAction(.appearanceLight)
+                    case .dark: onAction(.appearanceDark)
+                    default: onAction(.appearanceSystem)
+                    }
+                }
+            )) {
+                Text(loc("SystemMode")).tag(UIUserInterfaceStyle.unspecified)
+                Text(loc("LightMode")).tag(UIUserInterfaceStyle.light)
+                Text(loc("DarkMode")).tag(UIUserInterfaceStyle.dark)
+            }
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 32, height: 32)
-                    .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: title)
-                        .font(PPUserMenuFont.regular(size: 12, relativeTo: .caption))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-
-                    Text(verbatim: value)
-                        .font(PPUserMenuFont.bold(size: 14.5, relativeTo: .subheadline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                        .minimumScaleFactor(0.82)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-            .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-                    .strokeBorder(
-                        contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder.opacity(0.76),
-                        lineWidth: contrast == .increased ? 1 : 0.8
-                    )
-                    .allowsHitTesting(false)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
+            PPStitchMenuLabel(symbol: symbol, tint: .ppMenuProfileAccent, titleKey: "quick_access_desc_appearance",
+                              value: loc(title), isMenu: true)
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(accessibilityValueText ?? value)
+    }
+
+    private var languageMenu: some View {
+        Menu {
+            Picker(loc("quick_access_desc_language"), selection: Binding(
+                get: { state.isArabic },
+                set: { if $0 != state.isArabic { onAction(.switchLanguage) } }
+            )) {
+                Text(loc("Arabic")).tag(true)
+                Text(loc("English")).tag(false)
+            }
+        } label: {
+            PPStitchMenuLabel(symbol: "globe", tint: .ppMenuAddressAccent, titleKey: "quick_access_desc_language",
+                              value: loc(state.isArabic ? "Arabic" : "English"), isMenu: true)
+        }
     }
 
     private var toolsSection: some View {
-        VStack(alignment: .leading, spacing: PPMenuPhoneSurfaceTokens.sectionSpacing) {
-            menuSectionHeading(title: loc("user_menu_tools_section"), symbol: "gearshape.fill")
-
-            VStack(spacing: 0) {
-                PPActivityMenuRow(
-                    icon: "gearshape.fill",
-                    titleKey: "Setting",
-                    subtitleKey: "user_menu_settings_subtitle",
-                    tint: Color.gray,
-                    grouped: true,
-                    phonePresentation: true
-                ) { onAction(.settings) }
-
-                menuRowDivider
-
-                PPActivityMenuRow(
-                    icon: "person.crop.circle.badge.questionmark",
-                    titleKey: "support_hub_title",
-                    subtitleKey: "user_menu_support_subtitle",
-                    tint: Color.ppCareAccent,
-                    grouped: true,
-                    phonePresentation: true
-                ) { onAction(.support) }
-            }
-            .background { menuGroupedSurface }
-            .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-
+        VStack(spacing: 0) {
+            heading("user_menu_tools_section").padding(.bottom, PPSpace.xs)
+            row(.settings, "Setting", "gearshape", .ppMenuAddressAccent, hint: "user_menu_settings_subtitle")
+            separator
+            row(.support, "support_hub_title", "questionmark.circle", .ppMenuProfileAccent,
+                hint: "user_menu_support_subtitle")
             if state.isLoggedIn {
-                PPActivityMenuRow(
-                    icon: "rectangle.portrait.and.arrow.right",
-                    titleKey: "logout",
-                    subtitleKey: "user_menu_logout_subtitle",
-                    tint: Color.ppError,
-                    isDestructive: true,
-                    grouped: false,
-                    phonePresentation: true
-                ) { onAction(.logout) }
-                .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
+                separator
+                row(.logout, "logout", "rectangle.portrait.and.arrow.right", .ppError,
+                    hint: "user_menu_logout_subtitle")
             }
         }
-    }
-
-    private var menuRowDivider: some View {
-        Divider().padding(.leading, 60).accessibilityHidden(true)
-    }
-
-    private var menuGroupedSurface: some View {
-        RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-            .fill(Color.ppMenuCardSurface)
-            .overlay {
-                if contrast == .increased {
-                    RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-                        .strokeBorder(Color.ppTextSecondary, lineWidth: 1)
-                }
-            }
-            .allowsHitTesting(false)
     }
 }
 
@@ -3221,6 +2340,14 @@ public final class PPUserMenuHostingController: UIViewController {
         }
     }
 
+    @objc(updateMenuConnectivity:)
+    public func updateMenuConnectivity(_ connected: Bool) {
+        let offline = !connected
+        guard state.isOffline != offline else { return }
+        state.isOffline = offline
+        if connected { state.retryPortrait() }
+    }
+
     @objc public func refreshState() {
         refreshNotificationAuthorization()
         // Sync with UserManager
@@ -3271,6 +2398,8 @@ public final class PPUserMenuHostingController: UIViewController {
                 ? ""
                 : (handleSource.hasPrefix("@") ? handleSource : "@\(handleSource)")
             state.phoneNumber = phone
+            state.accountDialCode = savedCountryID > 0 && countryModel?.countryID == savedCountryID
+                ? (countryModel?.countryCode ?? "") : ""
             state.countryName = country
             state.missingProfileFields = completion.missing
             state.isVerified = user.isVerified
@@ -3281,6 +2410,7 @@ public final class PPUserMenuHostingController: UIViewController {
             state.displayName = "Pure Pets"
             state.profileHandle = ""
             state.phoneNumber = ""
+            state.accountDialCode = ""
             state.countryName = ""
             state.missingProfileFields = PPMenuCompletionField.allCases
             state.isVerified = false
@@ -3294,6 +2424,7 @@ public final class PPUserMenuHostingController: UIViewController {
 
         // Appearance Mode
         let currentTheme = PPThemeManager.shared().loadUserInterfaceStyle()
+        state.currentAppearance = currentTheme
         let visualStyle = traitCollection.userInterfaceStyle
         let isDark = (visualStyle == .dark)
 

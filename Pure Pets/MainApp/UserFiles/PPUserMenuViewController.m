@@ -10,6 +10,7 @@
 #import "PPSelectOptionViewController.h"
 #import "CountryCodeModel.h"
 #import "PPAlertHelper.h"
+#import "PPOfflineBannerView.h"
 @import FirebaseAuth;
 #import "PPPetProfilesViewController.h"
 #import "PPRootTabBarController.h"
@@ -70,6 +71,20 @@
         [self.hostingController.view.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
     [self.hostingController didMoveToParentViewController:self];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                          selector:@selector(pp_connectivityDidChange:)
+                                              name:PPConnectivityDidChangeNotification
+                                            object:[PPOfflineBannerView sharedBanner]];
+}
+
+- (void)dealloc
+{
+    [NSNotificationCenter.defaultCenter removeObserver:self name:PPConnectivityDidChangeNotification object:nil];
+}
+
+- (void)pp_connectivityDidChange:(NSNotification *)notification
+{
+    [self.hostingController updateMenuConnectivity:[PPOfflineBannerView sharedBanner].isConnected];
 }
 
 - (void)viewWillAppear:(BOOL)animated
@@ -77,6 +92,7 @@
     [super viewWillAppear:animated];
     [self pp_applyMenuNavigationChromeAnimated:animated];
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [self.hostingController updateMenuConnectivity:[PPOfflineBannerView sharedBanner].isConnected];
     [self.hostingController refreshState];
 }
 
@@ -297,21 +313,28 @@
         case PPUserMenuActionTypePureLens:
             [self.pureLensPresenter presentFromViewController:self];
             break;
+        case PPUserMenuActionTypeAppearanceSystem:
+        case PPUserMenuActionTypeAppearanceLight:
+        case PPUserMenuActionTypeAppearanceDark:
         case PPUserMenuActionTypeToggleAppearance: {
             UIUserInterfaceStyle currentTheme = [[PPThemeManager sharedManager] loadUserInterfaceStyle];
             UIUserInterfaceStyle visualStyle = self.traitCollection.userInterfaceStyle;
             UIUserInterfaceStyle nextStyle;
-            NSString *toastKey;
-            if (visualStyle == UIUserInterfaceStyleDark) {
+            if (action == PPUserMenuActionTypeAppearanceSystem) {
+                nextStyle = UIUserInterfaceStyleUnspecified;
+            } else if (action == PPUserMenuActionTypeAppearanceLight) {
                 nextStyle = UIUserInterfaceStyleLight;
-                toastKey = @"quick_access_light_mode_toast";
+            } else if (action == PPUserMenuActionTypeAppearanceDark) {
+                nextStyle = UIUserInterfaceStyleDark;
+            } else if (visualStyle == UIUserInterfaceStyleDark) {
+                nextStyle = UIUserInterfaceStyleLight;
             } else if (currentTheme == UIUserInterfaceStyleLight) {
                 nextStyle = UIUserInterfaceStyleUnspecified;
-                toastKey = @"settings_theme_system_active";
             } else {
                 nextStyle = UIUserInterfaceStyleDark;
-                toastKey = @"quick_access_dark_mode_toast";
             }
+            NSString *toastKey = nextStyle == UIUserInterfaceStyleUnspecified ? @"settings_theme_system_active" :
+                (nextStyle == UIUserInterfaceStyleDark ? @"quick_access_dark_mode_toast" : @"quick_access_light_mode_toast");
             [[PPThemeManager sharedManager] saveUserInterfaceStyle:nextStyle];
             [[PPThemeManager sharedManager] applyInterfaceStyleGlobally:nextStyle];
             [PPFunc triggerLightHaptic];

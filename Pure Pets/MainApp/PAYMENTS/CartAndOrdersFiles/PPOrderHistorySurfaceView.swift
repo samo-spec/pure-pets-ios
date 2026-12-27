@@ -12,6 +12,7 @@ struct PPOrderHistoryScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var searching: Bool
     @State private var showsSearch = false
     @State private var expandedID: String?
@@ -37,9 +38,6 @@ struct PPOrderHistoryScreen: View {
                             notices
                             history(results)
                             pagination
-                            if store.scope != .services && !store.snapshot.items.isEmpty && !store.hasActiveQuery {
-                                productSummary
-                            }
                         }
                         .padding(.horizontal, PPSpace.screenMargin)
                         .padding(.top, PPSpace.lg)
@@ -75,7 +73,7 @@ struct PPOrderHistoryScreen: View {
                 self.expandedID = nil
             }
         }
-        .background(Color.ppBackground.ignoresSafeArea())
+        .background(Color.ppSurface.ignoresSafeArea())
         .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
         .environment(\.locale, PPOrderHistoryLocale)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: store.scope)
@@ -83,33 +81,83 @@ struct PPOrderHistoryScreen: View {
 
     // MARK: Search and scope
 
+    private var companionTint: Color {
+        scheme == .dark ? Color(red: 0.25, green: 0.13, blue: 0.18)
+                        : Color(red: 1, green: 0.94, blue: 0.95)
+    }
+
     private func header(_ results: PPOrderHistoryResults) -> some View {
         VStack(spacing: 0) {
-            navigationHeader
-            if showsSearch {
-                searchField
-                    .padding(.bottom, PPSpace.sm)
-                    .onAppear { searching = true }
-                    .transition(reduceMotion ? .identity : .opacity)
-            }
-            if dynamicTypeSize.isAccessibilitySize {
-                scopeBar(results, stacked: true)
-                statusMenu
-            } else {
-                HStack(spacing: PPSpace.xs) {
-                    ViewThatFits(in: .horizontal) {
-                        scopeBar(results)
-                        scopeBar(results, stacked: true)
-                    }
-                    statusMenu
+            VStack(spacing: 0) {
+                navigationHeader
+                if showsSearch {
+                    searchField
+                        .padding(.bottom, PPSpace.sm)
+                        .onAppear { searching = true }
+                        .transition(reduceMotion ? .identity : .opacity)
+                } else if store.scope == .all, !store.hasActiveQuery,
+                          results.tracking.isEmpty, results.allCount > 0,
+                          verticalSizeClass != .compact {
+                    companionBanner(results)
                 }
             }
+            .padding(.horizontal, PPSpace.screenMargin)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .background(companionTint.ignoresSafeArea(edges: .top))
+
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: 0) {
+                        scopeBar(results, stacked: true)
+                        statusMenu
+                    }
+                } else {
+                    HStack(spacing: PPSpace.xs) {
+                        ViewThatFits(in: .horizontal) {
+                            scopeBar(results)
+                            scopeBar(results, stacked: true)
+                        }
+                        statusMenu
+                    }
+                }
+            }
+            .padding(.horizontal, PPSpace.screenMargin)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .background(Color.ppSurface)
         }
-        .padding(.horizontal, PPSpace.screenMargin)
-        .frame(maxWidth: 680)
-        .frame(maxWidth: .infinity)
-        .background(Color.ppSurface.ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func companionBanner(_ results: PPOrderHistoryResults) -> some View {
+        HStack(alignment: .bottom, spacing: PPSpace.sm) {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                Text(PPOrderHistoryText("order_history_list_title"))
+                    .font(PPOrderHistoryTypography.display(31))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                if let products = countText(.products, results),
+                   let services = countText(.services, results) {
+                    Text(PPOrderHistoryFormat("care_orders_breakdown", products, services))
+                        .font(PPOrderHistoryTypography.callout(16))
+                        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+                        .monospacedDigit()
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, PPSpace.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if dynamicTypeSize < .xxLarge {
+                Image("PPOrderCompanions")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 142, maxHeight: 104)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var navigationHeader: some View {
@@ -158,7 +206,7 @@ struct PPOrderHistoryScreen: View {
 
     private var title: some View {
         Text(PPOrderHistoryText("OrderHistory"))
-            .font(PPOrderHistoryTypography.display(29))
+            .font(PPOrderHistoryTypography.display(23))
             .foregroundStyle(Color.ppTextPrimary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
@@ -379,14 +427,38 @@ struct PPOrderHistoryScreen: View {
             sectionHeading("order_history_tracking_title", count: results.tracking.count)
             group(results.tracking, mode: .tracker)
         }
-        if !results.remaining.isEmpty {
-            let heading = results.tracking.isEmpty
-                ? (store.scope == .services ? "svc_requests" : "order_history_list_title")
-                : (store.scope == .services ? "order_history_other_services" : "order_history_other")
-            sectionHeading(heading, count: results.remaining.count)
-                .padding(.top, results.tracking.isEmpty ? 0 : PPSpace.xs)
-            group(results.remaining, mode: .history)
-        } else if results.tracking.isEmpty && canShowEmpty {
+        // The two histories are already scoped, filtered and sorted. Preserve
+        // their relative order within each group and never add service quotes.
+        let services = results.remaining.filter { entry in
+            if case .service = entry { return true }
+            return false
+        }
+        let products = results.remaining.filter { entry in
+            if case .product = entry { return true }
+            return false
+        }
+        let showsTotal = store.scope != .services && !store.snapshot.items.isEmpty && !store.hasActiveQuery
+        if !services.isEmpty {
+            sectionHeading("care_orders_services", count: services.count)
+            entryList(services, mode: .history)
+        }
+        if !products.isEmpty || showsTotal {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !products.isEmpty {
+                    sectionHeading("care_orders_products", count: products.count)
+                    entryList(products, mode: .history)
+                }
+                if showsTotal {
+                    if !products.isEmpty {
+                        Divider().padding(.bottom, PPSpace.md)
+                    }
+                    productSummary
+                }
+            }
+            .padding(PPSpace.base)
+            .background(Color.ppBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        if results.remaining.isEmpty && results.tracking.isEmpty && canShowEmpty {
             emptyState
         }
     }
@@ -407,6 +479,12 @@ struct PPOrderHistoryScreen: View {
     }
 
     private func group(_ entries: [PPOrderHistoryEntry], mode: PPOrderHistoryRow.Mode) -> some View {
+        entryList(entries, mode: mode)
+            .padding(.horizontal, PPSpace.base)
+            .ppOrderHistorySurface()
+    }
+
+    private func entryList(_ entries: [PPOrderHistoryEntry], mode: PPOrderHistoryRow.Mode) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(entries) { entry in
                 VStack(spacing: 0) {
@@ -415,8 +493,6 @@ struct PPOrderHistoryScreen: View {
                 }
             }
         }
-        .padding(.horizontal, PPSpace.base)
-        .ppOrderHistorySurface()
     }
 
     private func row(_ entry: PPOrderHistoryEntry, mode: PPOrderHistoryRow.Mode) -> some View {
@@ -473,15 +549,26 @@ struct PPOrderHistoryScreen: View {
     private var productSummary: some View {
         let counts = PPOrderHistoryFormat("order_history_product_counts",
                                           store.snapshot.totalCount, store.snapshot.activeCount)
-        return VStack(spacing: PPSpace.xs) {
-            Text(PPOrderHistoryFormat("order_history_product_total", store.snapshot.totalSpentText))
-                .font(PPOrderHistoryTypography.headline(15))
-            Text(counts).font(PPOrderHistoryTypography.caption())
+        let layout = dynamicTypeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PPSpace.xs))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: PPSpace.sm))
+        return layout {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                Text(PPOrderHistoryText("care_orders_loaded_products"))
+                    .font(PPOrderHistoryTypography.headline(16))
+                    .foregroundStyle(Color.ppTextPrimary)
+                Text(counts)
+                    .font(PPOrderHistoryTypography.callout(14))
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: store.snapshot.totalSpentText)
+                .font(PPOrderHistoryTypography.title(21))
+                .foregroundStyle(Color.ppTextPrimary)
+                .monospacedDigit()
+                .layoutPriority(1)
         }
-        .foregroundStyle(Color.ppTextSecondary)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, PPSpace.md)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
@@ -723,7 +810,7 @@ private struct PPOrderHistoryRow: View {
             : AnyLayout(HStackLayout(spacing: PPSpace.md))
         return VStack(alignment: .leading, spacing: PPSpace.sm) {
             layout {
-                artwork(side: mode == .tracker ? 48 : 42)
+                artwork(side: 48)
                 if below {
                     itemDescription
                 } else {
@@ -893,11 +980,11 @@ private struct PPOrderHistoryRow: View {
                     .frame(width: side, height: side)
                     .accessibilityHidden(true)
             } else {
-                Image(systemName: mode == .history ? "pawprint" : request.historySymbol)
+                Image(systemName: request.historySymbol)
                     .font(.system(size: side * 0.48, weight: .medium))
-                    .foregroundStyle(Color.ppTextPrimary)
+                    .foregroundStyle(mode == .history ? Color.ppAccentText : Color.ppTextPrimary)
                     .frame(width: side, height: side)
-                    .background(Color.ppTextPrimary.opacity(0.065), in: shape)
+                    .background(mode == .history ? Color.ppAccentText.opacity(0.09) : Color.ppTextPrimary.opacity(0.065), in: shape)
                     .accessibilityHidden(true)
             }
         }

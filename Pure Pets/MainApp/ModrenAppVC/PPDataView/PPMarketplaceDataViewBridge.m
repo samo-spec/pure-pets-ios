@@ -817,9 +817,8 @@ static NSString *PPMarketplaceTrimmedString(id value)
     return section == PPDataSectionAccessories || section == PPDataSectionFood || section == PPDataSectionMedicines;
 }
 
-- (NSString *)pp_providerIDForViewModel:(PPUniversalCellViewModel *)viewModel
+- (NSString *)pp_providerIDForModel:(id)model
 {
-    id model = viewModel.ModelObject;
     if ([model isKindOfClass:PetAd.class]) {
         return PPMarketplaceTrimmedString(((PetAd *)model).ownerID);
     }
@@ -830,6 +829,23 @@ static NSString *PPMarketplaceTrimmedString(id value)
         return PPMarketplaceTrimmedString(((ServiceModel *)model).serviceOwnerID);
     }
     return @"";
+}
+
+- (NSString *)pp_providerIDForViewModel:(PPUniversalCellViewModel *)viewModel
+{
+    return [self pp_providerIDForModel:viewModel.ModelObject];
+}
+
+- (NSInteger)previewResultCountForFilterState:(PPFilterState *)filterState
+                           matchingProviderID:(NSString *)providerID
+{
+    NSString *cleanProviderID = PPMarketplaceTrimmedString(providerID);
+    if (cleanProviderID.length == 0 || ![self sectionSupportsProviderFilter:self.currentSection]) {
+        return [self previewResultCountForFilterState:filterState];
+    }
+    return [self.viewModel previewResultCountForFilterState:filterState matchingModel:^BOOL(id model) {
+        return [[self pp_providerIDForModel:model] isEqualToString:cleanProviderID];
+    }];
 }
 
 - (NSString *)pp_displayTitleForUser:(UserModel *)user

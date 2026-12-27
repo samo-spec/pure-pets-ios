@@ -8,6 +8,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *ModelID;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *subtitle;
+/// Set only by the Pet Care catalogue. Nil keeps other card presentations unchanged.
+@property (nonatomic, copy, nullable) NSString *careListedSpeciesText;
+@property (nonatomic, assign) BOOL careListingAvailable;
 @property (nonatomic, copy) NSString *priceText;
 @property (nonatomic, copy) NSString *discountText;
 @property (nonatomic, assign) BOOL isNew;

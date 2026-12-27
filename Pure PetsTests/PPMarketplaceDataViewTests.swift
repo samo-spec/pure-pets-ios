@@ -60,6 +60,87 @@ final class PPMarketplaceDataViewTests: XCTestCase {
         XCTAssertTrue(viewerItems[1].isVideo)
     }
 
+    func testFilterPreviewCountsOnlyMatchingModelsAtSelectedShop() {
+        let fixture = makeFixture()
+        fixture.viewModel.currentSection = .medicines
+        func accessory(shop: String, category: String) -> PetAccessory {
+            let model = PetAccessory()
+            model.setValue(shop, forKey: "ownerID")
+            model.setValue(category, forKey: "AccessoryCategoryID")
+            return model
+        }
+        let results = [
+            accessory(shop: "shop-a", category: "med_antibiotics"),
+            accessory(shop: "shop-a", category: "care_shampoo"),
+            accessory(shop: "shop-b", category: "med_antibiotics")
+        ]
+        fixture.viewModel.setValue(results, forKey: "latestRawResults")
+        let draft = PPFilterConfigProvider.defaultFilterState(for: .medicines)
+        let category = tryUnwrap(draft.group(forID: PPFilterIDMedicineCategory))
+        category.selectedValue = 1
+        XCTAssertEqual(fixture.bridge.previewResultCount(for: draft), 2)
+        XCTAssertEqual(fixture.bridge.previewResultCount(for: draft, matchingProviderID: " shop-a "), 1)
+        XCTAssertEqual(fixture.bridge.previewResultCount(for: draft, matchingProviderID: nil), 2)
+        category.selectedValue = 13
+        XCTAssertEqual(fixture.bridge.previewResultCount(for: draft, matchingProviderID: "shop-b"), 0)
+        XCTAssertEqual(fixture.bridge.previewResultCount(for: draft, matchingProviderID: "shop-a"), 1)
+        XCTAssertEqual(fixture.viewModel.itemCount, 0)
+    }
+
+    func testEmptyFilteredShopDoesNotSilentlyChangeToAllProviders() async {
+        let fixture = makeFixture()
+        fixture.viewModel.currentSection = .medicines
+        fixture.viewModel.setValue([], forKey: "latestRawResults")
+        fixture.viewModel.setValue(false, forKey: "isLoading")
+        let store = PPMarketplaceDataViewStore(bridge: fixture.bridge)
+        let category = tryUnwrap(store.currentFilterState.group(forID: PPFilterIDMedicineCategory))
+        category.selectedValue = 13
+        store.selectProvider("shop-a")
+        let received = expectation(description: "Selected shop remains available with zero matches")
+        let observation = store.$providerOptions
+            .first(where: { $0.contains { $0.providerID == "shop-a" && $0.itemCount == 0 } })
+            .sink { _ in received.fulfill() }
+        fixture.bridge.itemsDidChange?()
+        await fulfillment(of: [received], timeout: 1)
+        XCTAssertEqual(store.selectedProviderID, "shop-a")
+        XCTAssertEqual(store.activeFilterCount, 2)
+        XCTAssertTrue(store.records.isEmpty)
+        store.selectProvider(nil)
+        XCTAssertNil(store.selectedProviderID)
+        XCTAssertTrue(store.providerOptions.isEmpty)
+        XCTAssertEqual(store.activeFilterCount, 1)
+        observation.cancel()
+    }
+
+    func testFilterSheetUsesDraftMedicineChoicesAndCancelsWithoutChangingResults() {
+        let fixture = makeFixture()
+        fixture.viewModel.currentSection = .medicines
+        fixture.viewModel.setValue([], forKey: "latestRawResults")
+        let store = PPMarketplaceDataViewStore(bridge: fixture.bridge)
+        let committed = store.currentFilterState
+        store.beginFilterEditing()
+        let draft = tryUnwrap(store.filterDraft)
+        XCTAssertFalse(draft === committed)
+        let category = tryUnwrap(draft.group(forID: PPFilterIDMedicineCategory))
+        store.selectFilterOption(groupID: PPFilterIDMedicineGroup, value: PPFilterMedicineGroup.petCare.rawValue)
+        XCTAssertEqual(store.filterOptions(for: category, in: draft).map(\.value), [0] + Array(13...22))
+        XCTAssertEqual(store.quickFilterOptions(for: PPFilterIDMedicineCategory).count, 23)
+        store.selectFilterOption(groupID: PPFilterIDMedicineCategory, value: 13)
+        store.selectFilterOption(
+            groupID: PPFilterIDMedicineGroup, value: PPFilterMedicineGroup.veterinaryMedicines.rawValue
+        )
+        XCTAssertEqual(category.selectedValue, 0)
+        XCTAssertEqual(store.filterOptions(for: category, in: draft).map(\.value), Array(0...12))
+        store.resetFilterDraft()
+        XCTAssertEqual(draft.activeFilterCount(), 0)
+        store.selectFilterOption(groupID: PPFilterIDMedicineCategory, value: 1)
+        store.cancelFilterEditing()
+        XCTAssertNil(store.filterDraft)
+        XCTAssertNil(store.activeSheet)
+        XCTAssertEqual(committed.activeFilterCount(), 0)
+        XCTAssertEqual(store.activeFilterCount, 0)
+    }
+
     func testCategoryDraftFiltersSubkindsByMainKind() {
         let fixture = makeFixture()
         let store = PPMarketplaceDataViewStore(bridge: fixture.bridge)

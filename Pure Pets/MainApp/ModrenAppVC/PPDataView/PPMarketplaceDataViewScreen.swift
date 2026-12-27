@@ -125,6 +125,28 @@ struct PPMarketplaceDataViewScreen: View {
     @State private var seamLifetime = PPMarketplaceSeamLifetime()
     private var seamDriver: PPMarketplaceSeamDriver { seamLifetime.driver }
 
+    // A swipe dismisses only the filter draft. The other two routes retain
+    // their full-screen presentation and the same store-owned selection.
+    private var filtersPresented: Binding<Bool> {
+        Binding(
+            get: { store.activeSheet == .filters },
+            set: { presented in
+                if !presented && store.activeSheet == .filters {
+                    store.cancelFilterEditing()
+                }
+            }
+        )
+    }
+
+    private var fullScreenSheet: Binding<PPMarketplaceSheet?> {
+        Binding(
+            get: { store.activeSheet == .filters ? nil : store.activeSheet },
+            set: { sheet in
+                if store.activeSheet != .filters { store.activeSheet = sheet }
+            }
+        )
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
@@ -165,7 +187,7 @@ struct PPMarketplaceDataViewScreen: View {
                                         ? PPMarketplaceContentGeometry.mosaicCellSpacing
                                         : horizontalContentInset
                                 )
-                                .padding(.top, PPSpace.md)
+                                .padding(.top, PPSpace.xs)
                                 .opacity(
                                     isAwaitingRetainedReplacement ? 0.54 : 1
                                 )
@@ -217,6 +239,7 @@ struct PPMarketplaceDataViewScreen: View {
                                 PPMarketplaceCurrentDock(
                                     store: store,
                                     showsPinnedBackControl: dockIsPinned,
+                                    availableWidth: proxy.size.width,
                                     statusBarHeight: proxy.safeAreaInsets.top,
                                     seamDriver: seamDriver,
                                     isEntrancePresented: hasPresentedEntrance
@@ -265,7 +288,6 @@ struct PPMarketplaceDataViewScreen: View {
                                     let safeAreaTop = max(0, proxy.safeAreaInsets.top)
 
                                     PPMarketplaceTopDeckCanopyView(
-                                        accent: Color(uiColor: store.accentColor),
                                         isRightToLeft: store.isRightToLeft,
                                         seamDriver: seamDriver
                                     )
@@ -366,6 +388,14 @@ struct PPMarketplaceDataViewScreen: View {
 
                 }
             }
+            .background(alignment: .top) {
+                let inset = max(0, proxy.safeAreaInsets.top)
+                (dockIsPinned ? Color.ppSurface : PPMarketplaceBagStyle.paper)
+                    .frame(height: inset + 1)
+                    .offset(y: -inset)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
             .overlay(alignment: .bottom) {
                 bottomNavigationFade
             }
@@ -381,17 +411,26 @@ struct PPMarketplaceDataViewScreen: View {
             \.layoutDirection,
             store.isRightToLeft ? .rightToLeft : .leftToRight
         )
-        .fullScreenCover(
-            item: $store.activeSheet,
-            onDismiss: store.sheetDidDismiss
-        ) { sheet in
+        .sheet(isPresented: filtersPresented, onDismiss: store.sheetDidDismiss) {
+            if #available(iOS 16.0, *) {
+                PPMarketplaceFilterSheet(store: store)
+                    .presentationDetents(
+                        dynamicTypeSize.isAccessibilitySize || (store.filterDraft?.groups.count ?? 0) > 3
+                            ? [.large] : [.fraction(0.62), .large]
+                    )
+                    .presentationDragIndicator(.visible)
+            } else {
+                PPMarketplaceFilterSheet(store: store)
+            }
+        }
+        .fullScreenCover(item: fullScreenSheet, onDismiss: store.sheetDidDismiss) { sheet in
             switch sheet {
             case .category:
                 PPMarketplaceCategorySheet(store: store)
-            case .filters:
-                PPMarketplaceFilterSheet(store: store)
             case .providers:
                 PPMarketplaceProviderSheet(store: store)
+            case .filters:
+                EmptyView()
             }
         }
         .overlay(alignment: .top) {

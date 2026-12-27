@@ -485,1079 +485,270 @@ struct PPMarketplaceFilterSheet: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var activeDraftCount: Int {
         store.filterDraft?.activeFilterCount() ?? 0
     }
 
-    private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+    private var waitingForResults: Bool {
+        store.loadState == .loading || store.isRefreshing
+    }
+
+    private var showsCount: Bool {
+        !waitingForResults && (store.loadState == .content || store.loadState == .empty)
+    }
+
+    private var context: String {
+        var parts = [
+            PPMarketplaceText.localized(store.currentSectionDescriptor.titleKey),
+            store.currentMainKindTitle
+        ]
+        if store.currentSubKindID != 0 { parts.append(store.currentSubKindTitle) }
+        if let providerID = store.selectedProviderID,
+           let provider = store.providerOptions.first(where: { $0.providerID == providerID }) {
+            parts.append(provider.title)
+        }
+        if showsCount { parts.append(store.resultCountText) }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            commandHorizonHeader
-                .zIndex(3)
-
-            ZStack(alignment: .bottom) {
-                ambientCanvasBackground
-
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: PPSpace.base) {
-                        refinementContextHero
+        GeometryReader { proxy in
+            let inlineActions = dynamicTypeSize.isAccessibilitySize ||
+                verticalSizeClass == .compact || proxy.size.height < 340
+            VStack(spacing: 0) {
+                header
+                Divider().accessibilityHidden(true)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: PPSpace.lg) {
+                        Text(context)
+                            .font(HomeFont.bold(15))
+                            .foregroundStyle(PPMarketplaceBagStyle.berry)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("pp.marketplace.filters.context")
 
                         if let draft = store.filterDraft {
                             ForEach(draft.groups, id: \.filterID) { group in
-                                let customOptions: [PPFilterOption]? = {
-                                    if group.filterID == PPFilterIDMedicineCategory {
-                                        let medGroupVal = draft.value(forFilterID: PPFilterIDMedicineGroup)
-                                        if medGroupVal == PPFilterMedicineGroup.veterinaryMedicines.rawValue {
-                                            return group.options.filter { $0.value == 0 || ($0.value >= 1 && $0.value <= 12) }
-                                        } else if medGroupVal == PPFilterMedicineGroup.petCare.rawValue {
-                                            return group.options.filter { $0.value == 0 || ($0.value >= 13 && $0.value <= 22) }
-                                        }
-                                    }
-                                    return nil
-                                }()
-
-                                PPMarketplaceAdaptiveFilterGroupView(
+                                PPMarketplaceFilterChoices(
                                     group: group,
-                                    customOptions: customOptions,
-                                    accent: store.accentColor,
-                                    isRightToLeft: store.isRightToLeft,
+                                    options: store.filterOptions(for: group, in: draft),
                                     select: { value in
-                                        store.selectFilterOption(
-                                            groupID: group.filterID,
-                                            value: value
-                                        )
+                                        store.selectFilterOption(groupID: group.filterID, value: value)
                                     }
                                 )
+                                .disabled(store.isReplacingContext)
                             }
                         }
-
-                        Color.clear
-                            .frame(
-                                height: dynamicTypeSize.isAccessibilitySize ? 170 : 124
-                            )
-                            .accessibilityHidden(true)
                     }
                     .padding(.horizontal, PPSpace.screenMargin)
-                    .padding(.top, PPSpace.sm)
-                }
+                    .padding(.vertical, PPSpace.base)
 
-                floatingApplyDeck
-                    .zIndex(2)
+                    if inlineActions { actions }
+                }
+                if !inlineActions { actions }
             }
         }
-        .environment(
-            \.layoutDirection,
-            store.isRightToLeft ? .rightToLeft : .leftToRight
-        )
+        .background(Color.ppSurface.ignoresSafeArea())
+        .environment(\.layoutDirection, store.isRightToLeft ? .rightToLeft : .leftToRight)
     }
 
-    // MARK: - Luminous Ambient Canvas
-    private var ambientCanvasBackground: some View {
-        ZStack {
-            Color.ppMarketplaceCanvas
-                .ignoresSafeArea()
-
-            LinearGradient(
-                stops: [
-                    .init(
-                        color: Color(uiColor: store.accentColor).opacity(
-                            colorScheme == .dark ? 0.16 : 0.08
-                        ),
-                        location: 0
-                    ),
-                    .init(
-                        color: Color(uiColor: store.accentColor).opacity(
-                            colorScheme == .dark ? 0.04 : 0.02
-                        ),
-                        location: 0.35
-                    ),
-                    .init(
-                        color: Color.clear,
-                        location: 0.70
-                    )
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-        }
-    }
-
-    // MARK: - Luminous Command Horizon (Unified Header)
-    private var commandHorizonHeader: some View {
+    private var header: some View {
         HStack(spacing: PPSpace.sm) {
-            // Dismiss Button
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                store.cancelFilterEditing()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .frame(width: 36, height: 36)
-                    .background(
-                        Color.ppMarketplaceSurface,
-                        in: Circle()
-                    )
-                    .overlay {
-                        Circle()
-                            .strokeBorder(
-                                Color.ppMarketplaceSeparator.opacity(colorScheme == .dark ? 0.32 : 0.22),
-                                lineWidth: 0.8
-                            )
-                    }
+            Text(PPMarketplaceText.localized("marketplace_filter_results_title"))
+                .font(HomeFont.black(22))
+                .foregroundStyle(Color.ppTextPrimary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button(action: store.cancelFilterEditing) {
+                Text(PPMarketplaceText.localized("Cancel"))
+                    .font(HomeFont.bold(17))
+                    .foregroundStyle(PPMarketplaceBagStyle.berry)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PPMarketplaceScaleButtonStyle())
-            .accessibilityLabel(PPMarketplaceText.localized("marketplace_dismiss"))
-
-            Spacer(minLength: PPSpace.xs)
-
-            // Center Refinement Scope Emblem
-            HStack(spacing: 8) {
-                Image(systemName: store.currentSectionDescriptor.iconName)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color(uiColor: store.accentColor))
-                    .frame(width: 24, height: 24)
-                    .background(
-                        Color(uiColor: store.accentColor).opacity(0.14),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    )
-
-                Text(PPMarketplaceText.localized("marketplace_filters_title"))
-                    .font(HomeFont.bold(16))
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .lineLimit(1)
-
-                if activeDraftCount > 0 {
-                    Text(verbatim: "\(activeDraftCount)")
-                        .font(HomeFont.bold(11))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            Color(uiColor: store.accentColor),
-                            in: Capsule(style: .continuous)
-                        )
-                        .transition(
-                            isMotionDisabled
-                                ? .identity
-                                : .scale(scale: 0.72).combined(with: .opacity)
-                        )
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(
-                Color.ppMarketplaceSurface.opacity(0.85),
-                in: Capsule(style: .continuous)
-            )
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(
-                        activeDraftCount > 0
-                            ? Color(uiColor: store.accentColor).opacity(0.35)
-                            : Color.ppMarketplaceSeparator.opacity(0.20),
-                        lineWidth: activeDraftCount > 0 ? 1.2 : 0.8
-                    )
-            }
-            .animation(isMotionDisabled ? nil : .spring(response: 0.3, dampingFraction: 0.75), value: activeDraftCount)
-
-            Spacer(minLength: PPSpace.xs)
-
-            // Reset Action
-            Button {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                store.resetFilterDraft()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(PPMarketplaceText.localized("marketplace_reset"))
-                        .font(HomeFont.bold(13))
-                }
-                .foregroundStyle(
-                    activeDraftCount > 0
-                        ? Color(uiColor: store.accentColor)
-                        : Color.ppMarketplaceTextSecondary.opacity(0.40)
-                )
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    activeDraftCount > 0
-                        ? Color(uiColor: store.accentColor).opacity(0.12)
-                        : Color.ppMarketplaceSurface,
-                    in: Capsule(style: .continuous)
-                )
-                .overlay {
-                    Capsule(style: .continuous)
-                        .strokeBorder(
-                            activeDraftCount > 0
-                                ? Color(uiColor: store.accentColor).opacity(0.35)
-                                : Color.ppMarketplaceSeparator.opacity(0.25),
-                            lineWidth: 0.8
-                        )
-                }
-            }
-            .buttonStyle(PPMarketplaceScaleButtonStyle())
-            .disabled(activeDraftCount == 0)
-            .animation(isMotionDisabled ? nil : .easeInOut(duration: 0.18), value: activeDraftCount)
+            .accessibilityIdentifier("pp.marketplace.filters.cancel")
         }
         .padding(.horizontal, PPSpace.screenMargin)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .background(
-            Color.ppMarketplaceSurface
-                .opacity(0.96)
-                .ignoresSafeArea(edges: .top)
-                .overlay(
-                    Divider().opacity(colorScheme == .dark ? 0.35 : 0.20),
-                    alignment: .bottom
-                )
-        )
+        .padding(.top, PPSpace.base)
+        .padding(.bottom, PPSpace.sm)
     }
 
-    // MARK: - Refinement Context Hero
-    private var refinementContextHero: some View {
-        HStack(alignment: .center, spacing: PPSpace.md) {
-            ZStack {
-                Circle()
-                    .fill(Color(uiColor: store.accentColor).opacity(0.12))
-                    .frame(width: 42, height: 42)
-
-                Image(systemName: store.currentSectionDescriptor.iconName)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Color(uiColor: store.accentColor))
-            }
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(store.contextAccessibilityLabel)
-                    .font(HomeFont.headline())
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(1)
-
-                Text(
-                    activeDraftCount > 0
-                        ? (store.isRightToLeft
-                            ? "\(activeDraftCount) فلاتر مفعّلة • تحديث فوري للمعاينة"
-                            : "\(activeDraftCount) active filters • Live preview updated")
-                        : PPMarketplaceText.localized("marketplace_filters_subtitle")
-                )
-                .font(HomeFont.footnote())
-                .foregroundStyle(
-                    activeDraftCount > 0
-                        ? Color(uiColor: store.accentColor)
-                        : Color.ppMarketplaceTextSecondary
-                )
-                .multilineTextAlignment(.leading)
-                .lineLimit(2)
-            }
-
-            Spacer(minLength: PPSpace.xs)
-
-            if activeDraftCount > 0 {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color(uiColor: store.accentColor))
-                    .padding(8)
-                    .background(
-                        Color(uiColor: store.accentColor).opacity(0.12),
-                        in: Circle()
-                    )
-                    .transition(
-                        isMotionDisabled
-                            ? .identity
-                            : .scale(scale: 0.72).combined(with: .opacity)
-                    )
-            }
-        }
-        .padding(.horizontal, PPSpace.md)
-        .padding(.vertical, PPSpace.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color.ppMarketplaceSurface,
-            in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(
-                    activeDraftCount > 0
-                        ? Color(uiColor: store.accentColor).opacity(0.30)
-                        : Color.ppMarketplaceSeparator.opacity(0.16),
-                    lineWidth: 1
-                )
-        }
-        .shadow(
-            color: activeDraftCount > 0
-                ? Color(uiColor: store.accentColor).opacity(colorScheme == .dark ? 0.12 : 0.06)
-                : Color.clear,
-            radius: 8,
-            y: 3
-        )
-        .animation(isMotionDisabled ? nil : .spring(response: 0.32, dampingFraction: 0.8), value: activeDraftCount)
-    }
-
-    // MARK: - Floating Refinement Apply Deck
-    private var floatingApplyDeck: some View {
+    private var actions: some View {
         VStack(spacing: 0) {
-            Divider()
-                .opacity(colorScheme == .dark ? 0.35 : 0.20)
-
-            Button {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                store.applyFilterDraft()
-            } label: {
-                HStack(spacing: PPSpace.sm) {
-                    Text(PPMarketplaceText.localized("marketplace_apply_filters"))
-                        .font(HomeFont.bold(17))
-
-                    Spacer(minLength: PPSpace.sm)
-
-                    // Live Result Count Pill
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 12, weight: .bold))
-                        Text(store.filterPreviewCountText)
-                            .font(HomeFont.bold(13))
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(
-                        store.accentPalette.onAccent.opacity(0.20),
-                        in: Capsule(style: .continuous)
-                    )
-                    .id(store.filterPreviewCountText)
-                    .transition(
-                        isMotionDisabled
-                            ? .identity
-                            : .scale(scale: 0.92).combined(with: .opacity)
-                    )
-                    .animation(
-                        isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86),
-                        value: store.filterPreviewCountText
-                    )
-                }
-                .foregroundStyle(store.accentPalette.onAccent)
-                .padding(.horizontal, PPSpace.base)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .background(
-                    store.accentPalette.fill,
-                    in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                        .strokeBorder(
-                            Color.white.opacity(colorScheme == .dark ? 0.25 : 0.35),
-                            lineWidth: 1
-                        )
-                }
-                .shadow(
-                    color: Color(uiColor: store.accentColor).opacity(colorScheme == .dark ? 0.40 : 0.28),
-                    radius: 12,
-                    y: 5
-                )
-            }
-            .buttonStyle(PPMarketplaceScaleButtonStyle())
-            .disabled(store.filterDraft == nil)
-            .accessibilityHint(
-                PPMarketplaceText.localized("marketplace_apply_filters_hint")
-            )
-            .padding(.horizontal, PPSpace.screenMargin)
-            .padding(.top, PPSpace.sm)
-            .padding(.bottom, PPSpace.sm)
-        }
-        .background(
-            Color.ppMarketplaceSurface
-                .opacity(0.95)
-                .ignoresSafeArea(edges: .bottom)
-        )
-    }
-}
-
-// MARK: - Adaptive Filter Group Router
-@available(iOS 15.0, *)
-private struct PPMarketplaceAdaptiveFilterGroupView: View {
-    let group: PPFilterGroup
-    var customOptions: [PPFilterOption]? = nil
-    let accent: UIColor
-    let isRightToLeft: Bool
-    let select: (Int) -> Void
-
-    var body: some View {
-        if group.filterID == PPFilterIDGender || group.filterID == "gender" {
-            PPMarketplaceGenderSegmentedGroup(
-                group: group,
-                accent: accent,
-                isRightToLeft: isRightToLeft,
-                select: select
-            )
-        } else if group.filterID == PPFilterIDPrice || group.filterID == "price" {
-            PPMarketplacePriceSpectrumGroup(
-                group: group,
-                accent: accent,
-                isRightToLeft: isRightToLeft,
-                select: select
-            )
-        } else if group.filterID == PPFilterIDSort || group.filterID == "sort" {
-            PPMarketplaceSortVectorGroup(
-                group: group,
-                accent: accent,
-                isRightToLeft: isRightToLeft,
-                select: select
-            )
-        } else {
-            PPMarketplaceGenericAdaptiveGroup(
-                group: group,
-                customOptions: customOptions,
-                accent: accent,
-                isRightToLeft: isRightToLeft,
-                select: select
-            )
-        }
-    }
-}
-
-@available(iOS 15.0, *)
-private struct PPMarketplaceFilterGroupHeader: View {
-    let iconName: String?
-    let title: String
-    let selectedOption: PPFilterOption?
-    let filterID: String
-    let accent: UIColor
-    let isMotionDisabled: Bool
-
-    var body: some View {
-        HStack(spacing: PPSpace.sm) {
-            if let iconName, !iconName.isEmpty {
-                Image(systemName: iconName)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color(uiColor: accent))
-                    .accessibilityHidden(true)
-            }
-
-            Text(title)
-                .font(HomeFont.title2())
-                .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                .multilineTextAlignment(.leading)
-                .accessibilityAddTraits(.isHeader)
-
-            Spacer(minLength: PPSpace.xs)
-
-            if let selected = selectedOption {
-                Text(selected.title)
-                    .id("\(filterID)-\(selected.value)-\(selected.title)")
-                    .transition(
-                        isMotionDisabled
-                            ? .identity
-                            : .opacity.combined(with: .scale(scale: 0.88))
-                    )
-                    .font(HomeFont.bold(12))
-                    .foregroundStyle(Color(uiColor: accent))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(
-                        Color(uiColor: accent).opacity(0.12),
-                        in: Capsule(style: .continuous)
-                    )
-                    .animation(
-                        isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86),
-                        value: selected.value
-                    )
-            }
-        }
-    }
-}
-
-// MARK: - Specialized Group 1: Gender Tactile Segmented Controller
-@available(iOS 15.0, *)
-private struct PPMarketplaceGenderSegmentedGroup: View {
-    let group: PPFilterGroup
-    let accent: UIColor
-    let isRightToLeft: Bool
-    let select: (Int) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.scenePhase) private var scenePhase
-
-    private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            PPMarketplaceFilterGroupHeader(
-                iconName: "person.2.fill",
-                title: group.title,
-                selectedOption: group.selectedOption(),
-                filterID: group.filterID,
-                accent: accent,
-                isMotionDisabled: isMotionDisabled
-            )
-
-            // 2x2 Tactile Card Grid
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: PPSpace.sm),
-                    GridItem(.flexible(), spacing: PPSpace.sm)
-                ],
-                spacing: PPSpace.sm
-            ) {
-                ForEach(group.options, id: \.value) { option in
-                    let isSelected = option.value == group.selectedValue
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        select(option.value)
-                    } label: {
-                        HStack(spacing: 8) {
-                            genderIcon(for: option.value, defaultName: option.iconName)
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    isSelected
-                                        ? Color(uiColor: accent).opacity(0.18)
-                                        : Color(uiColor: .tertiarySystemFill),
-                                    in: Circle()
-                                )
-
-                            Text(option.title)
-                                .font(HomeFont.bold(14))
-                                .foregroundStyle(
-                                    isSelected
-                                        ? Color(uiColor: accent)
-                                        : Color.ppMarketplaceTextPrimary
-                                )
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-
-                            Spacer(minLength: 2)
-
-                            Image(
-                                systemName: isSelected
-                                    ? "checkmark.circle.fill"
-                                    : "circle"
-                            )
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(
-                                isSelected
-                                    ? Color(uiColor: accent)
-                                    : Color.ppMarketplaceTextSecondary.opacity(0.50)
-                            )
-                            .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(
-                            isSelected
-                                ? Color(uiColor: accent).opacity(colorScheme == .dark ? 0.20 : 0.11)
-                                : Color(uiColor: .tertiarySystemBackground),
-                            in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                                .strokeBorder(
-                                    isSelected
-                                        ? Color(uiColor: accent).opacity(0.65)
-                                        : Color.ppMarketplaceSeparator.opacity(0.18),
-                                    lineWidth: isSelected ? 1.5 : 1.0
-                                )
-                        }
-                    }
-                    .buttonStyle(PPMarketplaceScaleButtonStyle())
-                    .accessibilityValue(
-                        isSelected
-                            ? PPMarketplaceText.localized("marketplace_selected")
-                            : PPMarketplaceText.localized("marketplace_not_selected")
-                    )
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .animation(isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: isSelected)
-                }
-            }
-        }
-        .padding(PPSpace.base)
-        .background(
-            Color.ppMarketplaceSurface,
-            in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(Color.ppMarketplaceSeparator.opacity(0.18), lineWidth: 1)
-        }
-    }
-
-    @ViewBuilder
-    private func genderIcon(for value: Int, defaultName: String?) -> some View {
-        if value == 1, let img = UIImage(named: "male") {
-            Image(uiImage: img)
-                .resizable()
-                .renderingMode(.template)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 14, height: 14)
-                .foregroundStyle(Color(uiColor: accent))
-        } else if value == 2, let img = UIImage(named: "female") {
-            Image(uiImage: img)
-                .resizable()
-                .renderingMode(.template)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 14, height: 14)
-                .foregroundStyle(Color(uiColor: accent))
-        } else if value == 0 {
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Color(uiColor: accent))
-        } else if let icon = defaultName, !icon.isEmpty {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Color(uiColor: accent))
-        } else {
-            Image(systemName: "sparkles")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Color(uiColor: accent))
-        }
-    }
-}
-
-// MARK: - Specialized Group 2: Price Spectrum Tiers
-@available(iOS 15.0, *)
-private struct PPMarketplacePriceSpectrumGroup: View {
-    let group: PPFilterGroup
-    let accent: UIColor
-    let isRightToLeft: Bool
-    let select: (Int) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.scenePhase) private var scenePhase
-
-    private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            PPMarketplaceFilterGroupHeader(
-                iconName: "tag.fill",
-                title: group.title,
-                selectedOption: group.selectedOption(),
-                filterID: group.filterID,
-                accent: accent,
-                isMotionDisabled: isMotionDisabled
-            )
-
-            // 2x2 Price Tier Cards
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: PPSpace.sm),
-                    GridItem(.flexible(), spacing: PPSpace.sm)
-                ],
-                spacing: PPSpace.sm
-            ) {
-                ForEach(group.options, id: \.value) { option in
-                    let isSelected = option.value == group.selectedValue
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        select(option.value)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: priceTierIcon(for: option.value))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Color(uiColor: accent))
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    isSelected
-                                        ? Color(uiColor: accent).opacity(0.18)
-                                        : Color(uiColor: .tertiarySystemFill),
-                                    in: Circle()
-                                )
-
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(option.title)
-                                    .font(HomeFont.bold(14))
-                                    .foregroundStyle(
-                                        isSelected
-                                            ? Color(uiColor: accent)
-                                            : Color.ppMarketplaceTextPrimary
-                                    )
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
-
-                                Text(priceTierSubtitle(for: option.value))
-                                    .font(HomeFont.caption2())
-                                    .foregroundStyle(Color.ppMarketplaceTextSecondary)
-                                    .lineLimit(1)
-                            }
-
-                            Spacer(minLength: 2)
-
-                            Image(
-                                systemName: isSelected
-                                    ? "checkmark.circle.fill"
-                                    : "circle"
-                            )
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(
-                                isSelected
-                                    ? Color(uiColor: accent)
-                                    : Color.ppMarketplaceTextSecondary.opacity(0.50)
-                            )
-                            .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(
-                            isSelected
-                                ? Color(uiColor: accent).opacity(colorScheme == .dark ? 0.20 : 0.11)
-                                : Color(uiColor: .tertiarySystemBackground),
-                            in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                                .strokeBorder(
-                                    isSelected
-                                        ? Color(uiColor: accent).opacity(0.65)
-                                        : Color.ppMarketplaceSeparator.opacity(0.18),
-                                    lineWidth: isSelected ? 1.5 : 1.0
-                                )
-                        }
-                    }
-                    .buttonStyle(PPMarketplaceScaleButtonStyle())
-                    .accessibilityValue(
-                        isSelected
-                            ? PPMarketplaceText.localized("marketplace_selected")
-                            : PPMarketplaceText.localized("marketplace_not_selected")
-                    )
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .animation(isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: isSelected)
-                }
-            }
-        }
-        .padding(PPSpace.base)
-        .background(
-            Color.ppMarketplaceSurface,
-            in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(Color.ppMarketplaceSeparator.opacity(0.18), lineWidth: 1)
-        }
-    }
-
-    private func priceTierIcon(for value: Int) -> String {
-        switch value {
-        case 0: return "sparkles"
-        case 1: return "arrow.down.forward"
-        case 2: return "equal"
-        case 3: return "crown.fill"
-        default: return "tag.fill"
-        }
-    }
-
-    private func priceTierSubtitle(for value: Int) -> String {
-        switch value {
-        case 0: return isRightToLeft ? "كامل النطاق" : "Full range"
-        case 1: return isRightToLeft ? "اقتصادي" : "Budget"
-        case 2: return isRightToLeft ? "متوسط" : "Mid-tier"
-        case 3: return isRightToLeft ? "مميز" : "Premium"
-        default: return ""
-        }
-    }
-}
-
-// MARK: - Specialized Group 3: Directional Sort Vectors
-@available(iOS 15.0, *)
-private struct PPMarketplaceSortVectorGroup: View {
-    let group: PPFilterGroup
-    let accent: UIColor
-    let isRightToLeft: Bool
-    let select: (Int) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.scenePhase) private var scenePhase
-
-    private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            PPMarketplaceFilterGroupHeader(
-                iconName: "arrow.up.arrow.down",
-                title: group.title,
-                selectedOption: group.selectedOption(),
-                filterID: group.filterID,
-                accent: accent,
-                isMotionDisabled: isMotionDisabled
-            )
-
-            // 2x2 Sort Cards
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: PPSpace.sm),
-                    GridItem(.flexible(), spacing: PPSpace.sm)
-                ],
-                spacing: PPSpace.sm
-            ) {
-                ForEach(group.options, id: \.value) { option in
-                    let isSelected = option.value == group.selectedValue
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        select(option.value)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: sortIcon(for: option.value))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Color(uiColor: accent))
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    isSelected
-                                        ? Color(uiColor: accent).opacity(0.18)
-                                        : Color(uiColor: .tertiarySystemFill),
-                                    in: Circle()
-                                )
-
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(option.title)
-                                    .font(HomeFont.bold(14))
-                                    .foregroundStyle(
-                                        isSelected
-                                            ? Color(uiColor: accent)
-                                            : Color.ppMarketplaceTextPrimary
-                                    )
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
-
-                                Text(sortSubtitle(for: option.value))
-                                    .font(HomeFont.caption2())
-                                    .foregroundStyle(Color.ppMarketplaceTextSecondary)
-                                    .lineLimit(1)
-                            }
-
-                            Spacer(minLength: 2)
-
-                            Image(
-                                systemName: isSelected
-                                    ? "checkmark.circle.fill"
-                                    : "circle"
-                            )
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(
-                                isSelected
-                                    ? Color(uiColor: accent)
-                                    : Color.ppMarketplaceTextSecondary.opacity(0.50)
-                            )
-                            .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(
-                            isSelected
-                                ? Color(uiColor: accent).opacity(colorScheme == .dark ? 0.20 : 0.11)
-                                : Color(uiColor: .tertiarySystemBackground),
-                            in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                                .strokeBorder(
-                                    isSelected
-                                        ? Color(uiColor: accent).opacity(0.65)
-                                        : Color.ppMarketplaceSeparator.opacity(0.18),
-                                    lineWidth: isSelected ? 1.5 : 1.0
-                                )
-                        }
-                    }
-                    .buttonStyle(PPMarketplaceScaleButtonStyle())
-                    .accessibilityValue(
-                        isSelected
-                            ? PPMarketplaceText.localized("marketplace_selected")
-                            : PPMarketplaceText.localized("marketplace_not_selected")
-                    )
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .animation(isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: isSelected)
-                }
-            }
-        }
-        .padding(PPSpace.base)
-        .background(
-            Color.ppMarketplaceSurface,
-            in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(Color.ppMarketplaceSeparator.opacity(0.18), lineWidth: 1)
-        }
-    }
-
-    private func sortIcon(for value: Int) -> String {
-        switch value {
-        case 0: return "sparkles"
-        case 1: return "chart.line.uptrend.xyaxis"
-        case 2: return "chart.line.downtrend.xyaxis"
-        default: return "clock.arrow.circlepath"
-        }
-    }
-
-    private func sortSubtitle(for value: Int) -> String {
-        switch value {
-        case 0: return isRightToLeft ? "تطابق ذكي" : "Best match"
-        case 1: return isRightToLeft ? "تصاعدياً" : "Ascending"
-        case 2: return isRightToLeft ? "تنازلياً" : "Descending"
-        default: return isRightToLeft ? "أحدث العروض" : "Newest first"
-        }
-    }
-}
-
-// MARK: - Specialized Group 4: Generic Category / Service Adaptive Group
-@available(iOS 15.0, *)
-private struct PPMarketplaceGenericAdaptiveGroup: View {
-    let group: PPFilterGroup
-    var customOptions: [PPFilterOption]? = nil
-    let accent: UIColor
-    let isRightToLeft: Bool
-    let select: (Int) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.scenePhase) private var scenePhase
-
-    private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
-    }
-
-    private var displayOptions: [PPFilterOption] {
-        customOptions ?? group.options
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            PPMarketplaceFilterGroupHeader(
-                iconName: group.chipIconName,
-                title: group.title,
-                selectedOption: group.selectedOption(),
-                filterID: group.filterID,
-                accent: accent,
-                isMotionDisabled: isMotionDisabled
-            )
-
+            Divider().accessibilityHidden(true)
             Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(spacing: PPSpace.sm) {
-                        optionViews
+                if dynamicTypeSize >= .xxLarge {
+                    VStack(spacing: PPSpace.xs) {
+                        applyButton
+                        resetButton
                     }
                 } else {
-                    LazyVGrid(
-                        columns: [
-                            GridItem(.adaptive(minimum: 132), spacing: PPSpace.sm)
-                        ],
-                        spacing: PPSpace.sm
-                    ) {
-                        optionViews
+                    HStack(spacing: PPSpace.md) {
+                        resetButton
+                        applyButton
                     }
                 }
             }
-            .animation(
-                isMotionDisabled ? nil : .spring(response: 0.26, dampingFraction: 0.88),
-                value: displayOptions.map(\.value)
-            )
+            .padding(.horizontal, PPSpace.screenMargin)
+            .padding(.vertical, PPSpace.sm)
         }
-        .padding(PPSpace.base)
-        .background(
-            Color.ppMarketplaceSurface,
-            in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(Color.ppMarketplaceSeparator.opacity(0.18), lineWidth: 1)
+        .buttonStyle(PPMarketplaceScaleButtonStyle())
+    }
+
+    private var resetButton: some View {
+        let enabled = activeDraftCount > 0 && !store.isReplacingContext
+        return Button(action: store.resetFilterDraft) {
+            Text(PPMarketplaceText.localized("marketplace_reset"))
+                .font(HomeFont.bold(16))
+                .foregroundStyle(enabled ? Color.ppTextPrimary : Color.ppTextSecondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!enabled)
+        .accessibilityIdentifier("pp.marketplace.filters.reset")
+    }
+
+    private var applyButton: some View {
+        let enabled = store.filterDraft != nil && !store.isReplacingContext
+        return Button(action: store.applyFilterDraft) {
+            HStack(spacing: PPSpace.sm) {
+                if waitingForResults {
+                    ProgressView().tint(.white)
+                }
+                Text(showsCount ? store.filterApplyTitle : PPMarketplaceText.localized("marketplace_apply_filters"))
+                    .font(HomeFont.black(18))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, PPSpace.md)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(PPMarketplaceBagStyle.action, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .opacity(enabled ? 1 : 0.55)
+        }
+        .disabled(!enabled)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(PPMarketplaceText.localized("marketplace_apply_filters"))
+        .accessibilityValue(showsCount ? store.filterPreviewCountText : (
+            waitingForResults ? PPMarketplaceText.localized("marketplace_refreshing") : ""
+        ))
+        .accessibilityHint(PPMarketplaceText.localized("marketplace_apply_filters_hint"))
+        .accessibilityIdentifier("pp.marketplace.filters.apply")
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceFilterChoices: View {
+    let group: PPFilterGroup
+    let options: [PPFilterOption]
+    let select: (Int) -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            Text(group.title)
+                .font(HomeFont.black(18))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: PPSpace.xs) { choices }
+            } else if #available(iOS 16.0, *) {
+                PPMarketplaceChoiceRows { choices }
+            } else {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 112), spacing: PPSpace.xs, alignment: .leading)],
+                    alignment: .leading, spacing: PPSpace.xs
+                ) { choices }
+            }
         }
     }
 
-    @ViewBuilder
-    private var optionViews: some View {
-        ForEach(displayOptions, id: \.value) { option in
-            let selected = option.value == group.selectedValue
+    private var choices: some View {
+        ForEach(options, id: \.value) { option in
+            let selected = group.selectedValue == option.value
             Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 select(option.value)
             } label: {
-                HStack(spacing: PPSpace.sm) {
-                    if let icon = option.iconName, !icon.isEmpty {
-                        Image(systemName: icon)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(
-                                selected
-                                    ? Color(uiColor: accent)
-                                    : Color.ppMarketplaceTextSecondary
-                            )
-                            .accessibilityHidden(true)
-                    }
+                HStack(spacing: PPSpace.xs) {
                     Text(option.title)
-                        .font(HomeFont.bold(14))
-                        .foregroundStyle(
-                            selected
-                                ? Color(uiColor: accent)
-                                : Color.ppMarketplaceTextPrimary
-                        )
+                        .font(selected ? HomeFont.bold(16) : HomeFont.medium(16))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: PPSpace.xs)
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(
-                            selected
-                                ? Color(uiColor: accent)
-                                : Color.ppMarketplaceTextSecondary.opacity(0.50)
-                        )
-                        .accessibilityHidden(true)
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .accessibilityHidden(true)
+                    }
                 }
+                .foregroundStyle(selected ? PPMarketplaceBagStyle.berry : Color.ppTextPrimary)
                 .padding(.horizontal, PPSpace.md)
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.vertical, PPSpace.xs)
+                .frame(minWidth: 44, maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil,
+                       minHeight: 44, alignment: .leading)
                 .background(
-                    selected
-                        ? Color(uiColor: accent).opacity(colorScheme == .dark ? 0.20 : 0.11)
-                        : Color(uiColor: .tertiarySystemBackground),
-                    in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                    selected ? PPMarketplaceBagStyle.berry.opacity(0.10) : Color(uiColor: .quaternarySystemFill),
+                    in: RoundedRectangle(cornerRadius: 13, style: .continuous)
                 )
                 .overlay {
-                    RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                        .strokeBorder(
-                            selected
-                                ? Color(uiColor: accent).opacity(0.65)
-                                : Color.ppMarketplaceSeparator.opacity(0.18),
-                            lineWidth: selected ? 1.5 : 1.0
-                        )
+                    if contrast == .increased {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .strokeBorder(Color.ppTextPrimary, lineWidth: selected ? 2 : 1)
+                    }
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(PPMarketplaceScaleButtonStyle())
-            .accessibilityValue(
-                selected
-                    ? PPMarketplaceText.localized("marketplace_selected")
-                    : PPMarketplaceText.localized("marketplace_not_selected")
-            )
+            .accessibilityLabel(option.title)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .animation(isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: selected)
-            .transition(
-                isMotionDisabled
-                    ? .identity
-                    : .opacity.combined(with: .scale(scale: 0.96))
+            .accessibilityIdentifier("pp.marketplace.filters.\(group.filterID).\(option.value)")
+        }
+    }
+}
+
+/// Measure in logical order. SwiftUI mirrors placements for Arabic.
+@available(iOS 16.0, *)
+private struct PPMarketplaceChoiceRows: Layout {
+    private func frames(in width: CGFloat, subviews: Subviews) -> [CGRect] {
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        return subviews.map { view in
+            let ideal = view.sizeThatFits(.unspecified)
+            let size = ideal.width > width
+                ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+            if x > 0 && x + size.width > width {
+                y += rowHeight + PPSpace.xs
+                x = 0
+                rowHeight = 0
+            }
+            let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+            x += size.width + PPSpace.xs
+            rowHeight = max(rowHeight, size.height)
+            return frame
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let items = frames(in: max(1, width), subviews: subviews)
+        let idealWidth = items.map(\.maxX).max() ?? 0
+        return CGSize(width: width.isFinite ? width : idealWidth, height: items.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, frame) in frames(in: bounds.width, subviews: subviews).enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
             )
         }
     }

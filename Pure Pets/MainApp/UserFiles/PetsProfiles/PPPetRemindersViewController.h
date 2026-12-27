@@ -10,5 +10,6 @@
 
 @interface PPPetRemindersViewController : UIViewController
 @property (nonatomic, copy, nullable) NSString *scopedPetID;
+@property (nonatomic, assign) BOOL usesInboxTags;
 - (void)pp_addReminder;
 @end

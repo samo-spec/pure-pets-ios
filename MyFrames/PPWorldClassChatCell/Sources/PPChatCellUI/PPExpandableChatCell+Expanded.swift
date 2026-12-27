@@ -279,7 +279,7 @@ extension PPExpandableChatCell {
             composerIcon
 
             if #available(iOS 16.0, *) {
-                TextField(copy.replyPlaceholder, text: $replyState.draft, axis: .vertical)
+                TextField(copy.replyPlaceholder, text: draftBinding, axis: .vertical)
                     .focused($composerFocused)
                     .font(Font.ppBeirutiRegular(size: 16, relativeTo: .body))
                     .lineLimit(1...3)
@@ -293,7 +293,7 @@ extension PPExpandableChatCell {
                     }
                     .accessibilityIdentifier("pp.chat.reply.input.\(thread.id.rawValue)")
             } else {
-                TextField(copy.replyPlaceholder, text: $replyState.draft)
+                TextField(copy.replyPlaceholder, text: draftBinding)
                     .focused($composerFocused)
                     .font(Font.ppBeirutiRegular(size: 16, relativeTo: .body))
                     .lineLimit(3)

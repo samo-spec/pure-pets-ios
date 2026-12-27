@@ -322,9 +322,16 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 - (void)pp_updateSafeAreaDeckBackground
 {
     if (!self.deckSafeAreaBackgroundView || !self.deckSafeAreaTintLayer) return;
-    self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareSurfaceColor();
-    self.deckSafeAreaTintLayer.frame = self.deckSafeAreaBackgroundView.bounds;
-    PPPetCareApplyDeckTintLayer(self.deckSafeAreaTintLayer, self.traitCollection);
+    BOOL medicines = self.selectedSection == PPPetCareInitialSectionMedicines;
+    self.view.backgroundColor = medicines ? PPPetCareMedicineCanvas() : PPPetCareCanvasColor();
+    self.deckSafeAreaTintLayer.hidden = medicines;
+    if (medicines) {
+        self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareCompanionMint();
+    } else {
+        self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareSurfaceColor();
+        self.deckSafeAreaTintLayer.frame = self.deckSafeAreaBackgroundView.bounds;
+        PPPetCareApplyDeckTintLayer(self.deckSafeAreaTintLayer, self.traitCollection);
+    }
 }
 
 - (void)pp_layoutDiscovery
@@ -362,7 +369,6 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 {
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.collectionView.semanticContentAttribute = self.view.semanticContentAttribute;
-    self.view.backgroundColor = PPPetCareCanvasColor();
     [self pp_updateSafeAreaDeckBackground];
     self.collectionView.backgroundColor = UIColor.clearColor;
     self.title = nil;
@@ -458,9 +464,11 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     back.translatesAutoresizingMaskIntoConstraints = NO;
     [back setImage:[UIImage systemImageNamed:Language.isRTL ? @"chevron.right" : @"chevron.left"] forState:UIControlStateNormal];
     back.tintColor = PPPetCareTextColor();
-    back.accessibilityLabel = Language.isRTL ? @"رجوع" : @"Back";
+    back.accessibilityLabel = kLang(@"Back");
     [back addTarget:self action:@selector(onBack) forControlEvents:UIControlEventTouchUpInside];
-    [NSLayoutConstraint activateConstraints:@[[back.widthAnchor constraintEqualToConstant:44], [back.heightAnchor constraintEqualToConstant:44]]];
+    NSLayoutConstraint *backWidth = [back.widthAnchor constraintEqualToConstant:44];
+    backWidth.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[backWidth, [back.heightAnchor constraintEqualToConstant:44]]];
     back.hidden = !showBack;
     [self.discoveryView installDeckBackButton:back cartButton:cartButton title:kLang(@"pet_care_title")];
     [self pp_refreshCartButtonAppearance];
@@ -893,6 +901,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     if (section == self.selectedSection) return;
     [self.searchField resignFirstResponder];
     self.selectedSection = section;
+    [self pp_updateSafeAreaDeckBackground];
     self.searchField.text = section == PPPetCareInitialSectionMedicines
         ? self.medicineQuery : (section == PPPetCareInitialSectionClinics ? self.clinicQuery : self.vetQuery);
     [self.collectionView.refreshControl endRefreshing];
@@ -1137,7 +1146,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
                                     UIImage *placeholder,
                                     UIView *card) {
                 (void)card;
-                imageView.contentMode = UIViewContentModeScaleAspectFill;
+                imageView.contentMode = UIViewContentModeScaleAspectFit;
                 imageView.clipsToBounds = YES;
                 [[PPImageLoaderManager shared] setImageOnImageView:imageView
                                                                url:url
@@ -1179,25 +1188,27 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     CGFloat available = MAX(1, width - inset.left - inset.right);
     if (self.selectedSection == PPPetCareInitialSectionMedicines) {
         BOOL accessibility = PPPetCareUsesAccessibilityLayout(self.traitCollection);
-        NSInteger columns = accessibility ? 1 : (available >= 680 ? 3 : (available >= 344 ? 2 : 1));
+        NSInteger columns = accessibility ? 1 : (available >= 680 ? 3 : (available >= 328 ? 2 : 1));
         CGFloat itemWidth = floor((available - (columns - 1) * ((UICollectionViewFlowLayout *)collectionViewLayout).minimumInteritemSpacing) / columns);
         if (@available(iOS 16.0, *)) {
             if (indexPath.item < self.filteredMedicines.count) {
-                VetMedicineModel *medicine = self.filteredMedicines[indexPath.item];
-                NSString *mainKindName = self.selectedMainKind ? [self pp_mainKindNameForID:self.selectedMainKind.ID] : PPPetCareLocalized(@"pet_care_all_pets", @"All pets");
-                PPUniversalCellViewModel *vm = [self pp_universalViewModelForMedicine:medicine
-                                                                          mainKindName:mainKindName
-                                                                            indexPath:indexPath];
-                // Visible medicine cells hide this badge; measure the same
-                // composition, including at accessibility text sizes.
-                vm.badgeText = @"";
-                // Measure the shared card's actual text and action at this
-                // width. Keep the medicine grid's columns and content intact.
-                CGFloat height = [PPUniversalCardHostingCell discoveryFittingHeightForViewModel:vm
-                                                                                         width:itemWidth
-                                                                           contentSizeCategory:self.traitCollection.preferredContentSizeCategory
-                                                                          dataViewPresentation:NO];
-                return CGSizeMake(itemWidth, height);
+                // Flow layout centers unequal items vertically. Measure the same row
+                // together so every package and price begins on a stable baseline.
+                NSUInteger first = (indexPath.item / columns) * columns;
+                NSUInteger end = MIN(self.filteredMedicines.count, first + columns);
+                CGFloat rowHeight = 0;
+                for (NSUInteger item = first; item < end; item++) {
+                    NSIndexPath *path = [NSIndexPath indexPathForItem:item inSection:indexPath.section];
+                    PPUniversalCellViewModel *vm = [self pp_universalViewModelForMedicine:self.filteredMedicines[item]
+                                                                             mainKindName:@""
+                                                                                indexPath:path];
+                    vm.badgeText = @"";
+                    CGFloat height = [PPUniversalCardHostingCell discoveryFittingHeightForViewModel:vm
+                        width:itemWidth contentSizeCategory:self.traitCollection.preferredContentSizeCategory
+                        dataViewPresentation:NO];
+                    rowHeight = MAX(rowHeight, height);
+                }
+                return CGSizeMake(itemWidth, rowHeight);
             }
         }
         // Geometry depends only on width and text category, never on image arrival or scrolling.
@@ -1394,7 +1405,7 @@ presentingViewController:self
 {
     PPUniversalCellViewModel *vm = [[PPUniversalCellViewModel alloc] initWithModel:nil
                                                                            context:PPCellForMarket];
-    NSString *currency = medicine.currency.length > 0 ? medicine.currency : @"QAR";
+    NSString *currency = PPPetCareMedicineCurrencyCode(medicine);
     NSNumber *price = @(MAX(medicine.price, 0.0));
     NSString *fallbackTitle = PPPetCareLocalized(@"pet_care_medicine_untitled", @"Medicine");
     NSString *fallbackSubtitle = PPPetCareLocalized(@"pet_care_medicine_default_subtitle", @"Care essentials prepared by approved veterinary partners.");
@@ -1419,9 +1430,18 @@ presentingViewController:self
     vm.preferredAspectRatio = 1.0;
     vm.imageSize = CGSizeMake(1.0, 1.0);
     vm.itemQuantitiy = MAX(medicine.stockQuantity, 0);
-    vm.availabilityText = medicine.isAvailable && medicine.stockQuantity > 0
-        ? PPPetCareLocalized(@"pet_care_medicine_available", @"Available")
-        : PPPetCareLocalized(@"pet_care_medicine_not_available", @"Not available");
+    NSArray<NSString *> *names = PPPetCareListedSpecies(medicine);
+    NSMutableArray<NSString *> *isolated = [NSMutableArray arrayWithCapacity:names.count];
+    for (NSString *name in names) {
+        [isolated addObject:[NSString stringWithFormat:@"\u2068%@\u2069", name]];
+    }
+    NSString *listed = isolated.count ? [isolated componentsJoinedByString:kLang(@"medicine_record_list_separator")]
+                                     : kLang(@"medicine_record_not_supplied");
+    vm.careListedSpeciesText = [NSString stringWithFormat:kLang(@"care_listing_species"), listed];
+    BOOL eligible = PPPetCareMedicinePurchaseEligible(medicine);
+    vm.careListingAvailable = eligible && medicine.stockQuantity > 0;
+    vm.availabilityText = kLang(!eligible ? @"pet_care_medicine_not_available"
+        : (vm.careListingAvailable ? @"pet_care_medicine_available" : @"pet_care_medicine_out_of_stock"));
     vm.stockStatusText = stockText;
     vm.badgeText = mainKindName.length > 0 ? mainKindName : PPPetCareLocalized(@"pet_care_all_pets", @"All pets");
     vm.location = @"";

@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import PPChatCellUI
 
 private struct PPNotificationInboxSection: Identifiable {
     let id: String
@@ -53,25 +54,28 @@ struct PPNotificationsInboxView: View {
     }
 
     var body: some View {
-        ScrollView(.vertical) {
-            LazyVStack(alignment: .leading, spacing: PPSpace.lg) {
-                ForEach(sections) { section in
-                    sectionView(section)
+        GeometryReader { geometry in
+            let clearance = max(PPHubMetrics.listBaseBottomInset, bottomClearance)
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: PPSpace.lg) {
+                    if store.items.isEmpty, store.state != .content {
+                        PPNotificationsInboxStateView(state: store.state) {
+                            store.reloadNotifications()
+                        }
+                        .frame(maxWidth: .infinity, minHeight: max(0, geometry.size.height - clearance - PPSpace.md))
+                    } else {
+                        ForEach(sections) { section in
+                            sectionView(section)
+                        }
+                    }
                 }
+                .frame(maxWidth: 680 + 2 * PPSpace.screenMargin)
+                .frame(maxWidth: .infinity)
+                .padding(.top, PPSpace.md)
+                .padding(.bottom, clearance)
             }
-            .padding(.top, PPSpace.md)
-            .padding(.bottom, max(PPHubMetrics.listBaseBottomInset, bottomClearance))
-        }
-        .scrollIndicatorsHiddenCompat()
-        .refreshable {
-            await store.refresh()
-        }
-        .background {
-            if store.items.isEmpty, store.state != .content {
-                PPNotificationsInboxStateView(state: store.state) {
-                    store.reloadNotifications()
-                }
-            }
+            .scrollIndicatorsHiddenCompat()
+            .refreshable { await store.refresh() }
         }
         .onAppear {
             store.activate()
@@ -109,13 +113,14 @@ struct PPNotificationsInboxView: View {
             .padding(.bottom, PPSpace.xxs)
             .accessibilityIdentifier("notificationsHub.section.\(section.id)")
 
-            VStack(spacing: 0) {
+            VStack(spacing: 10) {
                 ForEach(section.items) { item in
                     Button {
                         store.select(item)
                     } label: {
                         PPNotificationInboxRow(
                             item: item,
+                            featured: item.id == store.items.first?.id,
                             metaText: store.metaText(for: item),
                             isRecentlyMarkedRead: store.recentlyRevealedReadDocumentIDs.contains(item.documentID)
                         )
@@ -130,15 +135,9 @@ struct PPNotificationsInboxView: View {
                     .accessibilityHint(store.accessibilityHint(for: item))
                     .accessibilityIdentifier("notificationsHub.notification.\(item.id)")
 
-                    if item.id != section.items.last?.id {
-                        Rectangle()
-                            .fill(Color.ppBorder.opacity(0.62))
-                            .frame(height: 0.75)
-                            .padding(.leading, PPSpace.screenMargin + 44 + PPSpace.md)
-                            .accessibilityHidden(true)
-                    }
                 }
             }
+            .padding(.horizontal, PPSpace.screenMargin)
         }
     }
 
@@ -156,106 +155,133 @@ struct PPNotificationsInboxView: View {
 
 private struct PPNotificationInboxRow: View {
     let item: PPNotificationInboxItem
+    let featured: Bool
     let metaText: String
     let isRecentlyMarkedRead: Bool
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var unreadBackgroundOpacity: Double {
-        if item.isRead {
-            return (isRecentlyMarkedRead && !reduceMotion) ? 0.025 : 0
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    private let palette = PPInboxPalette.tags
+
+    private var destinationTitle: String? {
+        switch PPHubPayload.destination(for: item.payload, title: item.title, subtitle: item.subtitle) {
+        case .order: return PPHubText("order_details_title")
+        case .reportReceipt: return PPHubText("inbox_tags_report")
+        case .chat: return PPHubText("inbox_tags_open_chat")
+        case .chats: return PPHubText("pet_chats_tab")
+        case .community: return PPHubText("inbox_tags_details")
+        case .unavailable: return nil
         }
-        return contrast == .increased ? 0.10 : 0.055
     }
 
-    var body: some View {
-        HStack(alignment: .center, spacing: PPSpace.md) {
-            iconContainer
-
-            VStack(alignment: .leading, spacing: PPSpace.xxs) {
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: PPSpace.xxs) {
+            HStack(spacing: PPSpace.sm) {
                 Text(item.title)
-                    .font(PPHubTypography.rowTitle(isRead: item.isRead))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
+                    .font(featured ? .custom("Beiruti-Bold", size: 21, relativeTo: .title3)
+                                   : PPHubTypography.rowTitle(isRead: item.isRead))
+                    .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
-
-                if !item.subtitle.isEmpty {
-                    Text(item.subtitle)
-                        .font(PPHubTypography.rowSubtitle())
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if !metaText.isEmpty {
-                    Text(metaText)
-                        .font(PPHubTypography.rowMeta())
-                        .foregroundStyle(item.isRead ? Color.ppTextSecondary : Color.ppAccentText)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .padding(.top, PPSpace.xxs)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(alignment: .center, spacing: PPSpace.sm) {
                 if !item.isRead {
-                    Circle()
-                        .fill(Color.ppPrimary)
-                        .frame(width: 8, height: 8)
-                        .transition(
-                            reduceMotion
-                                ? .identity
-                                : .asymmetric(
-                                    insertion: .opacity,
-                                    removal: .scale(scale: 0.2).combined(with: .opacity)
-                                )
-                        )
+                    Circle().fill(Color.ppAccentText)
+                        .frame(width: 9, height: 9)
                         .accessibilityHidden(true)
                 } else if isRecentlyMarkedRead && !reduceMotion {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.ppSuccess)
-                        .transition(.scale(scale: 0.45).combined(with: .opacity))
                         .accessibilityHidden(true)
                 }
-
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(
-                        contrast == .increased
-                            ? Color.ppTextPrimary
-                            : Color.ppTextSecondary.opacity(0.62)
-                    )
-                    .accessibilityHidden(true)
             }
-            .fixedSize()
+            if !featured && !item.subtitle.isEmpty { subtitle }
+            if !metaText.isEmpty {
+                Text(metaText)
+                    .font(.custom("Beiruti-Medium", size: 14, relativeTo: .caption))
+                    .foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, PPSpace.xxs)
+            }
         }
-        .padding(.horizontal, PPSpace.screenMargin)
-        .padding(.vertical, PPSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            Rectangle()
-                .fill(Color.ppPrimary.opacity(unreadBackgroundOpacity))
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), value: item.isRead)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: isRecentlyMarkedRead)
-        .contentShape(Rectangle())
     }
 
-    private var iconContainer: some View {
-        Image(systemName: item.symbolName)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(item.accentColor)
-            .frame(width: 44, height: 44)
-            .background {
-                RoundedRectangle(cornerRadius: PPHubMetrics.iconContainerCorner, style: .continuous)
-                    .fill(item.accentColor.opacity(0.13))
+    private var subtitle: some View {
+        Text(item.subtitle)
+            .font(.custom("Beiruti-Medium", size: featured ? 20 : 17, relativeTo: .body))
+            .foregroundStyle(featured ? palette.ink : palette.secondary)
+            .lineLimit(dynamicType.isAccessibilitySize ? nil : featured ? 5 : 3)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var icon: some View {
+        let side: CGFloat = featured ? 66 : 46
+        let shape = RoundedRectangle(cornerRadius: featured ? 22 : 16, style: .continuous)
+        return PPInboxTagPortrait(featured: featured, palette: palette) {
+            Image(systemName: item.symbolName)
+                .font(.system(size: featured ? 28 : 20, weight: .semibold))
+                .foregroundStyle(item.accentColor)
+                .frame(width: side, height: side)
+                .background(shape.fill(item.accentColor.opacity(0.12)))
+                .background(shape.fill(palette.card))
+                .overlay(shape.strokeBorder(item.accentColor.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: featured ? 26 : 22, style: .continuous)
+        let inset: CGFloat = featured ? 20 : 14
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            Group {
+                if dynamicType.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: PPSpace.md) {
+                        icon
+                        titleBlock
+                    }
+                } else {
+                    HStack(spacing: PPSpace.md) {
+                        icon
+                        titleBlock
+                        if !featured, destinationTitle != nil {
+                            Image(systemName: "chevron.forward")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(palette.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
             }
-            .accessibilityHidden(true)
+            .padding(.horizontal, inset)
+            if featured {
+                if !item.subtitle.isEmpty {
+                    subtitle.padding(.horizontal, inset)
+                }
+                if let title = destinationTitle {
+                    PPInboxTagFold(palette: palette)
+                    HStack(spacing: PPSpace.sm) {
+                        Text(title).fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "arrow.forward").accessibilityHidden(true)
+                    }
+                    .font(.custom("Beiruti-Bold", size: 17, relativeTo: .headline))
+                    .foregroundStyle(palette.card)
+                    .padding(.horizontal, PPSpace.base)
+                    .padding(.vertical, PPSpace.xs)
+                    .frame(minHeight: PPHubMetrics.touchTargetMin)
+                    .background(palette.ink, in: Capsule())
+                    .padding(.horizontal, inset)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.top, featured ? 20 : 14)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(featured ? palette.honey : palette.card))
+        .overlay(shape.strokeBorder(palette.metal.opacity(contrast == .increased ? 0.65 : 0.1), lineWidth: 1))
+        .clipShape(shape)
+        .contentShape(shape)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: item.isRead)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: isRecentlyMarkedRead)
     }
 }
 
@@ -266,7 +292,7 @@ private struct PPNotificationInboxRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .overlay {
-                Rectangle()
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(Color.ppPrimary.opacity(configuration.isPressed ? 0.08 : 0))
                     .allowsHitTesting(false)
             }
@@ -284,45 +310,42 @@ private struct PPNotificationsInboxStateView: View {
     let onRetry: () -> Void
 
     var body: some View {
-        GeometryReader { proxy in
-            VStack(spacing: 0) {
-                indicator
-                    .frame(height: 44)
+        VStack(spacing: 0) {
+            indicator
+                .frame(height: state == .empty ? 126 : 44)
 
-                Text(titleText)
-                    .font(PPHubTypography.stateTitle())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, PPSpace.base)
-                    .padding(.horizontal, 28)
+            Text(titleText)
+                .font(PPHubTypography.stateTitle())
+                .foregroundStyle(Color.ppTextPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.top, PPSpace.base)
+                .padding(.horizontal, 28)
 
-                Text(subtitleText)
-                    .font(PPHubTypography.stateSubtitle())
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, PPSpace.sm)
-                    .padding(.horizontal, 34)
+            Text(subtitleText)
+                .font(PPHubTypography.stateSubtitle())
+                .foregroundStyle(Color.ppTextSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, PPSpace.sm)
+                .padding(.horizontal, 34)
 
-                if showsRetry {
-                    Button(action: onRetry) {
-                        Text(PPHubText("retry"))
-                            .font(PPHubTypography.stateAction())
-                            .foregroundStyle(Color.ppPrimary)
-                            .padding(.vertical, PPSpace.sm)
-                            .padding(.horizontal, PPSpace.base)
-                            .frame(minHeight: PPHubMetrics.touchTargetMin)
-                            .background {
-                                RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                                    .strokeBorder(Color.ppBorder, lineWidth: 0.75)
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, PPSpace.base)
+            if showsRetry {
+                Button(action: onRetry) {
+                    Text(PPHubText("retry"))
+                        .font(PPHubTypography.stateAction())
+                        .foregroundStyle(Color.ppPrimary)
+                        .padding(.vertical, PPSpace.sm)
+                        .padding(.horizontal, PPSpace.base)
+                        .frame(minHeight: PPHubMetrics.touchTargetMin)
+                        .background {
+                            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                                .strokeBorder(Color.ppBorder, lineWidth: 0.75)
+                        }
                 }
+                .buttonStyle(.plain)
+                .padding(.top, PPSpace.base)
             }
-            .frame(width: proxy.size.width)
-            .position(x: proxy.size.width / 2, y: (proxy.size.height / 2) - 38)
         }
+        .padding(.vertical, PPSpace.lg)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(titleText)
     }
@@ -339,9 +362,10 @@ private struct PPNotificationsInboxStateView: View {
                 .font(.system(size: 38, weight: .regular))
                 .foregroundStyle(Color.ppAccentText)
         case .empty, .content:
-            Image(systemName: "bell.slash")
-                .font(.system(size: 38, weight: .regular))
-                .foregroundStyle(Color.ppTextSecondary)
+            Image("PPAuthCompanion")
+                .resizable().scaledToFit()
+                .frame(maxWidth: 182)
+                .accessibilityHidden(true)
         }
     }
 

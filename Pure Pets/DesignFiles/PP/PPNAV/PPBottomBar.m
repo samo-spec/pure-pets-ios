@@ -1455,7 +1455,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
     if (!self.showCartBadgeLabel) {
         return;
     }
-    UIColor *badgeColor = PPBBCartColor(AppPrimaryClr, UIColor.systemRedColor);
+    UIColor *badgeColor = [self pp_isMedicineDock] ? PPBBCartMedicineAccent() : PPBBCartColor(AppPrimaryClr, UIColor.systemRedColor);
     self.showCartBadgeLabel.backgroundColor = badgeColor;
     [self.showCartBadgeLabel pp_setBorderColor:UIColor.clearColor];
 }
@@ -1903,6 +1903,10 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
         ? Language.semanticAttributeForCurrentLanguage : UISemanticContentAttributeForceLeftToRight;
     self.amountLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.currencyLabel.textAlignment = Language.alignmentForCurrentLanguage;
+    // Only the stacked row needs a flexible spacer. Inline, give the purchase action
+    // everything left after the two fixed-size utility buttons.
+    UIView *utilitySpacer = self.medicineUtilityRow.arrangedSubviews.firstObject;
+    if (utilitySpacer.hidden != !accessibility) { utilitySpacer.hidden = !accessibility; }
     bottomRow.axis = accessibility ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     bottomRow.alignment = accessibility ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
     self.amountLabel.preferredMaxLayoutWidth = stacked ? contentWidth : MAX(1.0, contentWidth - quantityWidth - PPSpaceBase - currencyWidth - PPSpaceXS);
@@ -1997,8 +2001,8 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
     }
     self.totalContainer.backgroundColor = UIColor.clearColor;
     self.totalContainer.layer.borderWidth = 0.0;
-    self.qtyContainer.backgroundColor = [PPBBCartMedicineAccent() colorWithAlphaComponent:0.07];
-    self.qtyContainer.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    self.qtyContainer.backgroundColor = UIColor.tertiarySystemFillColor;
+    self.qtyContainer.layer.borderWidth = UIAccessibilityDarkerSystemColorsEnabled() ? 1.0 : 0.0;
     [self.qtyContainer pp_setBorderColor:UIColor.separatorColor];
     self.countLabel.textColor = PPBBCartColor(AppPrimaryTextClr, UIColor.labelColor);
     self.amountLabel.textColor = PPBBCartColor(AppPrimaryTextClr, UIColor.labelColor);
@@ -2019,7 +2023,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
         } else {
             [button setImage:image forState:UIControlStateNormal];
         }
-        button.backgroundColor = index >= 2 ? [PPBBCartMedicineAccent() colorWithAlphaComponent:0.07] : UIColor.clearColor;
+        button.backgroundColor = index >= 2 ? UIColor.tertiarySystemFillColor : UIColor.clearColor;
         button.tintColor = self.countLabel.textColor;
         button.layer.borderWidth = 0.0;
         button.layer.shadowOpacity = 0.0;
@@ -2060,7 +2064,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
     formatter.numberStyle = NSNumberFormatterDecimalStyle;
     formatter.minimumFractionDigits = 2;
     formatter.maximumFractionDigits = 2;
-    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:([self pp_isMedicineDock] ? Language.currentLanguageCode : @"en_US_POSIX")];
     formatter.usesGroupingSeparator = YES;
     return [formatter stringFromNumber:@(amount)] ?: [NSString stringWithFormat:@"%.2f", amount];
 }
@@ -2395,7 +2399,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
     _totalAmount = totalAmount;
     NSString *price = [self pp_priceStringFromAmount:totalAmount];
     [UIView transitionWithView:self.amountLabel
-                      duration:0.18
+                      duration:([self pp_isMedicineDock] && UIAccessibilityIsReduceMotionEnabled()) ? 0.0 : 0.18
                        options:UIViewAnimationOptionTransitionCrossDissolve
                     animations:^{
         self.amountLabel.text = price;

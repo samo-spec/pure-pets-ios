@@ -19,6 +19,7 @@ public struct PPExpandableChatCell: View {
         _ conversationID: PPConversationID
     ) async throws -> PPQuickReplyReceipt
 
+    let inboxTag: PPChatInboxTag?
     let thread: PPChatThreadSnapshot
     @Binding var isExpanded: Bool
 
@@ -48,7 +49,20 @@ public struct PPExpandableChatCell: View {
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(\.layoutDirection) var layoutDirection
 
-    @State var replyState = PPQuickReplyStateMachine()
+    // Inbox rows can leave the table while searching. The host keeps the same
+    // reply (including an in-flight send) attached to the conversation ID.
+    @State private var localReply = PPQuickReplyStateMachine()
+    var replyState: PPQuickReplyStateMachine {
+        get { inboxTag?.reply.wrappedValue ?? localReply }
+        nonmutating set {
+            if let inboxTag { inboxTag.reply.wrappedValue = newValue }
+            else { localReply = newValue }
+        }
+    }
+    var draftBinding: Binding<String> {
+        Binding(get: { replyState.draft }, set: { replyState.draft = $0 })
+    }
+
     @State var sendTask: Task<Void, Never>?
     @State var feedbackTask: Task<Void, Never>?
     @State var hasEntered = false
@@ -67,9 +81,11 @@ public struct PPExpandableChatCell: View {
         onReplyFailed: @escaping ReplyFailedAction = { _, _ in },
         sendQuickReply: @escaping SendReplyAction,
         animationsEnabled: Bool = true,
-        entranceEnabled: Bool = true
+        entranceEnabled: Bool = true,
+        inboxTag: PPChatInboxTag? = nil
     ) {
         self.thread = thread
+        self.inboxTag = inboxTag
         _isExpanded = isExpanded
         self.style = style
         self.copy = copy
@@ -96,16 +112,31 @@ public struct PPExpandableChatCell: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            summaryRow
+            if let inboxTag {
+                taggedSummary(inboxTag)
+                if !isExpanded && !replyState.phase.isSending && !replyState.draft.isEmpty {
+                    draftActions(inboxTag)
+                }
+            } else {
+                summaryRow
+            }
 
             if isExpanded {
                 expandedContent
                     .transition(expandedContentTransition)
             }
         }
-        .background { surfaceBackground }
+        .background {
+            if let inboxTag {
+                surfaceShape.fill(inboxTag.featured ? inboxTag.palette.honey : inboxTag.palette.card)
+            } else {
+                surfaceBackground
+            }
+        }
         .overlay { surfaceBorder }
-        .overlay(alignment: .leading) { conversationSignal }
+        .overlay(alignment: .leading) {
+            if inboxTag == nil { conversationSignal }
+        }
         .clipShape(surfaceShape)
         // Elevation contract: radius and offset are FIXED constants; only the
         // shadow's opacity animates between resting and lifted. Animating the

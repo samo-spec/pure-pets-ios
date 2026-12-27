@@ -1828,8 +1828,8 @@
 /*        المحادثات          */
 /* ========================= */
 
-"empty_chats_title" = "لا توجد محادثات بعد";
-"empty_chats_subtitle" = "ابدأ الدردشة مع أصحاب الحيوانات والبائعين.";
+"empty_chats_title" = "ستظهر محادثاتك هنا";
+"empty_chats_subtitle" = "يمكنك بدء محادثة من إعلان حيوان أليف أو صفحة منتج أو خدمة عند توفر خيار المراسلة.";
 "empty_chats_button" = "ابدأ محادثة";
 "chat_empty_thread_title" = "ابدأ المحادثة";
 "chat_empty_thread_subtitle" = "أرسل أول رسالة عندما تكون جاهزًا.";
@@ -4826,6 +4826,11 @@
 "marketplace_layout_focus" = "تركيز";
 "marketplace_focus_layout_accessibility" = "عارض سوق مركّز";
 "marketplace_filters_title" = "خصّص هذه النتائج";
+"marketplace_filter_results_title" = "تصفية النتائج";
+"marketplace_show_results_format" = "عرض %@";
+"marketplace_show_zero_results" = "عرض النتائج (0)";
+"marketplace_show_two_results" = "عرض نتيجتين";
+"marketplace_filter_category" = "التصنيف";
 "marketplace_filters_subtitle" = "كل اختيار يحدّث معاينة النتائج من دون تغيير بيانات السوق.";
 "marketplace_reset" = "إعادة ضبط";
 "marketplace_apply_filters" = "عرض النتائج";
@@ -7012,6 +7017,30 @@
 "profile_avatar_unavailable" = "تعذّر تحميل الصور.";
 "profile_avatar_retry_item" = "اضغط على الصورة مرة أخرى لإعادة المحاولة.";
 "profile_avatar_draft_hint" = "احفظ ملفك الشخصي لاعتماد هذه الصورة.";
+"stitch_my_profile" = "ملفي";
+"stitch_complete_format" = "أكمل ملفك · %@";
+"stitch_complete" = "ملف مكتمل";
+"stitch_missing" = "غير مكتمل";
+"stitch_addresses" = "عناويني";
+"stitch_activity" = "نشاطي";
+"stitch_orders" = "طلباتي";
+"stitch_preferences" = "تفضيلاتي";
+"stitch_colors" = "ألوان المتجر";
+"stitch_color_brand" = "بيور بيتس";
+"stitch_color_category" = "حسب القسم";
+"profile_avatar_preview" = "معاينة الملف";
+"profile_avatar_menu_preview" = "معاينة الصورة في تبويب القائمة";
+"profile_avatar_current" = "صورتك الحالية";
+"profile_avatar_use_named" = "اختيار · %@";
+"profile_avatar_save_next" = "الحفظ في الخطوة التالية";
+"stitch_retry_portrait" = "أعِد تحميل صورة ملفك.";
+"profile_avatar_unchanged" = "ستبقى صورتك الحالية كما هي.";
+"profile_avatar_different" = "اختر صورة مختلفة";
+"profile_avatar_preview_failed" = "تعذر تحميل الصورة";
+"stitch_favorites" = "المفضلة";
+"stitch_purchases" = "المشتريات";
+"stitch_manage" = "إدارة";
+"stitch_enabled" = "مفعّلة";
 "profile_photo_actions_title" = "الصورة الشخصية";
 "profile_photo_actions_subtitle" = "اختر طريقة تحديث صورتك الشخصية.";
 "profile_photo_remove" = "إزالة الصورة الشخصية";
@@ -7771,3 +7800,34 @@
 "community_org_issue_history" = "أُبلغ عن مشكلة في التسليم";
 "community_org_resolved_history" = "انتهت مراجعة البلاغ";
 "community_org_question_help" = "أجب عن الأسئلة المطلوبة لإعادة طلبك إلى مرحلة المراجعة.";
+
+/* Pet Care and order history */
+"care_filter" = "تصفية";
+"care_listing_species" = "الأنواع · %@";
+"care_browsing_context" = "اختيار التصفّح · %@";
+"care_available_quantity" = "الكمية المتاحة";
+"care_package_expand" = "عرض صورة العبوة";
+"care_package_top" = "العودة إلى اسم الدواء وصورته";
+"care_orders_breakdown" = "المنتجات %1$@ · الخدمات %2$@";
+"care_orders_services" = "طلبات الخدمات";
+"care_orders_products" = "طلبات المنتجات";
+"care_orders_loaded_products" = "قيمة طلبات المنتجات المحمّلة";
+
+/* Inbox — chats, reminders and notification destinations */
+"inbox_tags_search" = "البحث في الدردشات";
+"inbox_tags_search_hint" = "ابحث بالاسم أو بنص آخر رسالة";
+"inbox_tags_clear_search" = "مسح البحث";
+"inbox_tags_reply" = "رد سريع";
+"inbox_tags_options" = "خيارات الدردشة";
+"inbox_tags_more" = "باقي الدردشات";
+"inbox_tags_no_matches" = "لا توجد دردشات مطابقة";
+"inbox_tags_search_help" = "جرّب اسمًا آخر أو بضع كلمات من آخر رسالة.";
+"inbox_tags_resume" = "متابعة المسودة";
+"inbox_tags_discard" = "تجاهل المسودة";
+"inbox_tags_report" = "إيصال البلاغ";
+"inbox_tags_open_chat" = "فتح الدردشة";
+"inbox_tags_details" = "عرض التفاصيل";
+"inbox_tags_all" = "الكل";
+"inbox_tags_once" = "مرة واحدة";
+"inbox_tags_no_reminders_for" = "لا توجد تذكيرات لـ%@";
+"inbox_tags_pet_help" = "اختر روتينًا للرعاية أدناه أو اضغط على «الكل» لعرض بقية التذكيرات.";

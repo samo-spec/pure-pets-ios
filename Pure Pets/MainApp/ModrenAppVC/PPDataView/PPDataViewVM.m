@@ -2,6 +2,7 @@
 
 #import "MainKindsModel.h"
 #import "PPHomeHelper.h"
+#import "PPUniversalCellViewModel.h"
 #import "ServiceModel.h"
  
 #import "PetAdManager.h"
@@ -584,15 +585,31 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
 
 - (NSInteger)previewResultCountForFilterState:(PPFilterState *)state
 {
+    return [self previewResultCountForFilterState:state matchingModel:nil];
+}
+
+- (NSInteger)previewResultCountForFilterState:(PPFilterState *)state
+                                matchingModel:(BOOL (^ _Nullable)(id model))matches
+{
     NSArray *sourceResults = self.latestRawResults;
+    NSInteger count = 0;
     if (!sourceResults) {
-        return self.mutableItems.count;
+        if (!matches) return self.mutableItems.count;
+        for (PPUniversalCellViewModel *item in self.mutableItems) {
+            id model = item.ModelObject;
+            if (model && matches(model)) count++;
+        }
+        return count;
     }
 
     NSArray *filtered = [self pp_applyFiltersToResults:sourceResults
-                                             filterState:state
-                                                section:self.currentSection];
-    return filtered.count;
+                                           filterState:state
+                                               section:self.currentSection];
+    if (!matches) return filtered.count;
+    for (id model in filtered) {
+        if (matches(model)) count++;
+    }
+    return count;
 }
 
 #pragma mark - Data Flow

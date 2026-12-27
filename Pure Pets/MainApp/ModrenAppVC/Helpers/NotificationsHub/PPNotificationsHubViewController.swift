@@ -31,27 +31,19 @@ enum PPNotificationsHubTab: Int, CaseIterable {
         }
     }
 
-    var segmentSymbol: String {
+    var artwork: String {
         switch self {
-        case .chats: return "bubble.left.and.bubble.right"
-        case .reminders: return "calendar"
-        case .notifications: return "bell"
+        case .chats: return "PPAuthMessenger"
+        case .reminders: return "HomeCompanionPassport"
+        case .notifications: return "PPAuthPaperMessenger"
         }
     }
 
-    var actionSymbol: String {
+    var headerAction: (titleKey: String, symbol: String)? {
         switch self {
-        case .chats: return "square.and.pencil"
-        case .reminders: return "plus"
-        case .notifications: return "arrow.clockwise"
-        }
-    }
-
-    var actionTitleKey: String {
-        switch self {
-        case .chats: return "empty_chats_button"
-        case .reminders: return "pet_reminder_add"
-        case .notifications: return "empty_retry_button"
+        case .chats: return nil
+        case .reminders: return ("pet_reminder_add", "plus")
+        case .notifications: return ("empty_retry_button", "arrow.clockwise")
         }
     }
 }
@@ -73,11 +65,28 @@ final class PPNotificationsHubModel: ObservableObject {
         return controller
     }()
 
-    let remindersController = PPPetRemindersViewController()
+    let remindersController: PPPetRemindersViewController = {
+        let controller = PPPetRemindersViewController()
+        controller.usesInboxTags = true
+        return controller
+    }()
+
+    @Published private(set) var hasChats = false
+    @Published var showsSearch = false
+    @Published var searchQuery = "" {
+        didSet { chatsController.inboxSearchText = searchQuery }
+    }
 
     private var notificationTokens: [NSObjectProtocol] = []
 
     init() {
+        chatsController.inboxAvailabilityChanged = { [weak self] available in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.hasChats = available
+                if !available { self.endSearch() }
+            }
+        }
         let center = NotificationCenter.default
         // `PPLanguageDidChangeNotification` is a header-level C constant and is
         // therefore invisible to Swift; its literal value is used directly.
@@ -101,10 +110,14 @@ final class PPNotificationsHubModel: ObservableObject {
         PPNotificationsHubTab.allCases.map { tab in
             PPHubTopTabItem(
                 id: tab.rawValue,
-                title: PPHubText(tab.titleKey),
-                systemImage: tab.segmentSymbol
+                title: PPHubText(tab.titleKey)
             )
         }
+    }
+
+    func endSearch() {
+        if !searchQuery.isEmpty { searchQuery = "" }
+        if showsSearch { showsSearch = false }
     }
 
     func select(_ tab: PPNotificationsHubTab) {
@@ -117,7 +130,7 @@ final class PPNotificationsHubModel: ObservableObject {
     func performPrimaryAction() {
         switch selectedTab {
         case .chats:
-            chatsController.startNewChat()
+            return
         case .reminders:
             remindersController.pp_addReminder()
         case .notifications:
@@ -156,8 +169,11 @@ struct PPNotificationsHubView: View {
     @ObservedObject var model: PPNotificationsHubModel
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 30
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 36
     @ScaledMetric(relativeTo: .headline) private var actionSize: CGFloat = 18
+    @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var headerHeight: CGFloat = 0
 
     private var layoutDirection: LayoutDirection {
@@ -175,7 +191,7 @@ struct PPNotificationsHubView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color.ppBackground)
+        .background(Color(uiColor: PPInboxPalette.canvas).ignoresSafeArea())
         .environment(\.layoutDirection, layoutDirection)
     }
 
@@ -185,7 +201,7 @@ struct PPNotificationsHubView: View {
         // Keep part of the list reachable above the deck even in landscape at large type.
         let limit = max(2 * PPHubMetrics.touchTargetMin,
                         size.height - model.bottomClearance - PPHubMetrics.minimumContentHeight)
-        let header = communicationHeader(width: size.width)
+        let header = communicationHeader(width: min(size.width, 680 + 2 * PPSpace.screenMargin))
             .background {
                 GeometryReader { proxy in
                     Color.clear.preference(key: PPHubHeaderHeightKey.self, value: proxy.size.height)
@@ -221,36 +237,146 @@ struct PPNotificationsHubView: View {
                 model.select(tab)
             }
             .padding(.horizontal, PPHubMetrics.trackInset)
+
+            if model.selectedTab == .chats && model.showsSearch {
+                HStack(spacing: PPSpace.sm) {
+                    Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                    TextField(PPHubText("inbox_tags_search_hint"), text: $model.searchQuery)
+                        .font(.custom("Beiruti-Medium", size: 18, relativeTo: .body))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .focused($searchFocused)
+                        .submitLabel(.search)
+                        .onSubmit { searchFocused = false }
+                        .accessibilityLabel(PPHubText("inbox_tags_search"))
+                        .accessibilityIdentifier("notificationsHub.searchField")
+                        .onAppear { searchFocused = true }
+                    if !model.searchQuery.isEmpty {
+                        Button { model.searchQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .frame(width: PPHubMetrics.touchTargetMin, height: PPHubMetrics.touchTargetMin)
+                        }
+                        .accessibilityLabel(PPHubText("inbox_tags_clear_search"))
+                    }
+                }
+                .foregroundStyle(Color.ppTextSecondary)
+                .padding(.horizontal, PPSpace.md)
+                .frame(minHeight: PPHubMetrics.touchTargetMin)
+                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal, PPHubMetrics.trackInset)
+                .padding(.bottom, PPSpace.sm)
+            }
         }
         .padding(.top, PPSpace.xxs)
+        .frame(maxWidth: width)
+        .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
+        .background {
+            LinearGradient(colors: [Color.ppPrimary.opacity(0.08), Color.clear],
+                           startPoint: .top, endPoint: .bottom)
+                .background(Color(uiColor: PPInboxPalette.canvas))
+                .ignoresSafeArea(edges: .top)
+        }
+        .overlay(alignment: .bottom) { Divider().accessibilityHidden(true) }
     }
 
     @ViewBuilder
     private func titleRow(width: CGFloat) -> some View {
-        let title = PPHubText("notifications_hub_hero_eyebrow")
-        let action = PPHubText(model.selectedTab.actionTitleKey)
-        let titleFont = PPHubTypography.headerFont(titleSize)
+        let title = PPHubText("root_tab_inbox")
+        let font = PPHubTypography.headerFont(titleSize)
+        let space = width - PPHubTypography.width(of: title, font: font)
+            - PPHubMetrics.touchTargetMin - 2 * PPSpace.md
+        let illustrate = !dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact && space >= 90
+        let heading = Text(title)
+            .font(Font(font))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        if let command = model.selectedTab.headerAction, dynamicTypeSize.isAccessibilitySize || space < 0 {
+            commandRow(heading: heading, command: command, available: space + PPHubMetrics.touchTargetMin + PPSpace.md)
+        } else {
+            HStack(spacing: PPSpace.md) {
+                heading
+                if let command = model.selectedTab.headerAction {
+                    headerButton(symbol: command.symbol, label: PPHubText(command.titleKey),
+                                 identifier: "notificationsHub.primaryAction") {
+                        model.performPrimaryAction()
+                    }
+                } else if model.hasChats || model.showsSearch {
+                    headerButton(symbol: model.showsSearch ? "xmark" : "magnifyingglass",
+                                 label: PPHubText(model.showsSearch ? "Cancel" : "inbox_tags_search"),
+                                 identifier: "notificationsHub.search") {
+                        if model.showsSearch {
+                            searchFocused = false
+                            model.endSearch()
+                        } else {
+                            model.showsSearch = true
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: illustrate ? 74 : PPHubMetrics.touchTargetMin)
+            .overlay(alignment: .trailing) {
+                if illustrate {
+                    let artWidth = min(124, space)
+                    HStack(spacing: 0) {
+                        if space >= artWidth + 55 {
+                            Path { path in
+                                path.move(to: CGPoint(x: 1, y: 18))
+                                path.addCurve(to: CGPoint(x: 26, y: 11),
+                                              control1: CGPoint(x: 16, y: 27), control2: CGPoint(x: 32, y: 23))
+                                path.addCurve(to: CGPoint(x: 55, y: 14),
+                                              control1: CGPoint(x: 15, y: -5), control2: CGPoint(x: 12, y: 35))
+                            }
+                            .stroke(Color.ppAccentText.opacity(0.46), style: StrokeStyle(lineWidth: 1.25, lineCap: .round, dash: [2, 5]))
+                            .frame(width: 55, height: 30)
+                            .scaleEffect(x: layoutDirection == .rightToLeft ? -1 : 1)
+                        }
+                        Image(model.selectedTab.artwork)
+                            .resizable().scaledToFit()
+                            .frame(width: artWidth, height: 78)
+                            .scaleEffect(x: layoutDirection == .leftToRight && model.selectedTab != .reminders ? -1 : 1)
+                            .id(model.selectedTab)
+                            .transition(.opacity)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.selectedTab)
+                }
+            }
+        }
+    }
+
+    private func headerButton(symbol: String, label: String, identifier: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: min(actionSize, 24), weight: .semibold))
+                .foregroundStyle(model.selectedTab == .chats ? Color.ppTextPrimary : Color.ppAccentText)
+                .frame(width: PPHubMetrics.touchTargetMin, height: PPHubMetrics.touchTargetMin)
+                .background(Color.ppSurface, in: Circle())
+                .overlay(Circle().strokeBorder(Color.ppBorder.opacity(0.5), lineWidth: 0.75))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+
+    @ViewBuilder
+    private func commandRow(heading: some View, command descriptor: (titleKey: String, symbol: String),
+                            available: CGFloat) -> some View {
+        let action = PPHubText(descriptor.titleKey)
         let actionFont = PPHubTypography.headerFont(actionSize)
-        let titleWidth = PPHubTypography.width(of: title, font: titleFont)
-        // Use the widest localized command so changing channels won't move the list.
-        let actionWidth = PPNotificationsHubTab.allCases.map {
-            PPHubTypography.width(of: PPHubText($0.actionTitleKey), font: actionFont)
+        let actionWidth = PPNotificationsHubTab.allCases.compactMap(\.headerAction).map {
+            PPHubTypography.width(of: PPHubText($0.titleKey), font: actionFont)
         }.max() ?? 0
-        let available = width - titleWidth - PPSpace.md
         let showIcon = !dynamicTypeSize.isAccessibilitySize
             && available >= actionWidth + PPHubMetrics.symbolSize + PPSpace.sm
 
-        let heading = Text(title)
-            .font(Font(titleFont))
-            .foregroundStyle(Color.ppTextPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-
         let commandLabel = HStack(spacing: PPSpace.sm) {
             if showIcon {
-                Image(systemName: model.selectedTab.actionSymbol)
+                Image(systemName: descriptor.symbol)
                     .resizable()
                     .scaledToFit()
                     .frame(width: PPHubMetrics.symbolSize, height: PPHubMetrics.symbolSize)
@@ -321,7 +447,7 @@ final class PPNotificationsHubViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = .ppBackground
+        view.backgroundColor = PPInboxPalette.canvas
         view.semanticContentAttribute = Language.isRTL() ? .forceRightToLeft : .forceLeftToRight
 
         model.inboxStore.hostViewController = self
@@ -339,7 +465,7 @@ final class PPNotificationsHubViewController: UIViewController {
 
         if #available(iOS 17.0, *) {
             registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (controller: Self, _) in
-                controller.view.backgroundColor = .ppBackground
+                controller.view.backgroundColor = PPInboxPalette.canvas
             }
         }
     }
@@ -385,6 +511,7 @@ final class PPNotificationsHubViewController: UIViewController {
     }
 
     @objc func pp_showChats() {
+        model.endSearch()
         model.select(.chats)
     }
 
