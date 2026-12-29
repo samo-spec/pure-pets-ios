@@ -18,6 +18,35 @@ public final class AddAdoptPetHostingController: UIViewController {
     private var onSuccessCallback: (() -> Void)?
     private var previousNavigationBarHidden = false
 
+    /// Re-fetch the listing on every correction. Activity summaries may be stale.
+    static func presentCorrection(listingID: String, from host: UIViewController, onPresented: (() -> Void)? = nil) {
+        guard let uid = PPCommunityService.customerUID, !listingID.isEmpty, listingID.count <= 220, !listingID.contains("/"),
+              host.presentedViewController == nil else { return }
+        Task { @MainActor [weak host] in
+            do {
+                let item = try await PPCommunityService.shared.detail(action: "adoption_detail", id: listingID)
+                guard let host, host.viewIfLoaded?.window != nil, host.presentedViewController == nil,
+                      uid == PPCommunityService.customerUID else { return }
+                let pet = AdoptPetModel(dictionary: item, documentID: listingID)
+                guard item["id"] as? String == listingID, pet.ownerID == uid, pet.version > 0,
+                      pet.organizationID.isEmpty, ["needs_changes", "rejected"].contains(pet.status) else {
+                    throw PPCommunityError.featureUnavailable
+                }
+                let editor = AddAdoptPetHostingController(pet: pet)
+                host.present(editor, animated: true) { [weak editor] in
+                    guard uid == PPCommunityService.customerUID,
+                          editor?.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
+                    onPresented?()
+                }
+            } catch {
+                guard let host, host.viewIfLoaded?.window != nil, host.presentedViewController == nil,
+                      uid == PPCommunityService.customerUID else { return }
+                PPAlertHelper.showInfo(in: host, title: PPAdoptLang("adopt_form_edit_title"),
+                                       subtitle: PPCommunityService.adoptionError(error))
+            }
+        }
+    }
+
     public override var modalPresentationStyle: UIModalPresentationStyle {
         get { .fullScreen }
         set { super.modalPresentationStyle = .fullScreen }

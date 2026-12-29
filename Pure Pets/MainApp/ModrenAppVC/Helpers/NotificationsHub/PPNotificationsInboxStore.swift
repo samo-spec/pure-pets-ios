@@ -577,6 +577,10 @@ final class PPNotificationsInboxStore: ObservableObject {
         let caseChat = PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["caseChat"]) == "1"
         let contextType = PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["contextType"])
         let caseContext = contextType == "adoption_application"
+        let correction = PPHubPayload.routeValue(from: item.payload) == "community/activity" &&
+            PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["targetType"]) == "adoption_listing" &&
+            PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["action"]) == "request_changes"
+        let correctionID = correction ? PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["targetId"]) : ""
         let caseID = caseContext ? PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["contextId"]) : ""
         let recipient = PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["targetUid", "targetUserID"])
         if caseChat {
@@ -587,8 +591,17 @@ final class PPNotificationsInboxStore: ObservableObject {
                 return
             }
         }
-        if case let .community(route, _) = destination, route == "community/adoption/application" {
-            guard let user = Auth.auth().currentUser, !user.isAnonymous, user.uid == item.inboxOwnerUID,
+        if correction {
+            guard !correctionID.isEmpty, !correctionID.contains("/"), correctionID.count <= 220,
+                  observedUID == item.inboxOwnerUID, PPCommunityService.customerUID == item.inboxOwnerUID,
+                  recipient.isEmpty || recipient == item.inboxOwnerUID else {
+                PPHUD.showError(PPHubText("community_application_unavailable"))
+                return
+            }
+        }
+        if case let .community(route, id) = destination, route.lowercased() == "community/adoption/application" {
+            guard !id.isEmpty || !caseID.isEmpty, id.isEmpty || caseID.isEmpty || id == caseID,
+                  let user = Auth.auth().currentUser, !user.isAnonymous, user.uid == item.inboxOwnerUID,
                   observedUID == user.uid, recipient.isEmpty || recipient == user.uid else {
                 PPHUD.showError(PPHubText("community_application_unavailable"))
                 return
@@ -600,12 +613,16 @@ final class PPNotificationsInboxStore: ObservableObject {
             return
         case .order:
             break // Defer even the local read state until the order is verified.
+        case .community where correction:
+            break // Only the owner’s presented editor acknowledges this notice.
+        case let .community(route, _) where route.lowercased() == "community/adoption/application":
+            break // Wait for this account's authorized detail to become visible.
         case .community, .chat:
             markItemReadIfNeeded(item, deferRevealUntilReturn: hostViewController != nil)
         case .chats:
             markItemReadIfNeeded(item, deferRevealUntilReturn: false)
         case .unavailable:
-            if !PPHubPayload.isOrderNotification(item.payload) {
+            if !caseContext, !PPHubPayload.isOrderNotification(item.payload) {
                 markItemReadIfNeeded(item, deferRevealUntilReturn: false)
             }
         }
@@ -624,9 +641,17 @@ final class PPNotificationsInboxStore: ObservableObject {
             let controller = PPCommunityViewController()
             controller.initialRoute = route
             controller.initialApplicationID = applicationID
-            if route.lowercased() == "community/adoption/application" {
+            if correction || route.lowercased() == "community/adoption/application" {
                 controller.initialRecipientUID = item.inboxOwnerUID
-                if applicationID.isEmpty { controller.initialApplicationID = caseID }
+                if correction {
+                    controller.initialCorrectionID = correctionID
+                    controller.initialApplicationID = ""
+                } else if applicationID.isEmpty { controller.initialApplicationID = caseID }
+                controller.onAdoptionCasePresented = { [weak self] in
+                    guard let self, self.observedUID == item.inboxOwnerUID,
+                          PPCommunityService.customerUID == item.inboxOwnerUID else { return }
+                    self.markItemReadIfNeeded(item, deferRevealUntilReturn: true)
+                }
             }
             if let navigationController = host.navigationController {
                 navigationController.pushViewController(controller, animated: true)

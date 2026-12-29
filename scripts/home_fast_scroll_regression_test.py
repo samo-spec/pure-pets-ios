@@ -40,6 +40,25 @@ class FastScroll(unittest.TestCase):
         self.assertIn("homeMotionStopped",pose)
         self.assertIn("settledAfterDisappearance",pose)
 
+    def test_shop_window_awning_reserves_space_on_first_layout(self):
+        panel = view.split("private var shopWindow: some View {", 1)[1].split("// MARK: - Doha Walk", 1)[0]
+        self.assertRegex(panel, r"HomeShopWindowAwning\(\)\s+primaryAction\b")
+        self.assertNotIn(".padding(.top, 24)", panel)
+        self.assertNotIn(".clipped()", panel)
+        awning = components.split("struct HomeShopWindowAwning: View", 1)[1].split("struct HomeShopWindowArch:", 1)[0]
+        self.assertIn(".frame(height: PPSpace.xl)", awning)
+        self.assertIn(".allowsHitTesting(false)", awning)
+        self.assertIn(".accessibilityHidden(true)", awning)
+        for token in ("@State", ".onAppear", ".onChange", "motionAllowed", ".offset(", ".clipped()"):
+            self.assertNotIn(token, awning)
+
+    def test_shop_window_order_label_survives_scroll_motion_changes(self):
+        self.assertIn("keepMounted: style == .shopWindow && isOrder", view)
+        modifier = view.split("private struct HomePassportStatusTransition:", 1)[1].split("private struct HomeCompanionDestinationPressStyle:", 1)[0]
+        self.assertIn("enabled || keepMounted", modifier)
+        self.assertIn("if !enabled", modifier)
+        self.assertIn("transaction.disablesAnimations = true", modifier)
+
     def test_hero_stops_decorative_motion_during_scroll(self):
         hero=(home/"Views/HomeHeroV2View.swift").read_text()
         zones=(home/"Views/PPHomeZoneComponents.swift").read_text()

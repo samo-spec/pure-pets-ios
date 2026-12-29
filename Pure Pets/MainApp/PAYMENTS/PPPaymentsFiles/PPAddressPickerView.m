@@ -6,6 +6,10 @@
 //
 
 #import "PPAddressPickerView.h"
+#import "PPAddressModel.h"
+#import "CitiesManager.h"
+#import "CityModel.h"
+#import "StateModel.h"
 
 typedef NS_ENUM(NSUInteger, PPAddressPickerState) {
     PPAddressPickerStateCollapsed,
@@ -58,7 +62,9 @@ static UIColor *PPAddressPickerSecondaryTextColor(void)
 @property (nonatomic, strong) UIStackView *actionStack;
 @property (nonatomic, strong) UIStackView *textStack;
 @property (nonatomic, strong) UIStackView *contentStack;
-@property (nonatomic, strong) UIStackView *inlineHeadingStack;
+@property (nonatomic, copy) NSString *checkoutRecipient;
+@property (nonatomic, copy) NSString *checkoutRegion;
+@property (nonatomic, copy) NSString *checkoutStreet;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *floatingContentConstraints;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *actionInsetConstraints;
 @property (nonatomic, strong) NSLayoutConstraint *iconPlateWidthConstraint;
@@ -156,41 +162,51 @@ static UIColor *PPAddressPickerSecondaryTextColor(void)
     [NSLayoutConstraint deactivateConstraints:self.floatingContentConstraints];
     [NSLayoutConstraint deactivateConstraints:self.actionInsetConstraints];
 
-    self.iconPlateWidthConstraint.constant = PPSpaceXXL;
-    self.iconPlateHeightConstraint.constant = PPSpaceXXL;
-    self.iconWidthConstraint.constant = 19.0;
-    self.iconHeightConstraint.constant = 19.0;
-    self.iconView.image = [UIImage systemImageNamed:@"mappin.and.ellipse"];
-    self.contentStack.alignment = UIStackViewAlignmentTop;
+    // The checkout surface reads as one button, with text first and a trailing pin.
+    // A local map symbol conveys the destination without requesting or displaying a map tile.
+    self.iconPlateWidthConstraint.active = NO;
+    self.iconPlateWidthConstraint.priority = UILayoutPriorityRequired - 1;
+    self.iconPlateWidthConstraint.active = YES;
+    self.iconPlateHeightConstraint.constant = PPSpaceXXL * 2;
+    self.iconWidthConstraint.constant = PPSpaceXL;
+    self.iconHeightConstraint.constant = PPSpaceXL;
+    self.iconView.image = [UIImage systemImageNamed:@"mappin.circle.fill"];
+    self.iconPlateView.accessibilityElementsHidden = YES;
+    UIImageView *map = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"map.fill"]];
+    map.translatesAutoresizingMaskIntoConstraints = NO;
+    map.contentMode = UIViewContentModeScaleAspectFit;
+    map.tintColor = UIColor.tertiaryLabelColor;
+    [self.iconPlateView insertSubview:map belowSubview:self.iconView];
+    [NSLayoutConstraint activateConstraints:@[
+        [map.centerXAnchor constraintEqualToAnchor:self.iconPlateView.centerXAnchor],
+        [map.centerYAnchor constraintEqualToAnchor:self.iconPlateView.centerYAnchor],
+        [map.widthAnchor constraintEqualToAnchor:self.iconPlateView.widthAnchor multiplier:0.82],
+        [map.heightAnchor constraintEqualToAnchor:self.iconPlateView.heightAnchor multiplier:0.86]
+    ]];
+    self.iconView.backgroundColor = UIColor.systemBackgroundColor;
+    self.iconView.layer.cornerRadius = PPSpaceMD;
+    self.iconView.clipsToBounds = YES;
+    [self.contentStack removeArrangedSubview:self.iconPlateView];
+    [self.contentStack insertArrangedSubview:self.iconPlateView atIndex:1];
+    self.contentStack.alignment = UIStackViewAlignmentCenter;
     self.contentStack.spacing = PPSpaceMD;
-    self.textStack.spacing = PPSpaceXS;
+    self.textStack.spacing = PPSpaceXXS;
     self.hintLabel.numberOfLines = 0;
-    self.actionTitleLabel.numberOfLines = 0;
-    self.actionTitleLabel.lineBreakMode = NSLineBreakByWordWrapping;
+    self.actionTitleLabel.hidden = YES;
     self.textStack.hidden = NO;
     self.actionChipView.hidden = NO;
     self.textStack.alpha = 1.0;
     self.actionChipView.alpha = 1.0;
     self.iconPlateView.transform = CGAffineTransformIdentity;
-
-    [self.contentStack removeArrangedSubview:self.actionChipView];
-    [self.actionChipView removeFromSuperview];
-    [self.textStack removeArrangedSubview:self.hintLabel];
-    [self.hintLabel removeFromSuperview];
     self.inlineAddressDetailsLabel = [UILabel new];
     self.inlineAddressDetailsLabel.adjustsFontForContentSizeCategory = YES;
     self.inlineAddressDetailsLabel.numberOfLines = 0;
     [self.textStack addArrangedSubview:self.inlineAddressDetailsLabel];
-    self.inlineHeadingStack = [[UIStackView alloc] init];
-    self.inlineHeadingStack.axis = UILayoutConstraintAxisHorizontal;
-    self.inlineHeadingStack.alignment = UIStackViewAlignmentFirstBaseline;
-    self.inlineHeadingStack.spacing = PPSpaceMD;
-    self.inlineHeadingStack.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.contentStack.topAnchor constraintEqualToAnchor:self.blurView.contentView.topAnchor constant:PPSpaceBase],
-        [self.contentStack.bottomAnchor constraintEqualToAnchor:self.blurView.contentView.bottomAnchor constant:-PPSpaceBase],
-        [self.heightAnchor constraintGreaterThanOrEqualToConstant:44.0],
+        [self.contentStack.topAnchor constraintEqualToAnchor:self.blurView.contentView.topAnchor constant:PPSpaceMD],
+        [self.contentStack.bottomAnchor constraintEqualToAnchor:self.blurView.contentView.bottomAnchor constant:-PPSpaceMD],
+        [self.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
         [self.actionStack.topAnchor constraintEqualToAnchor:self.actionChipView.topAnchor],
         [self.actionStack.bottomAnchor constraintEqualToAnchor:self.actionChipView.bottomAnchor],
         [self.actionStack.leadingAnchor constraintEqualToAnchor:self.actionChipView.leadingAnchor],
@@ -200,6 +216,48 @@ static UIColor *PPAddressPickerSecondaryTextColor(void)
     [self pp_updateInlineLayout];
     [self pp_refreshAppearance];
     [self pp_updateAccessibility];
+}
+
+static NSString *PPDeliveryPart(NSString *value)
+{
+    return [value isKindOfClass:NSString.class]
+        ? [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : @"";
+}
+
+static NSString *PPDeliveryLine(NSArray<NSString *> *values, NSString *separator)
+{
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSString *value in values) {
+        NSString *part = PPDeliveryPart(value);
+        if (!part.length || [seen containsObject:part.lowercaseString]) continue;
+        [parts addObject:[NSString stringWithFormat:@"\u2068%@\u2069", part]];
+        [seen addObject:part.lowercaseString];
+    }
+    return [parts componentsJoinedByString:separator];
+}
+
+- (void)configureCheckoutAddress:(PPAddressModel *)address
+{
+    if (!self.inlineCheckout) return;
+    CityModel *city = address ? [CitiesManager.shared cityByID:address.cityID] : nil;
+    StateModel *area = address ? [CitiesManager.shared stateByID:address.stateID] : nil;
+    NSString *(^localized)(NSString *, NSString *) = ^NSString *(NSString *ar, NSString *en) {
+        NSString *preferred = PPDeliveryPart(Language.isRTL ? ar : en);
+        return preferred.length ? preferred : PPDeliveryPart(Language.isRTL ? en : ar);
+    };
+    NSString *region = PPDeliveryLine(@[localized(area.arName, area.enName), localized(city.arName, city.enName)],
+                                      Language.isRTL ? @"، " : @", ");
+    NSString *street = PPDeliveryLine(@[address.addressLine1 ?: @"", address.addressLine2 ?: @""], @" · ");
+    NSString *recipient = PPDeliveryPart(address.fullName);
+    if ([self.checkoutRecipient isEqualToString:recipient] && [self.checkoutRegion isEqualToString:region] &&
+        [self.checkoutStreet isEqualToString:street]) return;
+    self.checkoutRecipient = recipient;
+    self.checkoutRegion = region;
+    self.checkoutStreet = street;
+    [self pp_updateInlineLayout];
+    [self pp_updateAccessibility];
+    if (self.onLayoutHeightChange) self.onLayoutHeightChange();
 }
 
 #pragma mark - Helpers & Placeholders
@@ -433,17 +491,16 @@ static UIColor *PPAddressPickerSecondaryTextColor(void)
 {
     if (self.inlineCheckout) {
         self.blurView.effect = nil;
-        self.tintView.backgroundColor = UIColor.clearColor;
-        self.containerView.layer.borderWidth = 0;
-        self.iconPlateView.backgroundColor = [PPAddressPickerBrandColor() colorWithAlphaComponent:0.10];
+        self.tintView.backgroundColor = UIColor.secondarySystemBackgroundColor;
+        self.containerView.layer.borderWidth = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh ? 1 : 0;
+        [self.containerView pp_setBorderColor:UIColor.separatorColor];
+        self.iconPlateView.backgroundColor = UIColor.tertiarySystemFillColor;
         self.iconView.tintColor = PPAddressPickerBrandColor();
         self.statusDotView.hidden = YES;
         self.hintLabel.textColor = PPAddressPickerSecondaryTextColor();
         self.addressLabel.textColor = PPAddressPickerPrimaryTextColor();
         self.inlineAddressDetailsLabel.textColor = PPAddressPickerSecondaryTextColor();
-        self.actionTitleLabel.text = kLang([self pp_hasSelectedAddress] ? @"Change" : @"Select");
-        self.actionTitleLabel.textColor = PPAddressPickerBrandColor();
-        self.actionChevronView.tintColor = PPAddressPickerBrandColor();
+        self.actionChevronView.tintColor = PPAddressPickerSecondaryTextColor();
         self.actionChipView.backgroundColor = UIColor.clearColor;
         self.layer.shadowOpacity = 0.0;
         return;
@@ -512,63 +569,45 @@ static UIColor *PPAddressPickerSecondaryTextColor(void)
         ?: [UIFont systemFontOfSize:PPFontSubheadline weight:UIFontWeightMedium];
     UIFont *addressFont = [GM boldFontWithSize:PPFontTitle3]
         ?: [UIFont systemFontOfSize:PPFontTitle3 weight:UIFontWeightSemibold];
-    UIFont *actionFont = [GM boldFontWithSize:PPFontSubheadline]
-        ?: [UIFont systemFontOfSize:PPFontSubheadline weight:UIFontWeightSemibold];
+
     self.hintLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
         scaledFontForFont:hintFont compatibleWithTraitCollection:traits];
     self.addressLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
         scaledFontForFont:addressFont compatibleWithTraitCollection:traits];
-    self.actionTitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
-        scaledFontForFont:actionFont compatibleWithTraitCollection:traits];
+
     self.inlineAddressDetailsLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
         scaledFontForFont:hintFont compatibleWithTraitCollection:traits];
-    NSString *fullText = [self pp_hasSelectedAddress] ? self.addressText : [self pp_addressPlaceholderText];
+    BOOL hasAddress = [self pp_hasSelectedAddress];
+    NSString *fullText = hasAddress ? self.addressText : [self pp_addressPlaceholderText];
     NSRange lineBreak = [fullText rangeOfString:@"\n"];
-    self.addressLabel.text = lineBreak.location == NSNotFound ? fullText : [fullText substringToIndex:lineBreak.location];
-    self.inlineAddressDetailsLabel.text = lineBreak.location == NSNotFound ? nil : [fullText substringFromIndex:NSMaxRange(lineBreak)];
+    NSString *fallback = lineBreak.location == NSNotFound ? fullText : [fullText substringToIndex:lineBreak.location];
+    BOOL structured = hasAddress && (self.checkoutRegion.length || self.checkoutStreet.length);
+    self.hintLabel.text = hasAddress ? self.checkoutRecipient : nil;
+    self.hintLabel.hidden = !self.hintLabel.text.length;
+    self.addressLabel.text = structured ? (self.checkoutRegion.length ? self.checkoutRegion : self.checkoutStreet) : fallback;
+    self.inlineAddressDetailsLabel.text = structured ? (self.checkoutRegion.length ? self.checkoutStreet : nil)
+        : (lineBreak.location == NSNotFound ? nil : [fullText substringFromIndex:NSMaxRange(lineBreak)]);
     self.inlineAddressDetailsLabel.hidden = self.inlineAddressDetailsLabel.text.length == 0;
-    for (UILabel *label in @[self.hintLabel, self.addressLabel, self.inlineAddressDetailsLabel, self.actionTitleLabel]) {
+    for (UILabel *label in @[self.hintLabel, self.addressLabel, self.inlineAddressDetailsLabel]) {
         label.textAlignment = Language.alignmentForCurrentLanguage;
         label.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
         [label setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     }
     self.textStack.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     BOOL expanded = UIContentSizeCategoryIsAccessibilityCategory(traits.preferredContentSizeCategory);
-    self.iconPlateWidthConstraint.constant = expanded ? 0 : PPSpaceXXL;
-    self.iconPlateView.hidden = expanded;
-
-    BOOL placementMatches =
-        self.inlineHeadingStack.superview == self.textStack &&
-        self.hintLabel.superview == self.inlineHeadingStack &&
-        (expanded ? (self.actionChipView.superview == self.textStack)
-                  : (self.actionChipView.superview == self.inlineHeadingStack));
-    if (!placementMatches) {
-        for (UIView *view in self.inlineHeadingStack.arrangedSubviews.copy) {
-            [self.inlineHeadingStack removeArrangedSubview:view];
-            [view removeFromSuperview];
-        }
-        [self.textStack removeArrangedSubview:self.actionChipView];
-        [self.actionChipView removeFromSuperview];
-        if (self.inlineHeadingStack.superview != self.textStack) {
-            [self.textStack insertArrangedSubview:self.inlineHeadingStack atIndex:0];
-        }
-        [self.inlineHeadingStack addArrangedSubview:self.hintLabel];
-        if (expanded) {
-            [self.textStack addArrangedSubview:self.actionChipView];
-        } else {
-            [self.inlineHeadingStack addArrangedSubview:self.actionChipView];
-        }
-    }
-    self.inlineHeadingStack.alignment = UIStackViewAlignmentCenter;
-    [self.hintLabel setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    self.iconPlateWidthConstraint.constant = PPSpaceXXXL * 2;
+    self.iconPlateView.hidden = expanded || !hasAddress;
     [self.hintLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [self.actionTitleLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [self setNeedsLayout];
 }
 
 - (void)pp_updateAccessibility
 {
     NSString *text = [self pp_hasSelectedAddress] ? self.addressText : [self pp_addressPlaceholderText];
+    if (self.inlineCheckout) {
+        text = PPDeliveryLine(@[self.hintLabel.text ?: @"", self.addressLabel.text ?: @"",
+                                self.inlineAddressDetailsLabel.text ?: @""], Language.isRTL ? @"، " : @", ");
+    }
     self.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", kLang(@"DeliverTo"), text];
     self.accessibilityHint = kLang(@"order_change_delivery_address");
     self.accessibilityValue = nil;
@@ -680,6 +719,9 @@ static UIColor *PPAddressPickerSecondaryTextColor(void)
     NSString *resolvedText = [addressText isKindOfClass:NSString.class] ? [addressText copy] : @"";
     if ([_addressText isEqualToString:resolvedText]) return;
     _addressText = resolvedText;
+    self.checkoutRecipient = nil;
+    self.checkoutRegion = nil;
+    self.checkoutStreet = nil;
     BOOL hasAddress = [self pp_hasSelectedAddress];
     NSString *displayText = hasAddress ? _addressText : [self pp_addressPlaceholderText];
     self.addressLabel.text = displayText;

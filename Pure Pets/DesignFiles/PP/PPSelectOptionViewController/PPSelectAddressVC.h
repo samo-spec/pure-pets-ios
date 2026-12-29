@@ -22,6 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) PPSelectOptionBlock onSelectOption;
 /// The same saved-address controls can also select a service visit location.
 @property (nonatomic, assign) BOOL usesServiceLocation;
+/// Opt in before presentation for the checkout-specific delivery sheet.
+@property (nonatomic, assign) BOOL checkoutPresentation;
 @property (nonatomic, copy, nullable) void (^onSelectedAddressDeleted)(NSString *addressID);
 
 - (instancetype)initWithCompletion:(PPSelectOptionBlock _Nullable)completion;

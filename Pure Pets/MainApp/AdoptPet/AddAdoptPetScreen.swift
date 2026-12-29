@@ -230,6 +230,10 @@ final class AddAdoptPetStore: ObservableObject {
     // Metadata
     let editingPet: AdoptPetModel?
     var isEditing: Bool { editingPet != nil }
+    var submissionTitle: String {
+        if let pet = editingPet, ["needs_changes", "rejected"].contains(pet.status) { return PPAdoptLang("adopt_owner_resubmit") }
+        return PPAdoptLang(isEditing ? "adopt_form_save_changes" : "adopt_form_publish_action")
+    }
     private var hasUserModifiedForm: Bool = false
     private var isHydrating: Bool = false
     // A create command must retain the same aggregate identity across an
@@ -246,6 +250,33 @@ final class AddAdoptPetStore: ObservableObject {
     // logout/account switch and cross an account boundary on the same device.
     private var draftOwnerUID: String
     private var draftPersistenceEnabled: Bool
+    private var signInForGuestDraft = false
+    private var authObserver: AuthStateDidChangeListenerHandle?
+    @Published private(set) var accountChanged = false
+    private(set) var savedStatusKey = "adopt_result_saved"
+
+    deinit {
+        if let authObserver { Auth.auth().removeStateDidChangeListener(authObserver) }
+    }
+
+    private func endEditingForAccountChange() {
+        guard !accountChanged else { return }
+        draftPersistenceEnabled = false
+        lockedSubmissionPayload = nil
+        showUnsavedChangesDialog = false
+        isSubmitting = false
+        accountChanged = true
+        mediaItems = []
+    }
+
+    private func canSubmit(as uid: String) -> Bool {
+        guard !accountChanged, draftOwnerUID == uid, PPCommunityService.customerUID == uid,
+              editingPet == nil || editingPet?.ownerID == uid else {
+            endEditingForAccountChange()
+            return false
+        }
+        return true
+    }
 
     // MARK: - Authentication Resolution Helpers
 
@@ -278,10 +309,15 @@ final class AddAdoptPetStore: ObservableObject {
     }
 
     func handleAuthStateRefresh() {
-        let currentUID = Self.resolvedCurrentUID()
-        guard !currentUID.isEmpty else { return }
-        if draftOwnerUID != currentUID {
-            migrateDraft(from: draftOwnerUID, to: currentUID)
+        guard !accountChanged else { return }
+        let currentUID = PPCommunityService.customerUID
+        if draftOwnerUID == "guest" {
+            guard currentUID == nil || signInForGuestDraft else { endEditingForAccountChange(); return }
+            return
+        }
+        guard currentUID == draftOwnerUID, editingPet == nil || editingPet?.ownerID == draftOwnerUID else {
+            endEditingForAccountChange()
+            return
         }
         draftPersistenceEnabled = true
         checkCommunityConfiguration()
@@ -290,9 +326,14 @@ final class AddAdoptPetStore: ObservableObject {
         }
     }
 
-    func migrateDraft(from oldUID: String, to newUID: String) {
+    private func migrateDraft(from oldUID: String, to newUID: String) {
         let trimmedNewUID = newUID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedNewUID.isEmpty, trimmedNewUID != oldUID else { return }
+        guard !accountChanged, signInForGuestDraft, !isEditing, oldUID == "guest", draftOwnerUID == oldUID,
+              !trimmedNewUID.isEmpty, trimmedNewUID != oldUID, PPCommunityService.customerUID == trimmedNewUID,
+              UserDefaults.standard.object(forKey: "\(draftPrefix).create.\(trimmedNewUID)") == nil else {
+            endEditingForAccountChange()
+            return
+        }
 
         let oldKey = (isEditing && editingPet?.documentID.isEmpty == false)
             ? "\(draftPrefix).edit.\(editingPet!.documentID).\(oldUID)"
@@ -334,15 +375,17 @@ final class AddAdoptPetStore: ObservableObject {
 
     func requestSignIn(completion: ((Bool) -> Void)? = nil) {
         persistDraft(showSuccessFeedback: false)
+        signInForGuestDraft = draftOwnerUID == "guest" && !isEditing
         let presenter = AppManager.sharedInstance().topViewController()
         PPPetAdViewerLegacyBridge.presentSignIn(from: presenter) { [weak self] signedIn in
             Task { @MainActor in
                 guard let self else { return }
-                if signedIn {
-                    let newUID = Self.resolvedCurrentUID()
-                    if !newUID.isEmpty {
+                defer { self.signInForGuestDraft = false }
+                if signedIn, let newUID = PPCommunityService.customerUID {
+                    if self.signInForGuestDraft {
                         self.migrateDraft(from: self.draftOwnerUID, to: newUID)
                     }
+                    guard self.canSubmit(as: newUID) else { completion?(false); return }
                     self.errorMessage = nil
                     self.handleAuthStateRefresh()
                     completion?(true)
@@ -395,7 +438,7 @@ final class AddAdoptPetStore: ObservableObject {
 
     init(pet: AdoptPetModel? = nil) {
         self.editingPet = pet
-        let currentUID = Self.resolvedCurrentUID()
+        let currentUID = PPCommunityService.customerUID ?? ""
         let hasUser = !currentUID.isEmpty
         self.draftOwnerUID = hasUser ? currentUID : "guest"
         self.draftPersistenceEnabled = true
@@ -432,13 +475,13 @@ final class AddAdoptPetStore: ObservableObject {
             }
             .store(in: &cancellables)
 
-        Auth.auth().addStateDidChangeListener { [weak self] _, user in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if let uid = user?.uid.trimmingCharacters(in: .whitespacesAndNewlines), !uid.isEmpty {
-                    self.handleAuthStateRefresh()
-                }
-            }
+        authObserver = Auth.auth().addStateDidChangeListener { [weak self] _, _ in
+            DispatchQueue.main.async { [weak self] in self?.handleAuthStateRefresh() }
+        }
+
+        if let pet, !hasUser || pet.ownerID != currentUID {
+            endEditingForAccountChange()
+            return
         }
 
         loadDomainData()
@@ -581,13 +624,10 @@ final class AddAdoptPetStore: ObservableObject {
             return
         }
 
-        var data = UserDefaults.standard.dictionary(forKey: draftDefaultsKey)
-        if data == nil && !isEditing && draftOwnerUID != "guest" {
-            let guestKey = "\(draftPrefix).create.guest"
-            if UserDefaults.standard.dictionary(forKey: guestKey) != nil {
-                migrateDraft(from: "guest", to: draftOwnerUID)
-                data = UserDefaults.standard.dictionary(forKey: draftDefaultsKey)
-            }
+        let data = UserDefaults.standard.dictionary(forKey: draftDefaultsKey)
+        if let pet = editingPet, let version = data?["listingVersion"] as? Int, version != pet.version {
+            hasSavedDraft = false
+            return
         }
 
         guard let data else {
@@ -709,7 +749,7 @@ final class AddAdoptPetStore: ObservableObject {
         showSuccessFeedback: Bool,
         submissionPayload: [String: Any]? = nil
     ) {
-        guard draftPersistenceEnabled else { return }
+        guard !accountChanged, draftPersistenceEnabled else { return }
         if let submissionPayload,
            JSONSerialization.isValidJSONObject(submissionPayload) {
             lockedSubmissionPayload = submissionPayload
@@ -723,6 +763,7 @@ final class AddAdoptPetStore: ObservableObject {
             "creationListingID": creationListingID,
             "timestamp": Date().timeIntervalSince1970
         ]
+        if let pet = editingPet { dict["listingVersion"] = pet.version }
         if let k = selectedKind { dict["kindID"] = k.id }
         if let b = selectedBreed { dict["breedID"] = b.id }
         if let c = selectedCity { dict["cityID"] = c.cityID }
@@ -909,6 +950,7 @@ final class AddAdoptPetStore: ObservableObject {
     // MARK: - Submit / Publish Flow
 
     func submitForm(completion: @escaping (Bool) -> Void) {
+        guard !accountChanged else { return }
         guard !isSubmitting, isCommunityAdoptionActive else { return }
         guard isFormReadyToSubmit else {
             AdoptHaptics.error()
@@ -946,15 +988,7 @@ final class AddAdoptPetStore: ObservableObject {
             return
         }
 
-        // If this draft was opened unpersisted/anonymously, bind it to the authenticated user now.
-        if draftOwnerUID != currentUID {
-            migrateDraft(from: draftOwnerUID, to: currentUID)
-            if creationListingID.isEmpty {
-                creationListingID = UUID().uuidString.lowercased()
-            }
-            UserDefaults.standard.set(creationListingID, forKey: creationIdentityDefaultsKey)
-            persistDraft(showSuccessFeedback: false)
-        }
+        guard canSubmit(as: currentUID) else { return }
 
         withAnimation(.easeInOut(duration: 0.25)) {
             isSubmitting = true
@@ -966,7 +1000,7 @@ final class AddAdoptPetStore: ObservableObject {
         let petID = editingPet?.petID.isEmpty == false ? editingPet!.petID : listingID
 
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, self.canSubmit(as: currentUID) else { return }
             do {
                 let payload: [String: Any]
                 if let lockedSubmissionPayload = self.lockedSubmissionPayload {
@@ -993,6 +1027,7 @@ final class AddAdoptPetStore: ObservableObject {
                             contextType: "adoption_listing",
                             contextID: listingID
                         )
+                        guard self.canSubmit(as: currentUID) else { return }
                         guard media.assetIDs.count == pendingMedia.count else { throw PPCommunityError.invalidResponse }
                         for (offset, pending) in pendingMedia.enumerated() {
                             self.mediaItems[pending.index].assetID = media.assetIDs[offset]
@@ -1052,13 +1087,24 @@ final class AddAdoptPetStore: ObservableObject {
                 }
 
                 self.submissionStepText = self.isEditing ? PPAdoptLang("adopt_form_saving_changes") : PPAdoptLang("adopt_form_publishing_listing")
+                guard self.canSubmit(as: currentUID) else { return }
+                let result: [String: Any]
                 if self.isEditing {
-                    _ = try await PPCommunityService.shared.updateAdoptionListing(payload: payload)
+                    result = try await PPCommunityService.shared.updateAdoptionListing(payload: payload)
                 } else {
-                    _ = try await PPCommunityService.shared.submitAdoptionListing(payload: payload)
+                    result = try await PPCommunityService.shared.submitAdoptionListing(payload: payload)
+                }
+                guard self.canSubmit(as: currentUID) else { return }
+                guard result["listingId"] as? String == listingID, result["ok"] as? Bool == true,
+                      let status = result["status"] as? String else { throw PPCommunityError.invalidResponse }
+                switch status {
+                case "pending_review": self.savedStatusKey = "adopt_result_review"
+                case "published": self.savedStatusKey = "adopt_result_live"
+                default: self.savedStatusKey = "adopt_result_saved"
                 }
                 self.handlePersistenceResult(success: true, error: nil, completion: completion)
             } catch {
+                guard self.canSubmit(as: currentUID) else { return }
                 self.handlePersistenceResult(success: false, error: error, completion: completion)
             }
         }
@@ -1083,7 +1129,26 @@ final class AddAdoptPetStore: ObservableObject {
 
 // MARK: - Root Container (Adaptive Routing)
 
+private struct AdoptionCorrectionNote: View {
+    let pet: AdoptPetModel?
+    var body: some View {
+        if let pet, pet.status == "needs_changes", !pet.listingCorrection.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(PPAdoptLang("adopt_owner_changes"))
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Text(verbatim: pet.listingCorrection).font(.body).textSelection(.enabled)
+            }
+            .foregroundStyle(AdoptFormChrome.primaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(AdoptFormChrome.surface, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+}
+
 struct AddAdoptPetScreen: View {
+    @State private var showingResult = false
     @StateObject private var store: AddAdoptPetStore
     @State private var isRTL: Bool = Language.isRTL()
 
@@ -1112,10 +1177,27 @@ struct AddAdoptPetScreen: View {
             studioAtmosphere
                 .ignoresSafeArea()
 
-            if isPad {
-                iPadAddAdoptPetCockpit(store: store, onDismiss: handleDismissRequest, onSuccess: onSuccess)
+            if store.accountChanged {
+                Text(PPAdoptLang("adopt_account_changed")).padding().onAppear(perform: onDismiss)
+            } else if showingResult {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(store.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                        Text(PPAdoptLang(store.savedStatusKey)).font(.body)
+                        Button(action: onSuccess) {
+                            Text(PPAdoptLang("adopt_result_done")).frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: 490, alignment: .leading)
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
+                }
+                .onAppear { UIAccessibility.post(notification: .announcement, argument: PPAdoptLang(store.savedStatusKey)) }
+            } else if isPad {
+                iPadAddAdoptPetCockpit(store: store, onDismiss: handleDismissRequest, onSuccess: { showingResult = true })
             } else {
-                iPhoneAddAdoptPetDeck(store: store, onDismiss: handleDismissRequest, onSuccess: onSuccess)
+                iPhoneAddAdoptPetDeck(store: store, onDismiss: handleDismissRequest, onSuccess: { showingResult = true })
             }
 
             // Submitting State Veil
@@ -1126,7 +1208,7 @@ struct AddAdoptPetScreen: View {
             }
 
             // Draft Restored Banner
-            if store.showDraftRestoredBanner {
+            if store.showDraftRestoredBanner && !store.accountChanged && !showingResult {
                 draftRestoredToast
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(100)
@@ -1483,6 +1565,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                         communityUnavailableNoticeCard(notice)
                     }
 
+                    AdoptionCorrectionNote(pet: store.editingPet)
                     adoptComposerWorkspace
 
                     // The safe-area dock reserves its own height.
@@ -2295,7 +2378,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                             .font(.system(size: 16, weight: .semibold))
                     }
 
-                    Text(store.isEditing ? PPAdoptLang("adopt_form_save_changes") : PPAdoptLang("adopt_form_publish_action"))
+                    Text(store.submissionTitle)
                         .font(AdoptFont.bold(16, relativeTo: .headline))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -2310,7 +2393,7 @@ private struct iPhoneAddAdoptPetDeck: View {
             }
             .buttonStyle(AdoptPressStyle())
             .disabled(store.isSubmitting || !store.isCommunityAdoptionActive)
-            .accessibilityLabel(store.isEditing ? PPAdoptLang("adopt_form_save_changes") : PPAdoptLang("adopt_form_publish_action"))
+            .accessibilityLabel(store.submissionTitle)
             .accessibilityHint(PPAdoptLang("ad_publish_accessibility_hint"))
             .accessibilityIdentifier("adoptPet.publishButton")
         }
@@ -2375,6 +2458,7 @@ private struct iPadAddAdoptPetCockpit: View {
                 // RIGHT COLUMN (58%): Structured Intake Studio Deck
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 22) {
+                        AdoptionCorrectionNote(pet: store.editingPet)
                         if let notice = store.communityNotice {
                             communityUnavailableNoticeCard(notice)
                         }
@@ -2618,7 +2702,7 @@ private struct iPadAddAdoptPetCockpit: View {
                             Image(systemName: store.isEditing ? "checkmark.circle.fill" : "paperplane.fill")
                                 .font(.system(size: 14, weight: .bold))
                         }
-                        Text(store.isEditing ? PPAdoptLang("adopt_form_save_changes") : PPAdoptLang("adopt_form_publish_action"))
+                        Text(store.submissionTitle)
                             .font(AdoptFont.bold(14))
                     }
                     .foregroundColor(.white)

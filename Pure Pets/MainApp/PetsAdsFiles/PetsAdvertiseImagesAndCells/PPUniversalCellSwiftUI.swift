@@ -4259,9 +4259,12 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private func foodInformation(showsAction: Bool) -> some View {
-        return VStack(alignment: .leading, spacing: 8) {
+        // The saved grid owns its action row. Keep pack, price and stock
+        // together without tightening the spacing at accessibility sizes.
+        let compact = store.context == .savedForLater && !dynamicTypeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             scopedCardNavigationTarget(
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: compact ? 4 : 6) {
                     commerceIdentity
                     foodPurchaseInformation
                 }
@@ -5961,15 +5964,22 @@ private struct PPUniversalCardRenderer: View {
             store.isOutOfStock && store.notifySucceeded
     }
 
+    private var savedActionTint: Color {
+        // Match the saved-items section without changing shopping controls elsewhere.
+        colorScheme == .dark
+            ? Color(red: 0.48, green: 0.83, blue: 0.78)
+            : Color(red: 0.10, green: 0.39, blue: 0.36)
+    }
+
     private var commerceActionLabel: some View {
         PPUniversalActionLabel(
             title: primaryActionTitle,
             symbol: primaryActionIcon,
             height: homeCartActionHeight,
             busy: store.isNotifyInFlight || store.isSavedForLaterMoveInFlight,
-            filled: store.requiresVariantSelection ||
-                (store.context == .savedForLater && store.model.availability?.tone == .available),
-            success: stockAlertSaved
+            filled: store.requiresVariantSelection,
+            success: stockAlertSaved,
+            savedTint: store.context == .savedForLater ? savedActionTint : nil
         )
         .frame(height: homeCartActionHeight)
     }
@@ -8376,6 +8386,7 @@ private struct PPUniversalActionLabel: View {
     var failed = false
     var filled = false
     var success = false
+    var savedTint: Color? = nil
     @Environment(\.isEnabled) private var enabled
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -8407,18 +8418,18 @@ private struct PPUniversalActionLabel: View {
     private var text: some View {
         Text(verbatim: title)
             .font(.custom("Beiruti-Bold", size: 16, relativeTo: .callout))
-            .foregroundColor(enabled || busy || success ? .ppTextPrimary : .ppTextSecondary)
+            .foregroundColor(enabled || busy || success ? (savedTint ?? .ppTextPrimary) : .ppTextSecondary)
     }
 
     private var key: some View {
         Group {
             if busy && !reduceMotion {
-                ProgressView().tint(Color.ppTextPrimary)
+                ProgressView().tint(savedTint ?? Color.ppTextPrimary)
             } else {
                 Image(systemName: busy ? "hourglass" : symbol)
                     .font(.system(size: typeSize.isAccessibilitySize ? 20 : 16, weight: .semibold))
                     .foregroundStyle(filled && enabled ? Color.white :
-                        (failed ? Color.ppError : (success ? Color.ppSuccess : Color.ppTextPrimary)))
+                        (failed ? Color.ppError : (success ? Color.ppSuccess : (savedTint ?? Color.ppTextPrimary))))
             }
         }
         .frame(width: 36, height: min(36, height - 6))

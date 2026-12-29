@@ -29,6 +29,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) NSInteger cityID;
 @property (nonatomic, copy) NSString *details;
 @property (nonatomic, copy) NSString *adoptionReason;
+/// Owner-only instructions. Never include in a public listing or write payload.
+@property (nonatomic, copy, readonly) NSString *listingCorrection;
 @property (nonatomic, strong) NSArray<NSString *> *imageURLs;
 @property (nonatomic, copy, nullable) NSArray<NSDictionary *> *imageMeta;
 @property (nonatomic, strong) NSDate *createdAt;

@@ -3214,28 +3214,43 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         }
     }
 
+    // Local to the original shop window. The header, discovery links and
+    // alternate hero keep their normal semantic colors.
+    private var warmShopPanel: Bool {
+        style == .shopWindow && scheme == .dark && contrast != .increased
+    }
+
+    private var panelAccentInk: Color {
+        warmShopPanel ? Color(hex: 0xFFBDD1) : primaryAccentInk
+    }
+
+    private var panelDetailInk: Color {
+        warmShopPanel ? Color(hex: 0xFFDED2) : secondaryInk
+    }
+
     private var shopWindow: some View {
         VStack(alignment: .leading, spacing: 0) {
             companionHeading
                 .padding(.horizontal, primaryTextInset)
                 .padding(.vertical, hasPet ? 16 : PPSpace.md)
-            primaryAction
-                .padding(.top, 24)
-                .background {
-                    if contrast != .increased {
-                        LinearGradient(
-                            colors: scheme == .dark
-                                ? [Color(hex: 0x49312C), Color(hex: 0x2C2126)]
-                                : [Color(hex: 0xFAD7B9), Color(hex: 0xFFF5E5)],
-                            startPoint: .topTrailing, endPoint: .bottomLeading
-                        )
-                    }
+            // The awning occupies its own row and stays put when the action
+            // changes from a placeholder to an order or expands its steps.
+            VStack(alignment: .leading, spacing: 0) {
+                HomeShopWindowAwning()
+                primaryAction
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .background {
+                if contrast != .increased {
+                    LinearGradient(
+                        colors: scheme == .dark
+                            ? [Color(hex: 0x74453E), Color(hex: 0x4F303A)]
+                            : [Color(hex: 0xFAD7B9), Color(hex: 0xFFF5E5)],
+                        startPoint: .topTrailing, endPoint: .bottomLeading
+                    )
                 }
-                .overlay(alignment: .top) {
-                    HomeShopWindowAwning(motionAllowed: statusMotionAllowed)
-                        .frame(height: 24)
-                }
-                .clipped()
+            }
             if !signedIn && !categories.isEmpty {
                 guestCategoryBrowser
             }
@@ -3808,11 +3823,11 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
                 Image(systemName: "shippingbox")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(primaryAccentInk)
+                    .foregroundStyle(panelAccentInk)
                     .accessibilityHidden(true)
                 Text(verbatim: reference)
                     .font(HomeFont.medium(15))
-                    .foregroundStyle(secondaryInk)
+                    .foregroundStyle(panelDetailInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
             primaryHeadlineBlock(headline, explanation: order.includesReview ? nil : order.statusHint, isOrder: true)
@@ -3839,7 +3854,10 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                     if style == .shopWindow && useSideIllustration {
                         Image(systemName: "shippingbox.fill")
                             .symbolRenderingMode(.palette)
-                            .foregroundStyle(Color(hex: 0xB15B36), Color(hex: 0xE59959))
+                            .foregroundStyle(
+                                Color(hex: scheme == .dark ? 0xFFC594 : 0xB15B36),
+                                Color(hex: scheme == .dark ? 0xFFE2BD : 0xE59959)
+                            )
                             .font(.system(size: 48, weight: .medium))
                             .rotationEffect(.degrees(direction == .rightToLeft ? -9 : 9))
                             .accessibilityHidden(true)
@@ -3875,12 +3893,12 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 let row = rows[index]
                 if row.hasPrefix(revised + "  ") {
                     let amount = String(row.dropFirst(revised.count + 2))
-                    (Text(verbatim: revised + "  ").font(HomeFont.medium(15)).foregroundColor(secondaryInk)
+                    (Text(verbatim: revised + "  ").font(HomeFont.medium(15)).foregroundColor(panelDetailInk)
                         + Text(verbatim: HomeModelAdapter.isolated(amount)).font(HomeFont.bold(17)).foregroundColor(.ppTextPrimary))
                 } else {
                     Text(verbatim: row)
                         .font(HomeFont.medium(15))
-                        .foregroundStyle(secondaryInk)
+                        .foregroundStyle(panelDetailInk)
                 }
             }
         }
@@ -3901,10 +3919,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     private func orderFooter(_ order: HomeOrderModel, journey: Journey, dial: Bool) -> some View {
         let normalizedStatus = journey.steps[journey.current].key
         let isRunningOrder = normalizedStatus != "delivered" && normalizedStatus != "completed"
-        let railAccent: Color = isRunningOrder
-            ? .ppPrimary
-            : Color(uiColor: PPOrderStatusAccentColorForKey(order.statusKey))
-        let railForeground: Color = isRunningOrder ? .ppPrimary : secondaryInk
+        let (railAccent, railForeground) = orderRailColors(for: order, isRunningOrder: isRunningOrder)
         let state = expansionTitle(expandedOrderID == order.id)
         return Button { toggleOrder(order) } label: {
             VStack(spacing: PPSpace.sm) {
@@ -3935,7 +3950,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                     Image(systemName: expandedOrderID == order.id ? "chevron.up" : "chevron.down")
                         .font(.caption.weight(.semibold))
                 }
-                .foregroundStyle(isRunningOrder ? primaryAccentInk : secondaryInk)
+                .foregroundStyle(isRunningOrder ? panelAccentInk : panelDetailInk)
             }
             .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget)
             .contentShape(Rectangle())
@@ -3945,6 +3960,20 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .accessibilityLabel(Text(verbatim: copy("home_living_order_progress", "Order progress")))
         .accessibilityValue(Text(verbatim: [journey.stage, state].joined(separator: ", ")))
         .accessibilityIdentifier("home.hero.orderProgress")
+    }
+
+    // Keep the compact rail and the wide dial in sync. Terminal markers
+    // continue to use the order's own status color.
+    private func orderRailColors(for order: HomeOrderModel, isRunningOrder: Bool) -> (Color, Color) {
+        if warmShopPanel && isRunningOrder {
+            let rose = Color(hex: 0xFF9EB8)
+            return (rose, rose)
+        }
+        let railAccent: Color = isRunningOrder
+            ? .ppPrimary
+            : Color(uiColor: PPOrderStatusAccentColorForKey(order.statusKey))
+        let railForeground: Color = isRunningOrder ? .ppPrimary : secondaryInk
+        return (railAccent, railForeground)
     }
 
     private func orderSteps(_ journey: Journey) -> some View {
@@ -3957,14 +3986,14 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                     ZStack {
                         VStack(spacing: 0) {
                             Rectangle().fill(index == 0 ? Color.clear :
-                                (index <= journey.current ? primaryAccentInk : Color.ppSurfaceBorder))
+                                (index <= journey.current ? panelAccentInk : Color.ppSurfaceBorder))
                             Rectangle().fill(index == journey.steps.count - 1 ? Color.clear :
-                                (index < journey.current ? primaryAccentInk : Color.ppSurfaceBorder))
+                                (index < journey.current ? panelAccentInk : Color.ppSurfaceBorder))
                         }
                         .frame(width: 1.5)
                         Image(systemName: current ? "circle.inset.filled" : (index < journey.current ? "checkmark.circle.fill" : "circle"))
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(index <= journey.current ? primaryAccentInk : secondaryInk)
+                            .foregroundStyle(index <= journey.current ? panelAccentInk : secondaryInk)
                             .background(Color.ppSecondarySurface, in: Circle())
                     }
                     .frame(width: 18)
@@ -4000,6 +4029,12 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     ) -> some View {
         let care = action == .care
         let tint = care ? careInk : primaryAccentInk
+        // Keep the semantic surface tint subtle and brighten just the ink.
+        let ink: Color = {
+            guard warmShopPanel else { return tint }
+            guard care else { return panelAccentInk }
+            return reminderTiming == .datePassed ? Color(hex: 0xFFC594) : Color(hex: 0xA7E2E0)
+        }()
         let name = care ? (reminderParts?.name ?? detail ?? title) : title
         let timing = care ? reminderParts?.time : detail
         let icon = care ? (reminderTiming == .datePassed ? "clock" : "calendar") : "cart"
@@ -4007,14 +4042,14 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             VStack(alignment: .leading, spacing: PPSpace.xs) {
                 Text(verbatim: care ? title : copy("Cart", "Cart"))
                     .font(HomeFont.semiBold(17))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(ink)
                 Text(verbatim: name)
                     .font(HomeFont.bold(25))
                     .foregroundStyle(Color.ppTextPrimary)
                 if let timing, !timing.isEmpty {
                     Text(verbatim: timing)
                         .font(HomeFont.medium(18))
-                        .foregroundStyle(secondaryInk)
+                        .foregroundStyle(panelDetailInk)
                 }
                 primaryRouteLabel(actionTitle, action: action)
                     .padding(.top, PPSpace.md)
@@ -4024,7 +4059,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             if useSideIllustration {
                 Image(systemName: icon)
                     .font(.system(size: 37, weight: .regular))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(ink)
                     .frame(width: 92, height: 92)
                     .background(tint.opacity(scheme == .dark ? 0.18 : 0.08), in: Circle())
                     .accessibilityHidden(true)
@@ -4102,6 +4137,14 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .padding(.vertical, PPSpace.sm)
         .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 46)
         .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            if warmShopPanel {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(panelAccentInk, lineWidth: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     private func primaryRouteSymbol(_ action: HomeLivingCompanionAction) -> String {
@@ -4133,11 +4176,14 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             Text(verbatim: headline)
                 .font(HomeFont.bold(isOrder ? 25 : 23))
                 .foregroundStyle(Color.ppTextPrimary)
-                .modifier(HomePassportStatusTransition(value: headline, enabled: statusMotionAllowed && isOrder))
+                .modifier(HomePassportStatusTransition(
+                    value: headline, enabled: statusMotionAllowed && isOrder,
+                    keepMounted: style == .shopWindow && isOrder
+                ))
             if let explanation, !explanation.isEmpty {
                 Text(verbatim: explanation)
                     .font(HomeFont.medium(16))
-                    .foregroundStyle(secondaryInk)
+                    .foregroundStyle(panelDetailInk)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -4498,13 +4544,21 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 private struct HomePassportStatusTransition: ViewModifier {
     let value: String
     let enabled: Bool
+    let keepMounted: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 16.0, *), enabled {
+        // Scrolling pauses the crossfade without replacing the shop-window label.
+        if #available(iOS 16.0, *), enabled || keepMounted {
             content
                 .contentTransition(.opacity)
                 .animation(.easeInOut(duration: 0.18), value: value)
+                .transaction { transaction in
+                    if !enabled {
+                        transaction.animation = nil
+                        transaction.disablesAnimations = true
+                    }
+                }
         } else {
             content
         }

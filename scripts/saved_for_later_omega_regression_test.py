@@ -19,9 +19,20 @@ class SavedForLaterOmegaRegressionTests(unittest.TestCase):
     def test_card_has_authoritative_pending_state_and_real_spinner(self):
         self.assertIn('setSavedForLaterActionState:(NSString * _Nullable)operation blocked:(BOOL)blocked', HEADER)
         self.assertIn('@Published var savedForLaterPendingOperation: String?', CELL)
-        self.assertIn('guard !isSavedForLaterActionBlocked else { return }', CELL)
-        self.assertIn('isProcessing: store.isNotifyInFlight || store.isSavedForLaterMoveInFlight', CELL)
-        self.assertIn('.disabled(store.isNotifyInFlight || store.isSavedForLaterActionBlocked)', CELL)
+        handler = section(CELL, 'func handlePrimaryAction() {', 'if !model.usesQuantityControl')
+        gate = 'guard !isSavedForLaterActionBlocked, !isSavedForLaterMoveInFlight else { return }'
+        self.assertLess(handler.index(gate), handler.index('moveHandler(model)'))
+        self.assertLess(handler.index(gate), handler.index('ppUniversalCell_tapMove'))
+        label = section(CELL, 'private var commerceActionLabel:', 'private var standardPrimaryAction:')
+        self.assertIn('busy: store.isNotifyInFlight || store.isSavedForLaterMoveInFlight', label)
+        self.assertIn('savedTint: store.context == .savedForLater ? savedActionTint : nil', label)
+        action = section(CELL, 'private var standardPrimaryAction:', 'private var standardPrimaryActionLabel:')
+        for flag in ('store.isNotifyInFlight', 'store.isSavedForLaterMoveInFlight', 'store.isSavedForLaterActionBlocked'):
+            self.assertIn(flag, action.split('.disabled(', 1)[1].split(')', 1)[0])
+        progress = section(CELL, 'private struct PPUniversalActionLabel:', 'private struct PPUniversalCartControl:')
+        self.assertIn('if busy && !reduceMotion', progress)
+        self.assertIn('ProgressView()', progress)
+        self.assertIn('busy ? "hourglass"', progress)
         self.assertIn('setSavedForLaterActionState(_ operation: String?, blocked: Bool)', CELL)
 
     def test_one_item_pending_refresh_does_not_rebuild_the_grid(self):

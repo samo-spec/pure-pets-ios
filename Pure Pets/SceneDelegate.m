@@ -443,6 +443,36 @@ willConnectToSession:(UISceneSession *)session
         [PPHUD showError:kLang(@"community_application_unavailable")];
         return;
     }
+    if (!route.length && [[PPSceneFirstScalarForKeys(data, @[@"route"]) lowercaseString] isEqual:@"community/activity"]) {
+        route = @"community/activity";
+    }
+    if ([route isEqual:@"community/activity"]) {
+        NSString *kind = @"", *action = @"", *listingID = @"", *recipient = @"";
+        for (NSDictionary *layer in @[safeUserInfo, meta, data]) {
+            if (!kind.length) kind = PPSceneFirstScalarForKeys(layer, @[@"targetType"]);
+            if (!action.length) action = PPSceneFirstScalarForKeys(layer, @[@"action"]);
+            if (!listingID.length) listingID = PPSceneFirstScalarForKeys(layer, @[@"targetId"]);
+            if (!recipient.length) recipient = PPSceneFirstScalarForKeys(layer, @[@"targetUid", @"targetUserID"]);
+        }
+        if ([kind isEqual:@"adoption_listing"] && [action isEqual:@"request_changes"]) {
+            FIRUser *viewer = [FIRAuth auth].currentUser;
+            if (!viewer || viewer.isAnonymous || (recipient.length && ![viewer.uid isEqual:recipient]) ||
+                !listingID.length || listingID.length > 220 || [listingID containsString:@"/"]) return;
+            PPCommunityViewController *controller = [PPCommunityViewController new];
+            controller.initialRoute = route;
+            controller.initialRecipientUID = viewer.uid;
+            controller.initialCorrectionID = listingID;
+            NSString *owner = viewer.uid;
+            __weak typeof(self) weakSelf = self;
+            controller.onAdoptionCasePresented = ^{
+                if (notificationID.length && [[FIRAuth auth].currentUser.uid isEqual:owner]) {
+                    [weakSelf pp_acknowledgeNotificationID:notificationID];
+                }
+            };
+            [self pp_presentCommunityController:controller];
+            return;
+        }
+    }
     if ([route isEqual:@"community/adoption/application"]) {
         if (!applicationID.length) applicationID = PPSceneFirstScalarForKeys(data, @[@"applicationId", @"applicationID"]);
         if (!applicationID.length && [contextType isEqual:@"adoption_application"]) applicationID = contextID;
@@ -450,7 +480,8 @@ willConnectToSession:(UISceneSession *)session
         if (!target.length) target = PPSceneFirstScalarForKeys(meta, @[@"targetUid", @"targetUserID"]);
         if (!target.length) target = PPSceneFirstScalarForKeys(data, @[@"targetUid", @"targetUserID"]);
         FIRUser *user = [FIRAuth auth].currentUser;
-        if ((caseChat && (!target.length || !applicationID.length)) ||
+        if (!applicationID.length || (caseChat && !target.length) ||
+            ([contextType isEqual:@"adoption_application"] && contextID.length && ![contextID isEqual:applicationID]) ||
             (target.length && user && !user.isAnonymous && ![user.uid isEqualToString:target])) {
             [PPHUD showError:kLang(@"community_application_unavailable")];
             return;
@@ -460,8 +491,16 @@ willConnectToSession:(UISceneSession *)session
         controller.initialRoute = route;
         controller.initialApplicationID = applicationID;
         controller.initialRecipientUID = target;
+        if (target.length && notificationID.length) {
+            __weak typeof(self) weakSelf = self;
+            controller.onAdoptionCasePresented = ^{
+                FIRUser *viewer = [FIRAuth auth].currentUser;
+                if (viewer && !viewer.isAnonymous && [target isEqualToString:viewer.uid]) {
+                    [weakSelf pp_acknowledgeNotificationID:notificationID];
+                }
+            };
+        }
         [self pp_presentCommunityController:controller];
-        if (user && !user.isAnonymous && [target isEqualToString:user.uid]) [self pp_acknowledgeNotificationID:notificationID];
         return;
     }
 

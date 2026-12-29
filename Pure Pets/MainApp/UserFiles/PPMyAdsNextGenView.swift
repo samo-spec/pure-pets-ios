@@ -242,6 +242,14 @@ public final class PPMyAdsStore: ObservableObject {
     private var reloadAfterCurrent = false
     private var loadGeneration = UUID()
     private var loadedUserID = ""
+    private var freshAdoptions = false
+
+    fileprivate func canUseListing(_ item: PPMyAdsUnifiedItem) -> Bool {
+        guard !isRefreshing, !isLoading, busyItemID == nil else { return false }
+        if !item.isAdoption { return errorMessage == nil }
+        return freshAdoptions && PPCommunityService.customerUID == loadedUserID &&
+            item.rawAdopt?.ownerID == loadedUserID
+    }
     private var loadCompletions: [() -> Void] = []
     @Published public var isArabic: Bool = true
 
@@ -285,6 +293,7 @@ public final class PPMyAdsStore: ObservableObject {
         if let completion { loadCompletions.append(completion) }
         if loadedUserID != currentUserID {
             loadedUserID = currentUserID
+            freshAdoptions = false
             loadGeneration = UUID()
             loadInFlight = false
             reloadAfterCurrent = false
@@ -351,6 +360,7 @@ public final class PPMyAdsStore: ObservableObject {
                 self.errorMessage = loc("myads_sign_in_required")
                 return
             }
+            self.freshAdoptions = adoptError == nil
             self.errorMessage = adError != nil || adoptError != nil ? loc("myads_load_failed") : nil
 
             // Preserve last known successful source independently on partial failure.
@@ -517,7 +527,7 @@ public final class PPMyAdsStore: ObservableObject {
     // MARK: - Actions
 
     fileprivate func performMutation(_ action: PPMyAdsMutation, expected: PPMyAdsUnifiedItem) {
-        guard busyItemID == nil, !isLoading, !isRefreshing, errorMessage == nil,
+        guard canUseListing(expected),
               !loadedUserID.isEmpty,
               (UserManager.shared().currentUser?.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == loadedUserID,
               let item = items.first(where: { $0.id == expected.id }),
@@ -869,6 +879,13 @@ struct PPMyAdsCardView: View {
             .padding(.vertical, 4)
             .background(item.status.badgeBgColor, in: RoundedRectangle(cornerRadius: PPCorner.verysmall, style: .continuous))
 
+            if item.isAdoption, item.status == .needsChanges,
+               let correction = item.rawAdopt?.listingCorrection, !correction.isEmpty {
+                Text(verbatim: correction)
+                    .font(PPMyAdsFont.regular(size: 15, relativeTo: .body))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(item.title.isEmpty ? loc("myads_untitled") : item.title)
                 .font(PPMyAdsFont.bold(size: 21, relativeTo: .headline))
                 .foregroundStyle(Color.ppTextPrimary)
@@ -1361,7 +1378,7 @@ public struct PPMyAdsNextGenView: View {
                                     PPMyAdsCardView(
                                         item: item,
                                         isBusy: store.busyItemID == item.id,
-                                        actionsLocked: store.busyItemID != nil || store.isRefreshing || store.errorMessage != nil,
+                                        actionsLocked: !store.canUseListing(item),
                                         onDetails: { perform(.details(item)) },
                                         onEdit: { perform(.edit(item)) },
                                         onShare: { perform(.share(item)) },
@@ -1466,14 +1483,14 @@ public struct PPMyAdsNextGenView: View {
             else if let pet = current.rawAdopt { onOpenAdoptDetail?(pet) }
         case .edit(let item):
             guard let current = store.items.first(where: { $0.id == item.id }), current.canEdit,
-                  store.busyItemID == nil, store.errorMessage == nil else {
+                  store.canUseListing(current) else {
                 store.actionError = loc("myads_action_refresh_required"); return
             }
             if let ad = current.rawAd { onEditAd?(ad) }
             else if let pet = current.rawAdopt { onEditAdopt?(pet) }
         case .share(let item):
             guard let current = store.items.first(where: { $0.id == item.id }), current.canShare,
-                  store.busyItemID == nil, store.errorMessage == nil else {
+                  store.canUseListing(current) else {
                 store.actionError = loc("myads_action_refresh_required"); return
             }
             if let ad = current.rawAd { onShareItem?(ad) }
@@ -1614,7 +1631,8 @@ public final class PPMyAdsNextGenHostingController: UIViewController, AddNewAdDe
                     return
                 }
                 let controller = AddAdoptPetHostingController(pet: pet, onDismiss: nil, onSuccess: { [weak self] in
-                    self?.store.loadData(silent: false)
+                    guard let self, let form = self.presentedViewController as? AddAdoptPetHostingController else { return }
+                    form.dismiss(animated: true) { [weak self] in self?.store.loadData(silent: false) }
                 })
                 self.present(controller, animated: true)
             },
@@ -1638,7 +1656,8 @@ public final class PPMyAdsNextGenHostingController: UIViewController, AddNewAdDe
                     return
                 }
                 let controller = AddAdoptPetHostingController(pet: nil, onDismiss: nil, onSuccess: { [weak self] in
-                    self?.store.loadData(silent: false)
+                    guard let self, let form = self.presentedViewController as? AddAdoptPetHostingController else { return }
+                    form.dismiss(animated: true) { [weak self] in self?.store.loadData(silent: false) }
                 })
                 self.present(controller, animated: true)
             },

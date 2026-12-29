@@ -9912,41 +9912,37 @@ struct HomeCareBandOrganicTransitionBackground: View {
 
 @available(iOS 15.0, *)
 struct HomeShopWindowAwning: View {
-    let motionAllowed: Bool
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var settled = false
 
     var body: some View {
-        let entering = motionAllowed && !reduceMotion && !settled
-        let cream = Color(hex: scheme == .dark ? 0x764849 : 0xFFF5DC)
-        let peach = Color(hex: scheme == .dark ? 0xA64752 : 0xF5AC88)
-        Canvas { context, size in
-            context.scaleBy(x: size.width / 390, y: size.height / 28)
+        let cream = Color(hex: scheme == .dark ? 0xFFE2BD : 0xFFF5DC)
+        let peach = Color(hex: scheme == .dark ? 0xE99372 : 0xF5AC88)
+        HStack(spacing: 0) {
+            ForEach(0..<13, id: \.self) { index in
+                Scallop().fill(index.isMultiple(of: 2) ? cream : peach)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: PPSpace.xl)
+        .shadow(color: Color(hex: 0xA4673B).opacity(0.10), radius: 1, y: 2)
+        .transaction { $0.animation = nil }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The original 30 × 28 design reserves its last four units for the shadow.
+    private struct Scallop: Shape {
+        func path(in rect: CGRect) -> Path {
             var stripe = Path()
             stripe.move(to: .zero)
             stripe.addLine(to: CGPoint(x: 30, y: 0))
             stripe.addArc(center: CGPoint(x: 15, y: 9), radius: 15,
                           startAngle: .zero, endAngle: .degrees(180), clockwise: false)
             stripe.closeSubpath()
-            for index in 0..<13 {
-                context.fill(stripe, with: .color(index.isMultiple(of: 2) ? cream : peach))
-                context.translateBy(x: 30, y: 0)
-            }
+            let transform = CGAffineTransform(translationX: rect.minX, y: rect.minY)
+                .scaledBy(x: rect.width / 30, y: rect.height / 28)
+            return stripe.applying(transform)
         }
-        // Keep every scallop visible even when Home enables motion after first layout.
-        .shadow(color: Color(hex: 0xA4673B).opacity(0.10), radius: 1, y: entering ? 0 : 2)
-        .clipped()
-        .onAppear { arriveIfReady() }
-        .onChange(of: motionAllowed) { _ in arriveIfReady() }
-        .transaction { if !motionAllowed || reduceMotion { $0.animation = nil } }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func arriveIfReady() {
-        guard motionAllowed, !reduceMotion, !settled else { return }
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.83)) { settled = true }
     }
 }
 

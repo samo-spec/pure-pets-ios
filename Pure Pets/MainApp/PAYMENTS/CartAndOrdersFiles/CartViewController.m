@@ -12,6 +12,7 @@
 #import "CartManager.h"
 #import "PPSaveForLaterManager.h"
 #import "PPCartCalculator.h"
+#import "UIImageView+YYWebImage.h"
 #import "PPOrderManager.h"
 #import "PPSPinnerView.h"
 #import "PetAccessoryManager.h"
@@ -58,13 +59,7 @@ static NSString *const kPPCartTableCellIdentifier = @"PPCartTableCell";
 static NSString *const kPPCartSavedDockCellIdentifier = @"PPCartSavedDockCell";
 static NSString *const kPPCartSavedGridCellIdentifier = @"PPCartSavedGridCell";
 static CGFloat const kCartScreenHorizontalInset = 16.0;
-static CGFloat const kCartFloatingSummaryBottomInset = 12.0;
-static CGFloat const kCartHeaderExpandedHeight = 232.0;
-static CGFloat const kCartHeaderCollapsedHeight = 76.0;
-static CGFloat const kCartHeaderTopInset = 8.0;
-static CGFloat const kCartHeaderTableSpacing = 18.0;
 static CGFloat const kCartTableBottomInset = 16.0;
-static CGFloat const kCartHeaderStretchLimit = 34.0;
 static NSTimeInterval const kPPSavedDockMorphDuration = 0.30;
 static NSTimeInterval const kPPSavedRowRevealDuration = 0.28;
 static NSTimeInterval const kPPSavedTransferAnticipationDuration = 0.0;
@@ -1068,6 +1063,183 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 @end
 
+#pragma mark - Shared cart sheet composition
+
+static UILabel *PPCartText(NSString *value, CGFloat size, UIFontTextStyle style, BOOL emphasis)
+{
+    UILabel *label = [UILabel new];
+    label.text = value;
+    label.textAlignment = Language.alignmentForCurrentLanguage;
+    label.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    label.numberOfLines = 0;
+    label.adjustsFontForContentSizeCategory = YES;
+    label.font = PPCartScaledFont(emphasis ? @"Beiruti-Bold" : @"Beiruti-Medium", size,
+                                 emphasis ? UIFontWeightBold : UIFontWeightMedium, style);
+    label.textColor = emphasis ? UIColor.ppTextPrimary : UIColor.ppTextSecondary;
+    return label;
+}
+
+static UIStackView *PPCartStack(NSArray<UIView *> *views, UILayoutConstraintAxis axis, CGFloat gap)
+{
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:views];
+    stack.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    stack.axis = axis;
+    stack.spacing = gap;
+    return stack;
+}
+
+static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL header)
+{
+    CGFloat width = CGRectGetWidth(table.bounds);
+    if (!view || width < 1) return;
+    CGSize size = [view systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                    withHorizontalFittingPriority:UILayoutPriorityRequired
+                          verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    CGSize fitted = CGSizeMake(width, ceil(size.height));
+    UIView *current = header ? table.tableHeaderView : table.tableFooterView;
+    if (current == view && CGSizeEqualToSize(view.frame.size, fitted)) return;
+    view.frame = (CGRect){view.frame.origin, fitted};
+    if (header) table.tableHeaderView = view;
+    else table.tableFooterView = view;
+}
+
+// All three sheets scroll as one list. The cart retains ownership of mutations,
+// inventory, the pending state, and the stock notification flow.
+@interface PPCartChoiceSheet : UITableViewController
+@property (nonatomic, copy) NSArray<CartItem *> *products;
+@property (nonatomic, strong) PPSavedForLaterGridTableCell *grid;
+@property (nonatomic, strong) UIStackView *heading;
+@property (nonatomic, strong) UIStackView *actions;
+@property (nonatomic, copy) void (^configureLine)(PPCartTableCell *, CartItem *);
+@property (nonatomic, assign) CGFloat measuredWidth;
+- (void)showIn:(UIViewController *)owner expanded:(BOOL)expanded;
+- (void)closeWithAction:(dispatch_block_t)action;
+- (void)addAction:(NSString *)title destructive:(BOOL)destructive handler:(dispatch_block_t)handler;
+@end
+
+@implementation PPCartChoiceSheet
+
+- (instancetype)initWithTitle:(NSString *)title detail:(NSString *)detail
+{
+    self = [super initWithStyle:UITableViewStylePlain];
+    if (self) {
+        UILabel *headline = PPCartText(title, 30, UIFontTextStyleTitle1, YES);
+        headline.accessibilityTraits |= UIAccessibilityTraitHeader;
+        _heading = PPCartStack(@[headline], UILayoutConstraintAxisVertical, PPSpaceXS);
+        _heading.layoutMarginsRelativeArrangement = YES;
+        _heading.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 20, PPSpaceMD, 20);
+        if (detail.length) [_heading addArrangedSubview:PPCartText(detail, 17, UIFontTextStyleBody, NO)];
+        _actions = PPCartStack(@[], UILayoutConstraintAxisVertical, PPSpaceSM);
+        _actions.layoutMarginsRelativeArrangement = YES;
+        _actions.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceBase, 20, 20, 20);
+    }
+    return self;
+}
+
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    self.tableView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.tableView.backgroundColor = PPCartScreenBackgroundColor();
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.allowsSelection = NO;
+    self.tableView.estimatedRowHeight = 136;
+    [self.tableView registerClass:PPCartTableCell.class forCellReuseIdentifier:kPPCartTableCellIdentifier];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:kLang(@"Done")
+        style:UIBarButtonItemStyleDone target:self action:@selector(doneTapped)];
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    PPCartSizeTableAccessory(self.tableView, self.heading, YES);
+    if (self.actions.arrangedSubviews.count) PPCartSizeTableAccessory(self.tableView, self.actions, NO);
+    CGFloat width = CGRectGetWidth(self.tableView.bounds);
+    if (self.grid && width > 0 && fabs(width - self.measuredWidth) > 0.5) {
+        self.measuredWidth = width;
+        [self.grid.collectionView.collectionViewLayout invalidateLayout];
+        [self.tableView reloadData];
+    }
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous
+{
+    [super traitCollectionDidChange:previous];
+    if (![previous.preferredContentSizeCategory isEqualToString:self.traitCollection.preferredContentSizeCategory]) {
+        self.measuredWidth = 0;
+        [self.tableView reloadData];
+        [self.tableView setNeedsLayout];
+    }
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
+{
+    return self.grid ? 1 : self.products.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)path
+{
+    if (!self.grid) return UITableViewAutomaticDimension;
+    return [PPSavedForLaterGridTableCell heightForWidth:MAX(1, CGRectGetWidth(tableView.bounds)) items:self.grid.items
+        accessibility:UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path
+{
+    if (self.grid) return self.grid;
+    PPCartTableCell *cell = [tableView dequeueReusableCellWithIdentifier:kPPCartTableCellIdentifier forIndexPath:path];
+    if (self.configureLine) self.configureLine(cell, self.products[path.row]);
+    return cell;
+}
+
+- (void)addAction:(NSString *)title destructive:(BOOL)destructive handler:(dispatch_block_t)handler
+{
+    UIButtonConfiguration *style = [UIButtonConfiguration plainButtonConfiguration];
+    style.baseForegroundColor = destructive ? UIColor.ppError : PPSavedCartAccent();
+    style.background.backgroundColor = destructive ? UIColor.clearColor : [PPSavedCartAccent() colorWithAlphaComponent:0.10];
+    style.background.cornerRadius = 16;
+    style.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    style.image = [UIImage systemImageNamed:destructive ? @"trash" : @"bookmark"];
+    style.imagePadding = PPSpaceSM;
+    style.titleLineBreakMode = NSLineBreakByWordWrapping;
+    style.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
+    style.attributedTitle = [[NSAttributedString alloc] initWithString:title
+        attributes:@{NSFontAttributeName:PPCartScaledFont(@"Beiruti-Bold", 18, UIFontWeightSemibold, UIFontTextStyleHeadline)}];
+    __weak typeof(self) weakSelf = self;
+    UIButton *button = [UIButton buttonWithConfiguration:style primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        [weakSelf closeWithAction:handler];
+    }]];
+    button.accessibilityLabel = title;
+    button.titleLabel.numberOfLines = 0;
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:50].active = YES;
+    [self.actions addArrangedSubview:button];
+}
+
+- (void)showIn:(UIViewController *)owner expanded:(BOOL)expanded
+{
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:self];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    nav.navigationBar.tintColor = UIColor.ppAccentText;
+    nav.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    BOOL large = expanded || UIContentSizeCategoryIsAccessibilityCategory(owner.traitCollection.preferredContentSizeCategory);
+    nav.sheetPresentationController.detents = large ? @[UISheetPresentationControllerDetent.largeDetent]
+        : @[UISheetPresentationControllerDetent.mediumDetent, UISheetPresentationControllerDetent.largeDetent];
+    nav.sheetPresentationController.prefersGrabberVisible = YES;
+    [owner presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)doneTapped { [self closeWithAction:nil]; }
+
+- (void)closeWithAction:(dispatch_block_t)action
+{
+    if (self.navigationController.isBeingDismissed || !self.tableView.userInteractionEnabled) return;
+    self.tableView.userInteractionEnabled = NO;
+    [self.navigationController dismissViewControllerAnimated:YES completion:action];
+}
+
+@end
+
 @interface CartViewController ()
 @property (nonatomic, strong, nullable) PPCartBranchBannerView *branchBannerView;
 @property (nonatomic, strong) PPSPinnerView *spinner;
@@ -1075,24 +1247,19 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 @property (nonatomic, strong) UITableView *cartTableView;
 @property (nonatomic, strong) PPContextAwareCheckoutView *summaryView;
 @property (nonatomic, strong) PPBackgroundView *premiumBackgroundView;
-@property (nonatomic, strong) UIView *headerChromeContainerView;
-@property (nonatomic, strong) UIVisualEffectView *headerChromeView;
-@property (nonatomic, strong) UIView *headerTintOverlayView;
-@property (nonatomic, strong) UIView *headerPrimaryOrbView;
-@property (nonatomic, strong) UIView *headerSecondaryOrbView;
-@property (nonatomic, strong) UIView *headerIconContainerView;
-@property (nonatomic, strong) UIImageView *headerIconView;
-@property (nonatomic, strong) UILabel *headerBadgeLabel;
-@property (nonatomic, strong) UILabel *headerTitleLabel;
-@property (nonatomic, strong) UILabel *headerSubtitleLabel;
-@property (nonatomic, strong) UILabel *headerCompactSummaryLabel;
-@property (nonatomic, strong) UIButton *headerEditButton;
-@property (nonatomic, strong) UIStackView *headerMetricsStack;
-@property (nonatomic, strong) UILabel *itemsMetricLabel;
-@property (nonatomic, strong) UILabel *subtotalMetricLabel;
-@property (nonatomic, strong) UILabel *shippingMetricLabel;
-@property (nonatomic, strong) UIView *headerAccentBarView;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *headerHeightConstraint;
+@property (nonatomic, strong) UIStackView *cartHeading;
+@property (nonatomic, strong) UIStackView *shoppingMetadata;
+@property (nonatomic, strong) UIStackView *storeLine;
+@property (nonatomic, strong) UILabel *branchText;
+@property (nonatomic, strong) UILabel *countText;
+@property (nonatomic, strong) UIView *emptyContent;
+@property (nonatomic, assign) CGFloat headingWidth;
+@property (nonatomic, weak) PPCartChoiceSheet *lineEditor;
+@property (nonatomic, weak) PPCartChoiceSheet *savedSheet;
+@property (nonatomic, copy) NSString *savedThumbnailURL;
+@property (nonatomic, assign) BOOL showingStockBlock;
+- (void)pp_refreshSavedSheet;
+- (NSArray<CartItem *> *)pp_unavailableLines;
 @property (nonatomic, strong) UIView *undoContainerView;
 @property (nonatomic, strong) UILabel *undoLabel;
 @property (nonatomic, strong) UIButton *undoButton;
@@ -1111,7 +1278,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 @property (nonatomic, assign) BOOL didPrimeInitialCartScrollPosition;
 @property (nonatomic, assign) BOOL didPrimeInitialCartLayout;
 @property (nonatomic, assign) CGFloat lastCartTableLayoutWidth;
-@property (nonatomic, assign) CGFloat headerCollapseProgress;
 @property (nonatomic, assign) BOOL savedForLaterExpanded;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *savedAvailability;
 @property (nonatomic, strong) NSMutableSet<NSString *> *savedAvailabilityRequests;
@@ -1222,10 +1388,10 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     self.cartTableView.showsHorizontalScrollIndicator = NO;
     self.cartTableView.showsVerticalScrollIndicator = NO;
     self.cartTableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
-    self.cartTableView.contentInset = UIEdgeInsetsMake(28.0, 0.0, kCartTableBottomInset + 24.0, 0.0);
-    self.cartTableView.scrollIndicatorInsets = UIEdgeInsetsMake(28.0, 0.0, kCartTableBottomInset + 12.0, 0.0);
+    self.cartTableView.contentInset = UIEdgeInsetsMake(0.0, 0.0, kCartTableBottomInset + 24.0, 0.0);
+    self.cartTableView.scrollIndicatorInsets = UIEdgeInsetsMake(0.0, 0.0, kCartTableBottomInset + 12.0, 0.0);
     self.cartTableView.rowHeight = UITableViewAutomaticDimension;
-    self.cartTableView.estimatedRowHeight = 220.0;
+    self.cartTableView.estimatedRowHeight = 136.0;
     if (@available(iOS 15.0, *)) {
         self.cartTableView.sectionHeaderTopPadding = 0.0;
     }
@@ -1298,6 +1464,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             self.cartTableView.hasUncommittedUpdates ||
             ![self pp_cartTableRowCountMatchesDataSource]) return;
         [self pp_sizeBranchBannerForWidth:CGRectGetWidth(self.cartTableView.bounds)];
+        PPCartSizeTableAccessory(self.cartTableView, self.cartTableView.tableFooterView, NO);
         [UIView performWithoutAnimation:^{
             [self.cartTableView beginUpdates];
             [self.cartTableView endUpdates];
@@ -1333,7 +1500,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         self.summaryView.showDetails = YES;
         [self.summaryView updatePreviewItems:CartManager.sharedManager.cartItems];
         self.summaryView.showsItemsPreview = NO;
-        [self.summaryView setCheckoutBTNTitle:kLang(@"Checkout")
+        [self.summaryView setCheckoutBTNTitle:([self pp_unavailableLines].count ? kLang(@"cart_review_stock") : kLang(@"Checkout"))
                                         image:[UIImage pp_symbolNamed:Language.isRTL ? @"arrow.left" : @"arrow.right"
                                                             pointSize:18
                                                                weight:UIImageSymbolWeightSemibold
@@ -1343,10 +1510,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         [self.summaryView invalidateIntrinsicContentSize];
         [self.summaryView setNeedsLayout];
     }];
-
-    if ([CartManager sharedManager].cartItems.count > 0) {
-        [self.summaryView pp_startTrustBannerShimmer];
-    }
 
     self.summaryView.alpha = initSummary.uniqueItems > 0 ? 1.0 : 0.0;
     self.summaryView.transform = CGAffineTransformIdentity;
@@ -1372,9 +1535,10 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     }
 
     CGFloat tableWidth = CGRectGetWidth(self.cartTableView.bounds);
-    if (self.branchBannerView && !self.isPerformingTableMutation && !self.cartTableView.hasUncommittedUpdates &&
-        fabs(CGRectGetWidth(self.branchBannerView.bounds) - tableWidth) > 0.5) {
+    if (self.cartHeading && !self.isPerformingTableMutation && !self.cartTableView.hasUncommittedUpdates &&
+        fabs(self.headingWidth - tableWidth) > 0.5) {
         [self pp_sizeBranchBannerForWidth:tableWidth];
+        PPCartSizeTableAccessory(self.cartTableView, self.cartTableView.tableFooterView, NO);
     }
     if (!self.didPrimeInitialCartLayout && self.cartTableView && tableWidth > 0) {
         self.didPrimeInitialCartLayout = YES;
@@ -1481,6 +1645,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     [button setTitle:title ?: @"" forState:UIControlStateNormal];
     button.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [PPAuthScaffoldView applyNavigationButtonStyleToButton:button];
+    button.tintColor = UIColor.ppAccentText;
     [button addTarget:self action:@selector(pp_toggleCartEditMode) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -1502,8 +1667,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     editItem.accessibilityLabel = title;
     editItem.accessibilityHint = kLang(@"editing_mode");
     self.navigationItem.rightBarButtonItem = editItem;
-
-    [self pp_styleHeaderEditButton:self.headerEditButton];
 }
 
 -(void)viewWillAppear:(BOOL)animated
@@ -1520,7 +1683,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     [CartManager.sharedManager refreshPricingConfiguration];
     [super viewWillAppear:animated];
 
-    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto button:nil title:kLang(@"cartTitle") showBack:NO];
+    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto button:nil title:@"" showBack:NO];
     [self pp_applyCartScreenBackgroundColor];
     [self pp_updatePremiumCartBackgroundAppearance];
 
@@ -1626,7 +1789,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     self.savedForLaterRevealInProgress = NO;
     self.cartTableView.userInteractionEnabled = YES;
     //[[NSNotificationCenter defaultCenter]   postNotificationName:PPExpandSystemTabBarNotification  object:nil];
-    [_summaryView pp_stopTrustBannerShimmer];
     [self.premiumBackgroundView stopAnimations];
     [self pp_hideUndoBarAnimated:NO clearPayload:NO];
 }
@@ -1653,51 +1815,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     self.navigationController.view.backgroundColor = canvas;
     self.cartTableView.backgroundColor = UIColor.clearColor;
     self.cartTableView.backgroundView.backgroundColor = UIColor.clearColor;
-}
-
-- (UILabel *)pp_buildMetricLabel
-{
-    PPInsetLabel *label = [[PPInsetLabel alloc] init];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.textInsets = UIEdgeInsetsMake(14.0, 14.0, 14.0, 14.0);
-    label.numberOfLines = 0;
-    label.textAlignment = Language.alignmentForCurrentLanguage;
-    label.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    label.layer.cornerRadius = 24.0;
-    label.layer.masksToBounds = YES;
-    label.layer.borderWidth = 0.8;
-    [label pp_setBorderColor:[UIColor colorWithWhite:1.0 alpha:0.10]];
-    label.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.11];
-    return label;
-}
-
-- (void)pp_applyMetricLabel:(UILabel *)label
-                      title:(NSString *)title
-                      value:(NSString *)value
-                 valueColor:(UIColor *)valueColor
-{
-    if (!label) return;
-
-    NSMutableParagraphStyle *paragraphStyle = [[NSMutableParagraphStyle alloc] init];
-    paragraphStyle.alignment = Language.alignmentForCurrentLanguage;
-    paragraphStyle.lineSpacing = 2.0;
-
-    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:title ?: @""
-                                                                             attributes:@{
-        NSFontAttributeName: [GM MidFontWithSize:10.5],
-        NSForegroundColorAttributeName: [UIColor.labelColor colorWithAlphaComponent:0.56],
-        NSParagraphStyleAttributeName: paragraphStyle
-    }];
-
-    NSString *valueLine = value.length > 0 ? [NSString stringWithFormat:@"\n%@", value] : @"";
-    [text appendAttributedString:[[NSAttributedString alloc] initWithString:valueLine
-                                                                  attributes:@{
-        NSFontAttributeName: [GM boldFontWithSize:17],
-        NSForegroundColorAttributeName: valueColor ?: UIColor.labelColor,
-        NSParagraphStyleAttributeName: paragraphStyle
-    }]];
-
-    label.attributedText = text;
 }
 
 - (void)pp_styleHeaderSupportButton:(UIButton *)button
@@ -1746,60 +1863,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     button.accessibilityHint = NSLocalizedString(@"a11y_btn_cart_support_hint", @"Double-tap to contact customer support");
 }
 
-- (void)pp_styleHeaderEditButton:(UIButton *)button
-{
-    if (!button) return;
-
-    BOOL isEditing = self.cartTableView.isEditing || self.cartEditingModeActive;
-    BOOL hasItems = [CartManager sharedManager].cartItems.count > 0;
-    NSString *title = isEditing ? kLang(@"Done") : kLang(@"Edit");
-    NSString *symbolName = isEditing ? @"checkmark" : @"pencil";
-    UIColor *foregroundColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    UIColor *backgroundColor = [UIColor colorWithWhite:1.0 alpha:(hasItems || isEditing) ? 0.14 : 0.07];
-    UIColor *borderColor = [UIColor colorWithWhite:1.0 alpha:(hasItems || isEditing) ? 0.10 : 0.06];
-    UIImage *editImage = [UIImage pp_symbolNamed:symbolName
-                                       pointSize:14
-                                          weight:UIImageSymbolWeightSemibold
-                                           scale:UIImageSymbolScaleMedium
-                                         palette:@[foregroundColor, foregroundColor]
-                                    makeTemplate:YES];
-
-    if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        config.image = editImage;
-        config.imagePlacement = NSDirectionalRectEdgeLeading;
-        config.imagePadding = 6.0;
-        config.contentInsets = NSDirectionalEdgeInsetsMake(10.0, 14.0, 10.0, 14.0);
-        config.baseForegroundColor = foregroundColor;
-        config.background.backgroundColor = backgroundColor;
-        config.background.strokeColor = borderColor;
-        config.background.strokeWidth = 0.8;
-        config.attributedTitle = [[NSAttributedString alloc] initWithString:title
-                                                                  attributes:@{
-            NSFontAttributeName: [GM boldFontWithSize:13],
-            NSForegroundColorAttributeName: foregroundColor
-        }];
-        button.configuration = config;
-    } else {
-        [button setTitle:title forState:UIControlStateNormal];
-        [button setImage:editImage forState:UIControlStateNormal];
-        [button setTitleColor:foregroundColor forState:UIControlStateNormal];
-        button.tintColor = foregroundColor;
-        button.titleLabel.font = [GM boldFontWithSize:13];
-        button.backgroundColor = backgroundColor;
-        button.layer.cornerRadius = 19.0;
-        button.layer.borderWidth = 0.8;
-        [button pp_setBorderColor:borderColor];
-        button.contentEdgeInsets = UIEdgeInsetsMake(10.0, 14.0, 10.0, 14.0);
-    }
-
-    button.enabled = hasItems || isEditing;
-    button.alpha = button.enabled ? 1.0 : 0.46;
-    button.accessibilityLabel = title;
-    button.accessibilityHint = kLang(@"editing_mode");
-}
-
 - (void)pp_setUndoButtonTitle:(NSString *)title
 {
     NSString *resolvedTitle = title ?: kLang(@"cart_undo_action");
@@ -1816,501 +1879,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     }
 }
 
-- (void)pp_buildHeaderChrome
-{
-    if (self.headerChromeContainerView || self.headerChromeView) return;
-
-    UIView *containerView = [[UIView alloc] init];
-    containerView.translatesAutoresizingMaskIntoConstraints = NO;
-    containerView.backgroundColor = UIColor.clearColor;
-    containerView.layer.cornerRadius = 34.0;
-    [containerView pp_setShadowColor:UIColor.blackColor];
-    containerView.layer.shadowOpacity = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.03 : 0.08;
-    containerView.layer.shadowOffset = CGSizeMake(0.0, 14.0);
-    containerView.layer.shadowRadius = 24.0;
-    containerView.layer.masksToBounds = NO;
-    if (@available(iOS 13.0, *)) {
-        containerView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    UIBlurEffect *effect = nil;
-    if (@available(iOS 13.0, *)) {
-        effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial];
-    }
-
-    UIVisualEffectView *chromeView = [[UIVisualEffectView alloc] initWithEffect:effect];
-    chromeView.translatesAutoresizingMaskIntoConstraints = NO;
-    chromeView.layer.cornerRadius = 34.0;
-    chromeView.clipsToBounds = YES;
-    chromeView.layer.masksToBounds = YES;
-    chromeView.layer.borderWidth = 1.0;
-    UIColor *chromeBorderDynamic = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        CGFloat a = (tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.68 * 0.18 : 0.68;
-        return [[UIColor whiteColor] colorWithAlphaComponent:a];
-    }];
-    [chromeView pp_setBorderColor:[chromeBorderDynamic resolvedColorWithTraitCollection:self.traitCollection]];
-    UIColor *chromeSurfaceColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [UIColor colorWithRed:0.17 green:0.17 blue:0.19 alpha:0.92];
-        }
-        return [[UIColor whiteColor] colorWithAlphaComponent:0.82];
-    }];
-    chromeView.backgroundColor = chromeSurfaceColor;
-    chromeView.contentView.layer.cornerRadius = 34.0;
-    chromeView.contentView.clipsToBounds = YES;
-    if (@available(iOS 13.0, *)) {
-        chromeView.layer.cornerCurve = kCACornerCurveContinuous;
-        chromeView.contentView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    UIView *tintOverlay = [[UIView alloc] init];
-    tintOverlay.translatesAutoresizingMaskIntoConstraints = NO;
-    tintOverlay.userInteractionEnabled = NO;
-    tintOverlay.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [UIColor colorWithRed:0.22 green:0.19 blue:0.17 alpha:0.50];
-        }
-        return [[UIColor colorWithRed:0.99 green:0.96 blue:0.93 alpha:1.0] colorWithAlphaComponent:0.72];
-    }];
-    tintOverlay.layer.cornerRadius = 34.0;
-    tintOverlay.clipsToBounds = YES;
-    if (@available(iOS 13.0, *)) {
-        tintOverlay.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    UIColor *brandColor = AppPrimaryClr ?: UIColor.systemOrangeColor;
-
-    UIView *primaryOrb = [[UIView alloc] init];
-    primaryOrb.translatesAutoresizingMaskIntoConstraints = NO;
-    primaryOrb.userInteractionEnabled = NO;
-    primaryOrb.backgroundColor = [brandColor colorWithAlphaComponent:0.16];
-    primaryOrb.layer.cornerRadius = 94.0;
-    [primaryOrb pp_setShadowColor:[brandColor colorWithAlphaComponent:0.50]];
-    primaryOrb.layer.shadowOpacity = 0.16;
-    primaryOrb.layer.shadowRadius = 42.0;
-    primaryOrb.layer.shadowOffset = CGSizeZero;
-
-    UIView *secondaryOrb = [[UIView alloc] init];
-    secondaryOrb.translatesAutoresizingMaskIntoConstraints = NO;
-    secondaryOrb.userInteractionEnabled = NO;
-    secondaryOrb.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        CGFloat a = (tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.40 * 0.18 : 0.40;
-        return [[UIColor whiteColor] colorWithAlphaComponent:a];
-    }];
-    secondaryOrb.layer.cornerRadius = 58.0;
-    UIColor *secGlowShadowColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        CGFloat a = (tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.45 * 0.18 : 0.45;
-        return [[UIColor whiteColor] colorWithAlphaComponent:a];
-    }];
-    [secondaryOrb pp_setShadowColor:[secGlowShadowColor resolvedColorWithTraitCollection:self.traitCollection]];
-    secondaryOrb.layer.shadowOpacity = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.04 : 0.20;
-    secondaryOrb.layer.shadowRadius = 22.0;
-    secondaryOrb.layer.shadowOffset = CGSizeZero;
-
-    UIView *accentBar = [[UIView alloc] init];
-    accentBar.translatesAutoresizingMaskIntoConstraints = NO;
-    accentBar.backgroundColor = brandColor;
-    accentBar.layer.cornerRadius = 3.0;
-
-    UIView *iconContainer = [[UIView alloc] init];
-    iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    iconContainer.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
-    iconContainer.layer.cornerRadius = 30.0;
-    iconContainer.layer.borderWidth = 0.8;
-    [iconContainer pp_setBorderColor:[UIColor colorWithWhite:1.0 alpha:0.12]];
-
-    UIImageView *iconView = [[UIImageView alloc] initWithImage:[UIImage pp_symbolNamed:@"bag.fill"
-                                                                              pointSize:24
-                                                                                 weight:UIImageSymbolWeightSemibold
-                                                                                  scale:UIImageSymbolScaleLarge
-                                                                                palette:@[AppPrimaryClr ?: UIColor.labelColor,
-                                                                                          AppPrimaryClr ?: UIColor.labelColor]
-                                                                           makeTemplate:YES]];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = AppPrimaryClr ?: UIColor.labelColor;
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
-
-    PPInsetLabel *badgeLabel = [[PPInsetLabel alloc] init];
-    badgeLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    badgeLabel.textInsets = UIEdgeInsetsMake(6.0, 10.0, 6.0, 10.0);
-    badgeLabel.text = @"PURE PETS";
-    badgeLabel.font = [GM boldFontWithSize:11];
-    badgeLabel.textColor = AppPrimaryClr;
-    badgeLabel.textAlignment = NSTextAlignmentCenter;
-    badgeLabel.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.13];
-    badgeLabel.layer.cornerRadius = 14.0;
-    badgeLabel.layer.masksToBounds = YES;
-    badgeLabel.layer.borderWidth = 0.8;
-    [badgeLabel pp_setBorderColor:[UIColor colorWithWhite:1.0 alpha:0.12]];
-
-    UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:30];
-    titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    titleLabel.numberOfLines = 1;
-    titleLabel.adjustsFontSizeToFitWidth = YES;
-    titleLabel.minimumScaleFactor = 0.82;
-    titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    titleLabel.text = kLang(@"cartTitle");
-    [titleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                forAxis:UILayoutConstraintAxisVertical];
-    [titleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                forAxis:UILayoutConstraintAxisHorizontal];
-
-    UILabel *subtitleLabel = [[UILabel alloc] init];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.numberOfLines = 1;
-    subtitleLabel.font = [GM MidFontWithSize:14];
-    subtitleLabel.textColor = [UIColor.labelColor colorWithAlphaComponent:0.60];
-    subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    subtitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    [subtitleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                   forAxis:UILayoutConstraintAxisVertical];
-
-    PPInsetLabel *compactSummaryLabel = [[PPInsetLabel alloc] init];
-    compactSummaryLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    compactSummaryLabel.textInsets = UIEdgeInsetsMake(6.0, 10.0, 6.0, 10.0);
-    compactSummaryLabel.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
-    compactSummaryLabel.layer.cornerRadius = 14.0;
-    compactSummaryLabel.layer.masksToBounds = YES;
-    compactSummaryLabel.layer.borderWidth = 0.8;
-    [compactSummaryLabel pp_setBorderColor:[UIColor colorWithWhite:1.0 alpha:0.10]];
-    compactSummaryLabel.numberOfLines = 1;
-    compactSummaryLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    compactSummaryLabel.textAlignment = NSTextAlignmentCenter;
-    compactSummaryLabel.adjustsFontSizeToFitWidth = YES;
-    compactSummaryLabel.minimumScaleFactor = 0.84;
-    compactSummaryLabel.alpha = 0.0;
-    [compactSummaryLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
-                                                         forAxis:UILayoutConstraintAxisHorizontal];
-    [compactSummaryLabel setContentHuggingPriority:UILayoutPriorityDefaultLow
-                                           forAxis:UILayoutConstraintAxisHorizontal];
-
-    UIButton *editButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    editButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self pp_styleHeaderEditButton:editButton];
-    [editButton addTarget:self action:@selector(pp_toggleCartEditMode) forControlEvents:UIControlEventTouchUpInside];
-
-    UILabel *itemsMetricLabel = [self pp_buildMetricLabel];
-    UILabel *subtotalMetricLabel = [self pp_buildMetricLabel];
-    UILabel *shippingMetricLabel = [self pp_buildMetricLabel];
-
-    UIStackView *metricsStack = [[UIStackView alloc] initWithArrangedSubviews:@[
-        itemsMetricLabel,
-        subtotalMetricLabel,
-        shippingMetricLabel
-    ]];
-    metricsStack.translatesAutoresizingMaskIntoConstraints = NO;
-    metricsStack.axis = UILayoutConstraintAxisHorizontal;
-    metricsStack.alignment = UIStackViewAlignmentFill;
-    metricsStack.distribution = UIStackViewDistributionFillEqually;
-    metricsStack.spacing = 12.0;
-
-    UIView *spacer = [[UIView alloc] init];
-    spacer.translatesAutoresizingMaskIntoConstraints = NO;
-    [spacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [spacer setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-
-    UIStackView *topRow = [[UIStackView alloc] initWithArrangedSubviews:@[
-        badgeLabel,
-        spacer,
-        editButton
-    ]];
-    topRow.translatesAutoresizingMaskIntoConstraints = NO;
-    topRow.axis = UILayoutConstraintAxisHorizontal;
-    topRow.alignment = UIStackViewAlignmentCenter;
-    topRow.spacing = 12.0;
-
-    UIView *titleCluster = [[UIView alloc] init];
-    titleCluster.translatesAutoresizingMaskIntoConstraints = NO;
-
-    [titleCluster addSubview:titleLabel];
-    [titleCluster addSubview:subtitleLabel];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [titleLabel.topAnchor constraintEqualToAnchor:titleCluster.topAnchor],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:titleCluster.leadingAnchor],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:titleCluster.trailingAnchor],
-
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:6.0],
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleCluster.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleCluster.trailingAnchor],
-        [subtitleLabel.bottomAnchor constraintEqualToAnchor:titleCluster.bottomAnchor]
-    ]];
-
-    UIStackView *heroRow = [[UIStackView alloc] initWithArrangedSubviews:@[
-        iconContainer,
-        titleCluster
-    ]];
-    heroRow.translatesAutoresizingMaskIntoConstraints = NO;
-    heroRow.axis = UILayoutConstraintAxisHorizontal;
-    heroRow.alignment = UIStackViewAlignmentTop;
-    heroRow.spacing = 14.0;
-
-    [self.view addSubview:containerView];
-    [containerView addSubview:chromeView];
-    [chromeView.contentView addSubview:tintOverlay];
-    [chromeView.contentView addSubview:primaryOrb];
-    [chromeView.contentView addSubview:secondaryOrb];
-    [chromeView.contentView addSubview:accentBar];
-    [chromeView.contentView addSubview:topRow];
-    [chromeView.contentView addSubview:compactSummaryLabel];
-    [chromeView.contentView addSubview:heroRow];
-    [chromeView.contentView addSubview:metricsStack];
-    [iconContainer addSubview:iconView];
-
-    NSLayoutConstraint *heightConstraint = [containerView.heightAnchor constraintEqualToConstant:kCartHeaderExpandedHeight];
-    [NSLayoutConstraint activateConstraints:@[
-        [containerView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:kCartHeaderTopInset],
-        [containerView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:kCartScreenHorizontalInset],
-        [containerView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-kCartScreenHorizontalInset],
-        heightConstraint,
-
-        [chromeView.topAnchor constraintEqualToAnchor:containerView.topAnchor],
-        [chromeView.leadingAnchor constraintEqualToAnchor:containerView.leadingAnchor],
-        [chromeView.trailingAnchor constraintEqualToAnchor:containerView.trailingAnchor],
-        [chromeView.bottomAnchor constraintEqualToAnchor:containerView.bottomAnchor],
-
-        [tintOverlay.topAnchor constraintEqualToAnchor:chromeView.contentView.topAnchor],
-        [tintOverlay.leadingAnchor constraintEqualToAnchor:chromeView.contentView.leadingAnchor],
-        [tintOverlay.trailingAnchor constraintEqualToAnchor:chromeView.contentView.trailingAnchor],
-        [tintOverlay.bottomAnchor constraintEqualToAnchor:chromeView.contentView.bottomAnchor],
-
-        [primaryOrb.widthAnchor constraintEqualToConstant:188.0],
-        [primaryOrb.heightAnchor constraintEqualToConstant:188.0],
-        [primaryOrb.topAnchor constraintEqualToAnchor:chromeView.contentView.topAnchor constant:-82.0],
-        [primaryOrb.trailingAnchor constraintEqualToAnchor:chromeView.contentView.trailingAnchor constant:82.0],
-
-        [secondaryOrb.widthAnchor constraintEqualToConstant:116.0],
-        [secondaryOrb.heightAnchor constraintEqualToConstant:116.0],
-        [secondaryOrb.bottomAnchor constraintEqualToAnchor:chromeView.contentView.bottomAnchor constant:42.0],
-        [secondaryOrb.leadingAnchor constraintEqualToAnchor:chromeView.contentView.leadingAnchor constant:-34.0],
-
-        [accentBar.topAnchor constraintEqualToAnchor:chromeView.contentView.topAnchor constant:14.0],
-        [accentBar.leadingAnchor constraintEqualToAnchor:chromeView.contentView.leadingAnchor constant:18.0],
-        [accentBar.widthAnchor constraintEqualToConstant:72.0],
-        [accentBar.heightAnchor constraintEqualToConstant:6.0],
-
-        [topRow.topAnchor constraintEqualToAnchor:chromeView.contentView.topAnchor constant:18.0],
-        [topRow.leadingAnchor constraintEqualToAnchor:chromeView.contentView.leadingAnchor constant:18.0],
-        [topRow.trailingAnchor constraintEqualToAnchor:chromeView.contentView.trailingAnchor constant:-18.0],
-
-        [compactSummaryLabel.centerXAnchor constraintEqualToAnchor:chromeView.contentView.centerXAnchor],
-        [compactSummaryLabel.centerYAnchor constraintEqualToAnchor:editButton.centerYAnchor],
-        [compactSummaryLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:badgeLabel.trailingAnchor constant:10.0],
-        [compactSummaryLabel.trailingAnchor constraintLessThanOrEqualToAnchor:editButton.leadingAnchor constant:-10.0],
-        [compactSummaryLabel.widthAnchor constraintLessThanOrEqualToAnchor:chromeView.contentView.widthAnchor multiplier:0.42],
-        [compactSummaryLabel.heightAnchor constraintEqualToConstant:30.0],
-
-        [iconContainer.widthAnchor constraintEqualToConstant:60.0],
-        [iconContainer.heightAnchor constraintEqualToConstant:60.0],
-        [iconView.centerXAnchor constraintEqualToAnchor:iconContainer.centerXAnchor],
-        [iconView.centerYAnchor constraintEqualToAnchor:iconContainer.centerYAnchor],
-
-        [editButton.heightAnchor constraintEqualToConstant:40.0],
-
-        [heroRow.topAnchor constraintEqualToAnchor:topRow.bottomAnchor constant:18.0],
-        [heroRow.leadingAnchor constraintEqualToAnchor:chromeView.contentView.leadingAnchor constant:18.0],
-        [heroRow.trailingAnchor constraintEqualToAnchor:chromeView.contentView.trailingAnchor constant:-18.0],
-
-        [metricsStack.topAnchor constraintEqualToAnchor:heroRow.bottomAnchor constant:8.0],
-        [metricsStack.leadingAnchor constraintEqualToAnchor:heroRow.leadingAnchor],
-        [metricsStack.trailingAnchor constraintEqualToAnchor:heroRow.trailingAnchor],
-        [metricsStack.heightAnchor constraintEqualToConstant:68.0],
-
-        [itemsMetricLabel.heightAnchor constraintGreaterThanOrEqualToConstant:68.0]
-    ]];
-
-    self.headerChromeContainerView = containerView;
-    self.headerChromeView = chromeView;
-    self.headerTintOverlayView = tintOverlay;
-    self.headerAccentBarView = accentBar;
-    self.headerPrimaryOrbView = primaryOrb;
-    self.headerSecondaryOrbView = secondaryOrb;
-    self.headerIconContainerView = iconContainer;
-    self.headerIconView = iconView;
-    self.headerBadgeLabel = badgeLabel;
-    self.headerTitleLabel = titleLabel;
-    self.headerSubtitleLabel = subtitleLabel;
-    self.headerCompactSummaryLabel = compactSummaryLabel;
-    self.headerEditButton = editButton;
-    self.headerMetricsStack = metricsStack;
-    self.itemsMetricLabel = itemsMetricLabel;
-    self.subtotalMetricLabel = subtotalMetricLabel;
-    self.shippingMetricLabel = shippingMetricLabel;
-    self.headerHeightConstraint = heightConstraint;
-}
-
-- (NSString *)pp_shippingMetricValueForSummary:(PPCartSummary *)summary
-{
-    if (!summary || summary.shippingFee <= 0.009) {
-        return kLang(@"Free");
-    }
-    return [PPChatsFunc formattedCurrency:summary.shippingFee];
-}
-
-- (NSAttributedString *)pp_compactHeaderSummaryTextForSummary:(PPCartSummary *)summary
-{
-    PPCartSummary *resolvedSummary = summary ?: [PPCartCalculator currentSummary];
-    NSString *valueText = [PPChatsFunc formattedCurrency:resolvedSummary.subtotal];
-    NSString *titleText = resolvedSummary.totalQuantity > 0 ? kLang(@"Subtotal") : kLang(@"empty_cart_title");
-
-    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@  ", titleText]
-                                                                             attributes:@{
-        NSFontAttributeName: [GM MidFontWithSize:11.0],
-        NSForegroundColorAttributeName: [UIColor.labelColor colorWithAlphaComponent:0.60]
-    }];
-    [text appendAttributedString:[[NSAttributedString alloc] initWithString:valueText
-                                                                  attributes:@{
-        NSFontAttributeName: [GM boldFontWithSize:13.0],
-        NSForegroundColorAttributeName: AppPrimaryTextClr ?: UIColor.labelColor
-    }]];
-    return text;
-}
-
-- (void)pp_updateHeaderChromeForScrollOffset:(CGFloat)offsetY
-{
-    if (!self.headerHeightConstraint || !(self.headerChromeContainerView ?: self.headerChromeView)) {
-        return;
-    }
-
-    CGFloat restingOffsetY = -self.cartTableView.adjustedContentInset.top;
-    CGFloat normalizedOffset = offsetY - restingOffsetY;
-    CGFloat collapseRange = MAX(1.0, kCartHeaderExpandedHeight - kCartHeaderCollapsedHeight);
-    CGFloat collapseProgress = MIN(1.0, MAX(0.0, normalizedOffset) / collapseRange);
-    CGFloat stretchAmount = 0.0;
-    CGFloat headerHeight = kCartHeaderExpandedHeight - (collapseRange * collapseProgress);
-
-    if (normalizedOffset < 0.0) {
-        stretchAmount = MIN(kCartHeaderStretchLimit, fabs(normalizedOffset) * 0.35);
-        headerHeight = kCartHeaderExpandedHeight + stretchAmount;
-    }
-
-    self.headerHeightConstraint.constant = headerHeight;
-    [self pp_applyHeaderCollapseProgress:collapseProgress stretchAmount:stretchAmount];
-
-    self.cartTableView.scrollIndicatorInsets = UIEdgeInsetsMake(headerHeight + 10.0,
-                                                                0.0,
-                                                                kCartTableBottomInset,
-                                                                0.0);
-}
-
-- (void)pp_applyHeaderCollapseProgress:(CGFloat)progress stretchAmount:(CGFloat)stretchAmount
-{
-    progress = MIN(1.0, MAX(0.0, progress));
-    self.headerCollapseProgress = progress;
-
-    CGFloat cornerRadius = 34.0 - (6.0 * progress) + (stretchAmount * 0.12);
-    self.headerChromeContainerView.layer.cornerRadius = cornerRadius;
-    self.headerChromeView.layer.cornerRadius = cornerRadius;
-    self.headerChromeView.contentView.layer.cornerRadius = cornerRadius;
-    self.headerTintOverlayView.layer.cornerRadius = cornerRadius;
-    self.headerChromeContainerView.layer.shadowOpacity = 0.08 - (0.03 * progress);
-    if (self.headerChromeContainerView && !CGRectIsEmpty(self.headerChromeContainerView.bounds)) {
-        self.headerChromeContainerView.layer.shadowPath =
-            [UIBezierPath bezierPathWithRoundedRect:self.headerChromeContainerView.bounds
-                                      cornerRadius:cornerRadius].CGPath;
-    }
-
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        self.headerBadgeLabel.alpha = 1.0;
-        self.headerIconContainerView.alpha = progress >= 0.40 ? 0.0 : 1.0;
-        self.headerTitleLabel.alpha = progress >= 0.40 ? 0.0 : 1.0;
-        self.headerSubtitleLabel.alpha = progress >= 0.35 ? 0.0 : 1.0;
-        self.headerCompactSummaryLabel.alpha = progress >= 0.40 ? 1.0 : 0.0;
-        self.headerMetricsStack.alpha = progress >= 0.35 ? 0.0 : 1.0;
-        self.headerTitleLabel.transform = CGAffineTransformIdentity;
-        self.headerSubtitleLabel.transform = CGAffineTransformIdentity;
-        self.headerCompactSummaryLabel.transform = CGAffineTransformIdentity;
-        self.headerIconContainerView.transform = CGAffineTransformIdentity;
-        self.headerEditButton.transform = CGAffineTransformIdentity;
-        self.headerBadgeLabel.transform = CGAffineTransformIdentity;
-        self.headerPrimaryOrbView.transform = CGAffineTransformIdentity;
-        self.headerSecondaryOrbView.transform = CGAffineTransformIdentity;
-        self.headerTintOverlayView.alpha = 1.0;
-        self.headerAccentBarView.alpha = 1.0;
-        return;
-    }
-
-    CGFloat iconScale = (1.0 - (0.28 * progress)) + (stretchAmount / 220.0);
-    CGFloat iconAlpha = MAX(0.0, 1.0 - (2.8 * progress));
-    CGFloat titleScale = (1.0 - (0.10 * progress)) + (stretchAmount / 300.0);
-    CGFloat titleAlpha = MAX(0.0, 1.0 - (2.8 * progress));
-    CGFloat subtitleAlpha = MAX(0.0, 1.0 - (3.2 * progress));
-    CGFloat compactAlpha = MIN(1.0, MAX(0.0, (progress - 0.30) / 0.28));
-    CGFloat metricsAlpha = MAX(0.0, 1.0 - (3.4 * progress));
-
-    self.headerIconContainerView.alpha = iconAlpha;
-    self.headerIconContainerView.transform =
-        CGAffineTransformConcat(CGAffineTransformMakeTranslation(0.0, -10.0 * progress),
-                                CGAffineTransformMakeScale(iconScale, iconScale));
-
-    self.headerTitleLabel.alpha = titleAlpha;
-    self.headerTitleLabel.transform =
-        CGAffineTransformConcat(CGAffineTransformMakeTranslation(0.0, -12.0 * progress),
-                                CGAffineTransformMakeScale(titleScale, titleScale));
-
-    self.headerSubtitleLabel.alpha = subtitleAlpha;
-    self.headerSubtitleLabel.transform = CGAffineTransformMakeTranslation(0.0, -10.0 * progress);
-
-    self.headerCompactSummaryLabel.alpha = compactAlpha;
-    self.headerCompactSummaryLabel.transform = CGAffineTransformMakeTranslation(0.0, 6.0 * (1.0 - compactAlpha));
-
-    self.headerMetricsStack.alpha = metricsAlpha;
-    self.headerMetricsStack.transform =
-        CGAffineTransformConcat(CGAffineTransformMakeTranslation(0.0, -14.0 * progress),
-                                CGAffineTransformMakeScale(1.0 - (0.10 * progress),
-                                                           1.0 - (0.10 * progress)));
-
-    self.headerEditButton.transform = CGAffineTransformMakeScale(1.0 - (0.05 * progress),
-                                                                 1.0 - (0.05 * progress));
-    self.headerBadgeLabel.transform = CGAffineTransformMakeTranslation(0.0, -4.0 * progress);
-    self.headerBadgeLabel.alpha = 1.0 - (0.18 * progress);
-
-    self.headerPrimaryOrbView.transform =
-        CGAffineTransformConcat(CGAffineTransformMakeTranslation(20.0 * progress, -14.0 * progress),
-                                CGAffineTransformMakeScale(1.0 + (stretchAmount / 180.0),
-                                                           1.0 + (stretchAmount / 180.0)));
-    self.headerSecondaryOrbView.transform =
-        CGAffineTransformConcat(CGAffineTransformMakeTranslation(-18.0 * progress, 12.0 * progress),
-                                CGAffineTransformMakeScale(1.0 + (stretchAmount / 220.0),
-                                                           1.0 + (stretchAmount / 220.0)));
-
-    self.headerTintOverlayView.alpha = 1.0 - (0.06 * progress);
-    self.headerAccentBarView.alpha = 1.0 - (0.50 * progress);
-}
-
-- (void)pp_refreshHeaderChromeWithSummary:(PPCartSummary *)summary
-{
-    NSInteger itemsCount = summary.totalQuantity;
-    UIColor *accentColor = AppPrimaryClr ?: UIColor.labelColor;
-
-    self.headerTitleLabel.text = kLang(@"cartTitle");
-    self.headerSubtitleLabel.text = itemsCount > 0 ? kLang(@"Securecheckout") : kLang(@"empty_cart_subtitle");
-    self.headerCompactSummaryLabel.attributedText = [self pp_compactHeaderSummaryTextForSummary:summary];
-    self.headerIconContainerView.backgroundColor =
-        [UIColor colorWithWhite:1.0 alpha:itemsCount > 0 ? 0.13 : 0.10];
-    self.headerBadgeLabel.text = @"PURE PETS";
-
-    [self pp_applyMetricLabel:self.itemsMetricLabel
-                        title:kLang(@"Selected Items")
-                        value:[NSString stringWithFormat:@"%ld", (long)itemsCount]
-                   valueColor:AppPrimaryTextClr ?: UIColor.labelColor];
-
-    [self pp_applyMetricLabel:self.subtotalMetricLabel
-                        title:kLang(@"Subtotal")
-                        value:[PPChatsFunc formattedCurrency:summary.subtotal]
-                   valueColor:AppPrimaryTextClr ?: UIColor.labelColor];
-
-    [self pp_applyMetricLabel:self.shippingMetricLabel
-                        title:kLang(@"Shipping Fee")
-                        value:[self pp_shippingMetricValueForSummary:summary]
-                   valueColor:summary.shippingFee <= 0.009 ? accentColor : (AppPrimaryTextClr ?: UIColor.labelColor)];
-
-    [self pp_updateHeaderChromeForScrollOffset:self.cartTableView.contentOffset.y];
-}
-
 - (void)pp_runEntranceAnimationIfNeeded
 {
     if (self.didRunEntranceAnimation) return;
@@ -2325,9 +1893,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     }
 
     self.cartTableView.alpha = 0.0;
-    self.cartTableView.transform = CGAffineTransformMakeTranslation(0.0, 32.0);
+    self.cartTableView.transform = CGAffineTransformMakeTranslation(0.0, 8.0);
 
-    [UIView animateWithDuration:0.62
+    [UIView animateWithDuration:0.24
                           delay:0.0
          usingSpringWithDamping:0.90
           initialSpringVelocity:0.0
@@ -2367,13 +1935,16 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     NSInteger itemsCount = [CartManager sharedManager].cartItems.count;
     BOOL hasExpandedSavedItems = self.savedForLaterExpanded && [self pp_savedForLaterItems].count > 0;
     if (itemsCount > 0 || hasExpandedSavedItems) {
-        self.cartTableView.backgroundView = nil;
+        if (self.emptyContent) {
+            [self.emptyContent removeFromSuperview];
+            self.emptyContent = nil;
+            [self pp_sizeBranchBannerForWidth:CGRectGetWidth(self.cartTableView.bounds)];
+        }
         return;
     }
 
-    UIView *container = [[UIView alloc] initWithFrame:self.cartTableView.bounds];
-    container.backgroundColor = UIColor.clearColor;
-    container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    if (self.emptyContent || !self.cartHeading) return;
+    UIView *container = [UIView new];
 
     UIView *orbView = [[UIView alloc] init];
     orbView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2397,18 +1968,10 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     stack.spacing = 14;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.text = kLang(@"empty_cart_title");
-    titleLabel.font = [GM boldFontWithSize:24];
-    titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
+    UILabel *titleLabel = PPCartText(kLang(@"empty_cart_title"), 24, UIFontTextStyleTitle2, YES);
     titleLabel.textAlignment = NSTextAlignmentCenter;
-
-    UILabel *subtitleLabel = [[UILabel alloc] init];
-    subtitleLabel.text = kLang(@"empty_cart_subtitle");
-    subtitleLabel.font = [GM MidFontWithSize:15];
-    subtitleLabel.textColor = [UIColor.labelColor colorWithAlphaComponent:0.62];
+    UILabel *subtitleLabel = PPCartText(kLang(@"empty_cart_subtitle"), 17, UIFontTextStyleBody, NO);
     subtitleLabel.textAlignment = NSTextAlignmentCenter;
-    subtitleLabel.numberOfLines = 0;
 
     UIButton *actionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self pp_styleHeaderSupportButton:actionButton];
@@ -2453,7 +2016,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
     [NSLayoutConstraint activateConstraints:@[
         [stack.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
-        [stack.centerYAnchor constraintEqualToAnchor:container.centerYAnchor constant:120.0],
+        [orbView.topAnchor constraintEqualToAnchor:container.topAnchor constant:32],
+        [stack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-24],
+        [actionButton.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
         [stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:container.leadingAnchor constant:24],
         [stack.trailingAnchor constraintLessThanOrEqualToAnchor:container.trailingAnchor constant:-24],
 
@@ -2466,7 +2031,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         [icon.centerYAnchor constraintEqualToAnchor:orbView.centerYAnchor]
     ]];
 
-    self.cartTableView.backgroundView = container;
+    self.emptyContent = container;
+    [self.cartHeading addArrangedSubview:container];
+    [self pp_sizeBranchBannerForWidth:CGRectGetWidth(self.cartTableView.bounds)];
 }
 
  
@@ -2487,8 +2054,15 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     [self.summaryView updateTotalsWithItems:summary.subtotal shipping:summary.shippingFee showTitle:NO];
     [self.summaryView updatePreviewItems:CartManager.sharedManager.cartItems];
 
-    // Button: "Continue to Checkout" (localized) with navigation arrow
-    [self.summaryView setCheckoutBTNTitle:kLang(@"Checkout")
+    BOOL requiresReview = [self pp_unavailableLines].count > 0;
+    if (!requiresReview && self.showingStockBlock) {
+        [self.branchBannerView removeFromSuperview];
+        self.branchBannerView = nil;
+        self.showingStockBlock = NO;
+    }
+    [self pp_refreshShoppingHeading:summary];
+    [self pp_refreshLineEditor];
+    [self.summaryView setCheckoutBTNTitle:(requiresReview ? kLang(@"cart_review_stock") : kLang(@"Checkout"))
                                     image:[UIImage pp_symbolNamed:Language.isRTL ? @"arrow.left" : @"arrow.right"
                                                         pointSize:18
                                                            weight:UIImageSymbolWeightSemibold
@@ -2506,12 +2080,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
     self.summaryView.alpha = (summary.uniqueItems > 0) ? 1.0 : 0.0;
     self.tableBottomConstraint.constant = 0.0;
-    if (summary.uniqueItems > 0) {
-        [self.summaryView pp_startTrustBannerShimmer];
-    } else {
-        [self.summaryView pp_stopTrustBannerShimmer];
-    }
-
     if (summary.uniqueItems == 0 && (self.cartTableView.isEditing || self.cartEditingModeActive)) {
         [self pp_setCartEditing:NO animated:YES];
     } else {
@@ -2642,23 +2210,22 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
     UIView *container = [[UIView alloc] init];
     container.translatesAutoresizingMaskIntoConstraints = NO;
-    container.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.94];
+    container.backgroundColor = [UIColor colorWithWhite:0.13 alpha:1.0];
     container.layer.cornerRadius = 20.0;
     container.layer.borderWidth = 0.0;
     [container pp_setBorderColor:[UIColor.labelColor colorWithAlphaComponent:0.06]];
     [container pp_setShadowColor:UIColor.blackColor];
-    container.layer.shadowOpacity = 0.10;
-    container.layer.shadowOffset = CGSizeMake(0, 10);
-    container.layer.shadowRadius = 18;
+    container.layer.shadowOpacity = 0.0;
     container.layer.masksToBounds = NO;
     container.alpha = 0.0;
     container.hidden = YES;
 
     UILabel *label = [[UILabel alloc] init];
     label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.font = [GM MidFontWithSize:15];
+    label.font = PPCartScaledFont(@"Beiruti-Medium", 16, UIFontWeightMedium, UIFontTextStyleBody);
+    label.adjustsFontForContentSizeCategory = YES;
     label.textColor = UIColor.whiteColor;
-    label.numberOfLines = 2;
+    label.numberOfLines = 0;
     label.text = kLang(@"cart_undo_message");
     label.textAlignment = Language.alignmentForCurrentLanguage;
 
@@ -2697,6 +2264,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         [container.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
         [container.bottomAnchor constraintEqualToAnchor:self.summaryView.topAnchor constant:-14],
         [container.heightAnchor constraintGreaterThanOrEqualToConstant:58],
+        [label.topAnchor constraintGreaterThanOrEqualToAnchor:container.topAnchor constant:PPSpaceSM],
+        [undoButton.topAnchor constraintGreaterThanOrEqualToAnchor:container.topAnchor constant:PPSpaceXS],
+        [undoButton.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
 
         [label.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:16],
         [label.centerYAnchor constraintEqualToAnchor:container.centerYAnchor],
@@ -2728,7 +2298,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         self.undoContainerView.alpha = 1.0;
     }];
 
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)),
+    BOOL voiceOver = UIAccessibilityIsVoiceOverRunning();
+    if (voiceOver) UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, self.undoLabel.text);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((voiceOver ? 15.0 : 5.0) * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         if (token != self.undoPresentationToken) return;
         [self pp_hideUndoBarAnimated:YES clearPayload:YES];
@@ -2954,13 +2526,14 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             [weakSelf pp_confirmBranchUnavailableRemoval];
         };
         self.branchBannerView.onSaveUnavailableToSavedForLater = ^{
-            [weakSelf pp_saveUnavailableItemsToSavedForLater];
+            [weakSelf pp_presentUnavailableItemsAlertForItems:[weakSelf pp_unavailableLines]];
         };
         self.branchBannerView.onDismiss = ^{
             [weakSelf pp_dismissBranchBanner];
         };
     }
     
+    self.showingStockBlock = outOfStock.count > 0;
     [self.branchBannerView configureWithBranchName:branchName
                                    outOfStockCount:outOfStock.count
                                       clampedCount:clamped.count];
@@ -2973,31 +2546,92 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     }
 }
 
+- (void)pp_refreshShoppingHeading:(PPCartSummary *)summary
+{
+    NSString *branch = [PPStoreBranchManager.sharedManager localizedCurrentBranchName] ?: @"";
+    if (!self.cartHeading) {
+        UILabel *title = PPCartText(kLang(@"cart_shop_heading"), 36, UIFontTextStyleLargeTitle, YES);
+        title.accessibilityTraits |= UIAccessibilityTraitHeader;
+        title.accessibilityIdentifier = @"cart.heading";
+        self.branchText = PPCartText(branch, 16, UIFontTextStyleSubheadline, NO);
+        self.countText = PPCartText(@"", 16, UIFontTextStyleSubheadline, NO);
+        [self.countText setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+        [self.countText setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisHorizontal];
+        UIImageView *store = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"storefront"]];
+        store.tintColor = UIColor.ppTextSecondary;
+        store.contentMode = UIViewContentModeScaleAspectFit;
+        store.accessibilityElementsHidden = YES;
+        [store.widthAnchor constraintEqualToConstant:18].active = YES;
+        self.storeLine = PPCartStack(@[store, self.branchText], UILayoutConstraintAxisHorizontal, PPSpaceXS);
+        self.storeLine.alignment = UIStackViewAlignmentCenter;
+        self.shoppingMetadata = PPCartStack(@[self.storeLine, self.countText], UILayoutConstraintAxisHorizontal, PPSpaceSM);
+        UIStackView *intro = PPCartStack(@[title, self.shoppingMetadata], UILayoutConstraintAxisVertical, PPSpaceXS);
+        intro.layoutMarginsRelativeArrangement = YES;
+        intro.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceSM, 20, PPSpaceSM, 20);
+        self.cartHeading = PPCartStack(@[intro], UILayoutConstraintAxisVertical, PPSpaceXS);
+    }
+    self.branchText.text = branch;
+    self.storeLine.hidden = !branch.length;
+    self.countText.text = [NSString stringWithFormat:kLang(@"cart_items_count"), (long)summary.totalQuantity];
+    self.shoppingMetadata.hidden = summary.uniqueItems == 0;
+    [self pp_sizeBranchBannerForWidth:CGRectGetWidth(self.cartTableView.bounds)];
+}
+
 - (void)pp_sizeBranchBannerForWidth:(CGFloat)tableWidth
 {
-    if (!self.branchBannerView || tableWidth <= 0) return;
-    [self.branchBannerView prepareForAvailableWidth:tableWidth];
-    CGSize fittingSize = [self.branchBannerView systemLayoutSizeFittingSize:CGSizeMake(tableWidth, UILayoutFittingCompressedSize.height)
-                                              withHorizontalFittingPriority:UILayoutPriorityRequired
-                                                    verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    CGRect frame = self.branchBannerView.frame;
-    frame.size.width = tableWidth;
-    frame.size.height = ceil(fittingSize.height);
-    if (!CGRectEqualToRect(self.branchBannerView.frame, frame) || self.cartTableView.tableHeaderView != self.branchBannerView) {
-        self.branchBannerView.frame = frame;
-        self.cartTableView.tableHeaderView = self.branchBannerView;
+    if (!self.cartHeading || tableWidth <= 0) return;
+    BOOL stack = tableWidth < 330 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ||
+        self.branchText.intrinsicContentSize.width + self.countText.intrinsicContentSize.width > tableWidth - 80;
+    self.shoppingMetadata.axis = stack ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    self.shoppingMetadata.alignment = stack ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    if (self.branchBannerView) {
+        if (self.branchBannerView.superview != self.cartHeading) [self.cartHeading addArrangedSubview:self.branchBannerView];
+        [self.branchBannerView prepareForAvailableWidth:tableWidth];
     }
+    self.headingWidth = tableWidth;
+    PPCartSizeTableAccessory(self.cartTableView, self.cartHeading, YES);
+}
+
+- (NSArray<CartItem *> *)pp_unavailableLines
+{
+    NSMutableArray *lines = [NSMutableArray array];
+    for (CartItem *line in CartManager.sharedManager.cartItems) {
+        if ([CartManager.sharedManager availableQuantityForItem:line] == 0) [lines addObject:line];
+    }
+    return lines;
+}
+
+// Freeze values, not CartItem pointers. Sync may replace a variant, change its
+// quantity or resolve a branch while its review/confirmation is on screen.
+- (NSArray *)pp_stockReviewSignature
+{
+    NSMutableArray *signature = [NSMutableArray arrayWithObject:PPStoreBranchManager.sharedManager.currentBranchId ?: @""];
+    for (CartItem *line in CartManager.sharedManager.cartItems) {
+        [signature addObject:@[line.itemID ?: @"", line.variantId ?: @"", line.variantCombinationKey ?: @"",
+            line.sellableUnitId ?: @"", @(line.quantity), @(line.lineSubtotal),
+            @([CartManager.sharedManager availableQuantityForItem:line] == 0)]];
+    }
+    return signature;
+}
+
+- (BOOL)pp_reviewIsCurrent:(NSArray *)signature
+{
+    if ([signature isEqualToArray:[self pp_stockReviewSignature]]) return YES;
+    [self updateTotalLabel];
+    [PPHUD showInfo:kLang(@"cart_review_stock_change")];
+    return NO;
 }
 
 - (void)pp_confirmBranchUnavailableRemoval
 {
+    NSArray *signature = [self pp_stockReviewSignature];
     __weak typeof(self) weakSelf = self;
     [PPAlertHelper showActionSheetIn:self title:kLang(@"cart_branch_orion_remove_confirm_title")
         subtitle:kLang(@"cart_branch_orion_remove_confirm_detail")
         actions:@[kLang(@"cart_branch_orion_remove")]
         actionStyles:@[@(PPAlertActionStyleDestructive)] cancelTitle:kLang(@"Cancel")
         completion:^(NSInteger choice) {
-            if (choice == 0) [weakSelf pp_removeUnavailableItemsFromCart];
+            if (choice == 0 && [weakSelf pp_reviewIsCurrent:signature]) [weakSelf pp_removeUnavailableItemsFromCart];
         }];
 }
 
@@ -3098,24 +2732,92 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 - (void)pp_dismissBranchBanner
 {
     if (!self.branchBannerView) return;
-    self.cartTableView.tableHeaderView = nil;
+    [self.branchBannerView removeFromSuperview];
     self.branchBannerView = nil;
+    self.showingStockBlock = NO;
+    [self pp_sizeBranchBannerForWidth:CGRectGetWidth(self.cartTableView.bounds)];
     if (!self.isPerformingTableMutation && ![self pp_isSavedForLaterMoveInProgress]) [self.cartTableView reloadData];
 }
 
 - (void)pp_presentUnavailableItemsAlertForItems:(NSArray<CartItem *> *)items
 {
-    NSString *branchName = [[PPStoreBranchManager sharedManager] localizedCurrentBranchName] ?: @"";
-    NSString *title = kLang(@"cart_branch_unavailable_checkout_blocked_title");
-    NSString *message = [NSString stringWithFormat:kLang(@"cart_branch_orion_checkout_detail"), (long)items.count, branchName];
+    if (!items.count || self.presentedViewController || ![self pp_canResolveBranchItems:items]) return;
+    NSArray *signature = [self pp_stockReviewSignature];
+    NSString *branchName = [PPStoreBranchManager.sharedManager localizedCurrentBranchName];
+    NSString *detail = branchName.length ? [NSString stringWithFormat:kLang(@"cart_review_stock_body"), branchName]
+                                         : kLang(@"cart_review_stock_fallback");
+    PPCartChoiceSheet *sheet = [[PPCartChoiceSheet alloc] initWithTitle:kLang(@"cart_review_stock") detail:detail];
+    NSMutableArray *snapshots = [NSMutableArray array];
+    NSMutableArray *remaining = [NSMutableArray array];
+    for (CartItem *item in items) [snapshots addObject:[self pp_cloneCartItem:item]];
+    for (CartItem *item in CartManager.sharedManager.cartItems) {
+        if ([CartManager.sharedManager availableQuantityForItem:item] != 0) [remaining addObject:item];
+    }
+    sheet.products = snapshots;
+    sheet.configureLine = ^(PPCartTableCell *cell, CartItem *snapshot) {
+        [cell configureWithItem:snapshot];
+        [cell updateCartStateWithAvailableQuantity:0 syncPending:NO locked:NO quantityChangesEnabled:NO];
+        [cell prepareForCartSheetWithReadOnlyQuantity:YES];
+    };
+    PPCartSummary *estimate = [PPCartCalculator summaryForItems:remaining shippingFee:0];
+    UILabel *subtotal = PPCartText(kLang(@"cart_review_subtotal"), 16, UIFontTextStyleSubheadline, NO);
+    UILabel *amount = PPCartText([PPChatsFunc formattedCurrency:estimate.subtotal], 24, UIFontTextStyleTitle2, YES);
+    [sheet.actions addArrangedSubview:PPCartStack(@[subtotal, amount], UILayoutConstraintAxisVertical, 0)];
     __weak typeof(self) weakSelf = self;
-    [PPAlertHelper showActionSheetIn:self title:title subtitle:message
-        actions:@[kLang(@"cart_branch_orion_save"), kLang(@"cart_branch_orion_remove")]
-        actionStyles:@[@(PPAlertActionStylePrimary), @(PPAlertActionStyleDestructive)]
-        cancelTitle:kLang(@"Cancel") completion:^(NSInteger choice) {
-            if (choice == 0) [weakSelf pp_saveUnavailableItemsToSavedForLater];
-            else if (choice == 1) [weakSelf pp_removeUnavailableItemsFromCart];
-        }];
+    [sheet addAction:kLang(@"cart_branch_orion_save") destructive:NO handler:^{
+        if ([weakSelf pp_reviewIsCurrent:signature]) [weakSelf pp_saveUnavailableItemsToSavedForLater];
+    }];
+    [sheet addAction:kLang(@"cart_branch_orion_remove") destructive:YES handler:^{
+        if ([weakSelf pp_reviewIsCurrent:signature]) [weakSelf pp_confirmBranchUnavailableRemoval];
+    }];
+    [sheet showIn:self expanded:items.count > 1];
+}
+
+- (void)pp_openLineEditor:(CartItem *)item
+{
+    if (self.presentedViewController || self.isPerformingTableMutation || [self pp_isSavedForLaterMoveInProgress]) return;
+    NSInteger row = [self pp_cartRowForItem:item];
+    if (row == NSNotFound) return;
+    CartItem *identity = [self pp_cloneCartItem:CartManager.sharedManager.cartItems[row]];
+    PPCartChoiceSheet *sheet = [[PPCartChoiceSheet alloc] initWithTitle:kLang(@"cart_line_options") detail:nil];
+    sheet.products = @[CartManager.sharedManager.cartItems[row]];
+    __weak typeof(self) weakSelf = self;
+    sheet.configureLine = ^(PPCartTableCell *cell, CartItem *current) {
+        [weakSelf pp_configureActiveCartCell:cell item:current];
+        [cell prepareForCartSheetWithReadOnlyQuantity:NO];
+    };
+    [sheet addAction:kLang(@"cart_cell_save_for_later") destructive:NO handler:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        NSInteger liveRow = [self pp_cartRowForItem:identity];
+        if (liveRow != NSNotFound) [self pp_moveCartItemToSavedForLater:CartManager.sharedManager.cartItems[liveRow]];
+    }];
+    [sheet addAction:kLang(@"cart_line_remove") destructive:YES handler:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        NSInteger liveRow = [self pp_cartRowForItem:identity];
+        if (liveRow != NSNotFound) [self pp_removeItemAtIndexPath:[NSIndexPath indexPathForRow:liveRow inSection:0]];
+    }];
+    self.lineEditor = sheet;
+    [sheet showIn:self expanded:NO];
+}
+
+- (void)pp_refreshLineEditor
+{
+    PPCartChoiceSheet *sheet = self.lineEditor;
+    if (!sheet || sheet.navigationController.isBeingDismissed) return;
+    NSInteger row = [self pp_cartRowForItem:sheet.products.firstObject];
+    if (row == NSNotFound) {
+        [sheet closeWithAction:nil];
+        return;
+    }
+    CartItem *current = CartManager.sharedManager.cartItems[row];
+    sheet.products = @[current];
+    NSIndexPath *path = [NSIndexPath indexPathForRow:0 inSection:0];
+    PPCartTableCell *cell = (PPCartTableCell *)[sheet.tableView cellForRowAtIndexPath:path];
+    if (!cell) return;
+    sheet.configureLine(cell, current);
+    if (!sheet.tableView.hasUncommittedUpdates) [sheet.tableView performBatchUpdates:nil completion:nil];
 }
 
 #pragma mark - Saved For Later Inline Rows
@@ -3723,7 +3425,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 - (void)pp_refreshSavedAvailability
 {
-    if (!self.savedForLaterExpanded || self.isPerformingTableMutation || self.pendingSavedForLaterItemID.length > 0) return;
+    if ((!self.savedForLaterExpanded && !self.savedSheet) || self.isPerformingTableMutation || self.pendingSavedForLaterItemID.length > 0) return;
     NSString *branch = [PPStoreBranchManager sharedManager].currentBranchId ?: @"";
     if (![self.savedAvailabilityBranch isEqualToString:branch]) {
         self.savedAvailabilityBranch = branch;
@@ -3744,6 +3446,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             if (!self || generation != self.savedAvailabilityGeneration) return;
             [self.savedAvailabilityRequests removeObject:itemID];
             self.savedAvailability[itemID] = @(available);
+            if (self.savedSheet && !self.pendingSavedForLaterItemID.length) [self pp_refreshSavedSheet];
             if (self.savedForLaterExpanded && !self.isPerformingTableMutation && !self.pendingSavedForLaterItemID.length) {
                 [self pp_configureSavedForLaterGridCell:[self pp_savedForLaterGridCell] completion:^{
                     if (!self.isPerformingTableMutation) [self pp_remeasureCartRows];
@@ -3755,7 +3458,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 - (void)pp_savedInventoryDidUpdate:(NSNotification *)notification
 {
-    if (!self.isViewLoaded || !self.savedForLaterExpanded) return;
+    if (!self.isViewLoaded || (!self.savedForLaterExpanded && !self.savedSheet)) return;
     // Invalidate only presentation snapshots; the persistent saved list is untouched.
     self.savedAvailabilityBranch = nil;
     self.savedAvailabilityGeneration++;
@@ -3917,6 +3620,8 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             if (current.quantity == prevQuantity) {
                 [strongSelf updateTotalLabel];
             }
+        } else if ([action isEqualToString:@"editCartLine"]) {
+            [strongSelf pp_openLineEditor:actionItem];
         } else if ([action isEqualToString:@"moveToSavedForLater"]) {
             [strongSelf pp_moveCartItemToSavedForLater:actionItem];
         }
@@ -4352,7 +4057,8 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
     self.completedSavedForLaterItemID = nil;
     self.savedForLaterRetainsEmptyDockDuringTransition = NO;
-    self.savedForLaterExpanded = savedCount > 0;
+    BOOL hadInlineGrid = self.savedForLaterExpanded;
+    self.savedForLaterExpanded = hadInlineGrid && savedCount > 0;
 
     if (targetRow == NSNotFound) {
         [sourceSnapshot removeFromSuperview];
@@ -4373,7 +4079,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     }
 
     NSMutableArray<NSIndexPath *> *deletePaths = [NSMutableArray array];
-    if (savedCount == 0) {
+    if (hadInlineGrid && savedCount == 0) {
         [deletePaths addObject:[NSIndexPath indexPathForRow:oldCartCount inSection:0]];
         [deletePaths addObject:[NSIndexPath indexPathForRow:oldCartCount + 1 inSection:0]];
     }
@@ -4439,7 +4145,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         targetPathValid &&
         (displayedRows + expectedDelta == expectedNewRows);
 
-    if (savedCount > 0) {
+    if (hadInlineGrid && savedCount > 0) {
         // Pre-warm SwiftUI card heights before performBatchUpdates so UIKit never
         // allocates a UIHostingController re-entrantly inside a UITableView batch update.
         BOOL isAccessibilitySize =
@@ -5354,7 +5060,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
     BOOL isAccessibilitySize =
     UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
-    return isAccessibilitySize ? 260.0 : 220.0;
+    return isAccessibilitySize ? 260.0 : 136.0;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath
@@ -5467,7 +5173,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
     if (@available(iOS 13.0, *)) {
         saveAction.image = [UIImage systemImageNamed:@"bookmark.fill"];
     }
-    saveAction.backgroundColor = AppPrimaryClr ?: [UIColor systemOrangeColor];
+    saveAction.backgroundColor = PPSavedCartActionFill();
 
     UISwipeActionsConfiguration *config =
     [UISwipeActionsConfiguration configurationWithActions:@[removeAction, saveAction]];
@@ -5516,6 +5222,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         return;
     }
 
+    if (self.savedSheet) [self pp_refreshSavedSheet];
     NSArray *saved = [self pp_savedForLaterItems];
     if (saved.count == 0) {
         self.savedForLaterFooterPillButton = nil;
@@ -5567,322 +5274,122 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         return;
     }
 
-    BOOL hadFooter = self.cartTableView.tableFooterView != nil;
-    BOOL isAccessibilitySize = UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
-    CGFloat tableWidth = CGRectGetWidth(self.cartTableView.bounds);
-    if (tableWidth < 1.0) {
-        tableWidth = CGRectGetWidth(self.view.bounds);
+    CartItem *first = saved.firstObject;
+    NSString *url = first.imageURL ?: @"";
+    NSString *countText = [NSString stringWithFormat:kLang(@"cart_saved_review_format"), (long)saved.count];
+    if (self.savedForLaterFooterPillButton &&
+        [self.savedForLaterFooterPillButton.accessibilityValue isEqualToString:countText] &&
+        [self.savedThumbnailURL isEqualToString:url]) {
+        PPCartSizeTableAccessory(self.cartTableView, self.cartTableView.tableFooterView, NO);
+        return;
     }
-    if (tableWidth < 1.0) {
-        tableWidth = CGRectGetWidth(UIScreen.mainScreen.bounds);
-    }
-    BOOL hasActiveCartBoundary = [self pp_cartItemsCount] > 0;
-    CGFloat iconSize = isAccessibilitySize ? 40.0 : 36.0;
-    CGFloat chevronSize = isAccessibilitySize ? 30.0 : 28.0;
-    CGFloat cornerRadius = 18.0;
-    UIColor *accentColor = PPSavedForLaterDeferredAccentColor();
-    UIColor *primaryTextColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    NSString *countText = [NSString stringWithFormat:kLang(@"saved_for_later_count_format"), (long)saved.count];
-
-    UIView *footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableWidth, 0)];
-    footerView.backgroundColor = UIColor.clearColor;
-    footerView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-
-    UIView *boundaryLineView = [[UIView alloc] init];
-    boundaryLineView.translatesAutoresizingMaskIntoConstraints = NO;
-    boundaryLineView.userInteractionEnabled = NO;
-    boundaryLineView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return (tc.userInterfaceStyle == UIUserInterfaceStyleDark)
-            ? [UIColor colorWithWhite:1.0 alpha:0.22]
-            : [UIColor colorWithWhite:0.0 alpha:0.16];
-    }];
-    boundaryLineView.hidden = !hasActiveCartBoundary;
-    [footerView addSubview:boundaryLineView];
-
-    UIView *boundaryAccentView = [[UIView alloc] init];
-    boundaryAccentView.translatesAutoresizingMaskIntoConstraints = NO;
-    boundaryAccentView.userInteractionEnabled = NO;
-    boundaryAccentView.backgroundColor = [accentColor colorWithAlphaComponent:0.85];
-    boundaryAccentView.layer.cornerRadius = 1.25;
-    boundaryAccentView.hidden = !hasActiveCartBoundary;
-    [footerView addSubview:boundaryAccentView];
-
-    UIButton *pillButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    pillButton.translatesAutoresizingMaskIntoConstraints = NO;
-    pillButton.backgroundColor = UIColor.clearColor;
-    pillButton.layer.cornerRadius = cornerRadius;
-    pillButton.layer.masksToBounds = NO;
-    pillButton.exclusiveTouch = YES;
-    pillButton.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.savedThumbnailURL = url;
+    UIButton *pillButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    pillButton.accessibilityIdentifier = @"cart.saved.open";
+    pillButton.accessibilityTraits = UIAccessibilityTraitButton;
     pillButton.accessibilityLabel = kLang(@"saved_for_later");
     pillButton.accessibilityValue = countText;
-    pillButton.accessibilityHint = kLang(@"saved_for_later_open_hint");
-    pillButton.accessibilityTraits = UIAccessibilityTraitButton;
-    [pillButton pp_setShadowColor:UIColor.blackColor];
-    pillButton.layer.shadowOpacity = 0.0;
-    pillButton.layer.shadowRadius = 0.0;
-    pillButton.layer.shadowOffset = CGSizeZero;
-    if (@available(iOS 13.0, *)) {
-        pillButton.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-    if (@available(iOS 13.4, *)) {
-        pillButton.pointerInteractionEnabled = YES;
-    }
-
-    UIVisualEffectView *materialView = [[UIVisualEffectView alloc] initWithEffect:nil];
-    materialView.backgroundColor = AppForgroundColr;
-    materialView.translatesAutoresizingMaskIntoConstraints = NO;
-    materialView.userInteractionEnabled = NO;
-    materialView.clipsToBounds = YES;
-    materialView.layer.cornerRadius = cornerRadius;
-    materialView.layer.borderWidth = 1.0 / MAX(self.traitCollection.displayScale, 1.0);
-    UIColor *borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return [accentColor colorWithAlphaComponent:0.25];
-    }];
-    [materialView pp_setBorderColor:[borderColor resolvedColorWithTraitCollection:self.traitCollection]];
-    if (@available(iOS 13.0, *)) {
-        materialView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-    [pillButton addSubview:materialView];
-
-    UIView *tintView = [[UIView alloc] init];
-    tintView.translatesAutoresizingMaskIntoConstraints = NO;
-    tintView.userInteractionEnabled = NO;
-    tintView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [accentColor colorWithAlphaComponent:0.08];
-        }
-        return [accentColor colorWithAlphaComponent:0.045];
-    }];
-    [materialView.contentView addSubview:tintView];
-
-    UIView *accentLine = [[UIView alloc] init];
-    accentLine.translatesAutoresizingMaskIntoConstraints = NO;
-    accentLine.userInteractionEnabled = NO;
-    accentLine.backgroundColor = [accentColor colorWithAlphaComponent:0.92];
-    accentLine.layer.cornerRadius = 1.5;
-    [materialView.contentView addSubview:accentLine];
-
-    UIView *iconContainer = [[UIView alloc] init];
-    iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    iconContainer.userInteractionEnabled = NO;
-    iconContainer.backgroundColor = [accentColor colorWithAlphaComponent:(self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.20 : 0.12];
-    iconContainer.layer.cornerRadius = 12.0;
-    iconContainer.layer.borderWidth = 0;
-    [iconContainer pp_setBorderColor:[accentColor colorWithAlphaComponent:0.18]];
-    [materialView.contentView addSubview:iconContainer];
-
-    UIImage *bookmarkIcon = [UIImage pp_symbolNamed:@"bookmark.fill"
-                                          pointSize:17
-                                             weight:UIImageSymbolWeightSemibold
-                                              scale:UIImageSymbolScaleMedium
-                                            palette:@[accentColor, accentColor]
-                                       makeTemplate:YES];
-    UIImageView *iconView = [[UIImageView alloc] initWithImage:bookmarkIcon];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = accentColor;
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
-    [iconContainer addSubview:iconView];
-
-    UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.textColor = primaryTextColor;
-    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", isAccessibilitySize ? 17.0 : 19.0, UIFontWeightBold, UIFontTextStyleSubheadline);
-    titleLabel.adjustsFontForContentSizeCategory = YES;
-    titleLabel.adjustsFontSizeToFitWidth = YES;
-    titleLabel.minimumScaleFactor = 0.82;
-    titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    titleLabel.numberOfLines = 1;
-    titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    titleLabel.text = kLang(@"saved_for_later");
-    [titleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh
-                                                forAxis:UILayoutConstraintAxisHorizontal];
-    [titleLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
-    [titleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
-    [materialView.contentView addSubview:titleLabel];
-
-    UILabel *subtitleLabel = [[UILabel alloc] init];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.text = kLang(@"saved_for_later_open_hint");
-    subtitleLabel.textColor = UIColor.secondaryLabelColor;
-    subtitleLabel.font = PPCartScaledFont(@"Beiruti-Medium", isAccessibilitySize ? 12.6 : 12.0, UIFontWeightMedium, UIFontTextStyleFootnote);
-    subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    subtitleLabel.adjustsFontSizeToFitWidth = YES;
-    subtitleLabel.minimumScaleFactor = 0.78;
-    subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    subtitleLabel.numberOfLines = 2;
-    subtitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    [subtitleLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
-    [subtitleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
-    [materialView.contentView addSubview:subtitleLabel];
-
-    PPInsetLabel *countBadge = [[PPInsetLabel alloc] init];
-    countBadge.translatesAutoresizingMaskIntoConstraints = NO;
-    countBadge.text = countText;
-    countBadge.textInsets = UIEdgeInsetsMake(4.0, 10.0, 4.0, 10.0);
-    countBadge.font = PPCartScaledFont(@"Beiruti-Bold", 12.2, UIFontWeightSemibold, UIFontTextStyleCaption1);
-    countBadge.adjustsFontForContentSizeCategory = YES;
-    countBadge.textColor = accentColor;
-    countBadge.textAlignment = NSTextAlignmentCenter;
-    countBadge.numberOfLines = 1;
-    countBadge.adjustsFontSizeToFitWidth = YES;
-    countBadge.minimumScaleFactor = 0.76;
-    countBadge.backgroundColor = [accentColor colorWithAlphaComponent:(self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.18 : 0.10];
-    countBadge.layer.cornerRadius = 9.0;
-    countBadge.layer.masksToBounds = YES;
-    countBadge.layer.borderWidth = 0;
-    [countBadge pp_setBorderColor:[accentColor colorWithAlphaComponent:0.18]];
-    [countBadge setContentHuggingPriority:UILayoutPriorityRequired
-                                  forAxis:UILayoutConstraintAxisHorizontal];
-    [countBadge setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                forAxis:UILayoutConstraintAxisHorizontal];
-    [countBadge setContentHuggingPriority:UILayoutPriorityRequired
-                                  forAxis:UILayoutConstraintAxisVertical];
-    [countBadge setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                forAxis:UILayoutConstraintAxisVertical];
-    [materialView.contentView addSubview:countBadge];
-
-    UIView *chevronContainer = [[UIView alloc] init];
-    chevronContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    chevronContainer.userInteractionEnabled = NO;
-    chevronContainer.backgroundColor = [UIColor.labelColor colorWithAlphaComponent:(self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.12 : 0.055];
-    chevronContainer.layer.cornerRadius = chevronSize * 0.5;
-    [materialView.contentView addSubview:chevronContainer];
-
-    NSString *chevronName = Language.isRTL ? @"chevron.left" : @"chevron.right";
-    UIImageView *chevronView = [[UIImageView alloc] initWithImage:[UIImage pp_symbolNamed:chevronName
-                                                                                pointSize:12
-                                                                                   weight:UIImageSymbolWeightBold
-                                                                                    scale:UIImageSymbolScaleSmall
-                                                                                  palette:@[primaryTextColor, primaryTextColor]
-                                                                             makeTemplate:YES]];
-    chevronView.translatesAutoresizingMaskIntoConstraints = NO;
-    chevronView.tintColor = [primaryTextColor colorWithAlphaComponent:0.78];
-    chevronView.contentMode = UIViewContentModeScaleAspectFit;
-    [chevronContainer addSubview:chevronView];
-
+    pillButton.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    pillButton.backgroundColor = [PPSavedCartAccent() colorWithAlphaComponent:0.09];
+    pillButton.layer.cornerRadius = 18;
+    pillButton.layer.cornerCurve = kCACornerCurveContinuous;
+    pillButton.pointerInteractionEnabled = YES;
     [pillButton addTarget:self action:@selector(pp_didTapSavedForLaterPill:) forControlEvents:UIControlEventTouchUpInside];
-    [pillButton addTarget:self action:@selector(pp_savedForLaterPillTouchDown:) forControlEvents:UIControlEventTouchDown];
-    [pillButton addTarget:self
-                   action:@selector(pp_savedForLaterPillTouchCancel:)
-         forControlEvents:(UIControlEventTouchCancel | UIControlEventTouchUpOutside | UIControlEventTouchDragExit | UIControlEventTouchUpInside)];
+    [pillButton addTarget:self action:@selector(pp_savedForLaterPillTouchDown:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
+    [pillButton addTarget:self action:@selector(pp_savedForLaterPillTouchCancel:)
+         forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchCancel | UIControlEventTouchUpOutside | UIControlEventTouchDragExit];
 
-    [footerView addSubview:pillButton];
-
-    CGFloat horizontalInset = 16.0;
-    CGFloat internalInset = isAccessibilitySize ? 14.0 : 12.0;
-    NSLayoutConstraint *pillTopConstraint = hasActiveCartBoundary
-        ? [pillButton.topAnchor constraintEqualToAnchor:boundaryLineView.bottomAnchor constant:11.0]
-        : [pillButton.topAnchor constraintEqualToAnchor:footerView.topAnchor constant:4.0];
-    NSLayoutConstraint *subtitleBottomExact = [subtitleLabel.bottomAnchor constraintEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0];
-    subtitleBottomExact.priority = UILayoutPriorityDefaultHigh;
-
+    UIImage *fallback = [[UIImage imageNamed:@"peeking_pets"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    UIImageView *savedCollectionArt = [[UIImageView alloc] initWithImage:fallback];
+    savedCollectionArt.contentMode = UIViewContentModeScaleAspectFit;
+    savedCollectionArt.tintColor = PPSavedCartAccent();
+    savedCollectionArt.backgroundColor = UIColor.ppSurface;
+    savedCollectionArt.layer.cornerRadius = 12;
+    savedCollectionArt.layer.cornerCurve = kCACornerCurveContinuous;
+    savedCollectionArt.clipsToBounds = YES;
+    savedCollectionArt.accessibilityElementsHidden = YES;
+    NSURL *thumbnail = url.length ? [NSURL URLWithString:url] : nil;
+    if (thumbnail) [savedCollectionArt setImageWithURL:thumbnail placeholder:fallback];
+    UILabel *title = PPCartText(kLang(@"saved_for_later"), 19, UIFontTextStyleHeadline, YES);
+    UILabel *count = PPCartText(countText, 15, UIFontTextStyleSubheadline, NO);
+    count.textColor = PPSavedCartAccent();
+    UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"]];
+    chevron.tintColor = PPSavedCartAccent();
+    chevron.contentMode = UIViewContentModeScaleAspectFit;
+    UIStackView *labels = PPCartStack(@[title, count], UILayoutConstraintAxisVertical, PPSpaceXXS);
+    UIStackView *row = PPCartStack(@[savedCollectionArt, labels, chevron], UILayoutConstraintAxisHorizontal, PPSpaceMD);
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.userInteractionEnabled = NO;
+    row.accessibilityElementsHidden = YES;
+    row.alignment = UIStackViewAlignmentCenter;
+    [pillButton addSubview:row];
     [NSLayoutConstraint activateConstraints:@[
-        [materialView.leadingAnchor constraintEqualToAnchor:pillButton.leadingAnchor],
-        [materialView.trailingAnchor constraintEqualToAnchor:pillButton.trailingAnchor],
-        [materialView.topAnchor constraintEqualToAnchor:pillButton.topAnchor],
-        [materialView.bottomAnchor constraintEqualToAnchor:pillButton.bottomAnchor],
-
-        [tintView.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor],
-        [tintView.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor],
-        [tintView.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor],
-        [tintView.bottomAnchor constraintEqualToAnchor:materialView.contentView.bottomAnchor],
-
-        [boundaryLineView.leadingAnchor constraintEqualToAnchor:footerView.leadingAnchor constant:34.0],
-        [boundaryLineView.trailingAnchor constraintEqualToAnchor:footerView.trailingAnchor constant:-34.0],
-        [boundaryLineView.topAnchor constraintEqualToAnchor:footerView.topAnchor constant:8.0],
-        [boundaryLineView.heightAnchor constraintEqualToConstant:1.0],
-
-        [boundaryAccentView.centerXAnchor constraintEqualToAnchor:footerView.centerXAnchor],
-        [boundaryAccentView.centerYAnchor constraintEqualToAnchor:boundaryLineView.centerYAnchor],
-        [boundaryAccentView.widthAnchor constraintEqualToConstant:36.0],
-        [boundaryAccentView.heightAnchor constraintEqualToConstant:2.5],
-
-        pillTopConstraint,
-        [pillButton.bottomAnchor constraintEqualToAnchor:footerView.bottomAnchor constant:-8.0],
-        [pillButton.leadingAnchor constraintEqualToAnchor:footerView.leadingAnchor constant:horizontalInset],
-        [pillButton.trailingAnchor constraintEqualToAnchor:footerView.trailingAnchor constant:-horizontalInset],
-
-        [accentLine.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor constant:internalInset],
-        [accentLine.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [accentLine.widthAnchor constraintEqualToConstant:2.5],
-        [accentLine.heightAnchor constraintEqualToConstant:24.0],
-
-        [iconContainer.leadingAnchor constraintEqualToAnchor:accentLine.trailingAnchor constant:10.0],
-        [iconContainer.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [iconContainer.topAnchor constraintGreaterThanOrEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
-        [iconContainer.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
-        [iconContainer.widthAnchor constraintEqualToConstant:iconSize],
-        [iconContainer.heightAnchor constraintEqualToConstant:iconSize],
-
-        [iconView.centerXAnchor constraintEqualToAnchor:iconContainer.centerXAnchor],
-        [iconView.centerYAnchor constraintEqualToAnchor:iconContainer.centerYAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:18.0],
-        [iconView.heightAnchor constraintEqualToConstant:18.0],
-
-        [titleLabel.leadingAnchor constraintEqualToAnchor:iconContainer.trailingAnchor constant:10.0],
-        [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-10.0],
-        [titleLabel.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
-
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-8.0],
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2.0],
-        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
-        subtitleBottomExact,
-
-        [countBadge.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [countBadge.topAnchor constraintGreaterThanOrEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
-        [countBadge.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
-        [countBadge.widthAnchor constraintLessThanOrEqualToConstant:110.0],
-
-        [chevronContainer.leadingAnchor constraintEqualToAnchor:countBadge.trailingAnchor constant:8.0],
-        [chevronContainer.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor constant:-internalInset],
-        [chevronContainer.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [chevronContainer.widthAnchor constraintEqualToConstant:chevronSize],
-        [chevronContainer.heightAnchor constraintEqualToConstant:chevronSize],
-
-        [chevronView.centerXAnchor constraintEqualToAnchor:chevronContainer.centerXAnchor],
-        [chevronView.centerYAnchor constraintEqualToAnchor:chevronContainer.centerYAnchor],
-        [chevronView.widthAnchor constraintEqualToConstant:12.0],
-        [chevronView.heightAnchor constraintEqualToConstant:12.0]
+        [savedCollectionArt.widthAnchor constraintEqualToConstant:48],
+        [savedCollectionArt.heightAnchor constraintEqualToConstant:48],
+        [chevron.widthAnchor constraintEqualToConstant:16],
+        [row.topAnchor constraintEqualToAnchor:pillButton.topAnchor constant:PPSpaceMD],
+        [row.bottomAnchor constraintEqualToAnchor:pillButton.bottomAnchor constant:-PPSpaceMD],
+        [row.leadingAnchor constraintEqualToAnchor:pillButton.leadingAnchor constant:PPSpaceMD],
+        [row.trailingAnchor constraintEqualToAnchor:pillButton.trailingAnchor constant:-PPSpaceBase]
     ]];
-
-    footerView.translatesAutoresizingMaskIntoConstraints = NO;
-    NSLayoutConstraint *footerWidthConstraint = [footerView.widthAnchor constraintEqualToConstant:tableWidth];
-    footerWidthConstraint.active = YES;
-    [footerView setNeedsLayout];
-    [footerView layoutIfNeeded];
-    CGSize fittingSize = [footerView systemLayoutSizeFittingSize:CGSizeMake(tableWidth, UILayoutFittingCompressedSize.height)
-                                   withHorizontalFittingPriority:UILayoutPriorityRequired
-                                         verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    footerWidthConstraint.active = NO;
-    footerView.translatesAutoresizingMaskIntoConstraints = YES;
-    footerView.frame = CGRectMake(0.0, 0.0, tableWidth, ceil(fittingSize.height));
-
-    self.cartTableView.tableFooterView = footerView;
+    UIStackView *footer = PPCartStack(@[pillButton], UILayoutConstraintAxisVertical, 0);
+    footer.layoutMarginsRelativeArrangement = YES;
+    footer.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceBase, 20, PPSpaceBase, 20);
     self.savedForLaterFooterPillButton = pillButton;
+    PPCartSizeTableAccessory(self.cartTableView, footer, NO);
+    if (!self.cartTableView.tableFooterView) self.cartTableView.tableFooterView = footer;
+}
 
-    if (!hadFooter && !UIAccessibilityIsReduceMotionEnabled()) {
-        footerView.alpha = 0.0;
-        footerView.transform = CGAffineTransformMakeTranslation(0.0, 10.0);
-        [UIView animateWithDuration:0.42
-                              delay:0.04
-             usingSpringWithDamping:0.86
-              initialSpringVelocity:0.24
-                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                         animations:^{
-            footerView.alpha = 1.0;
-            footerView.transform = CGAffineTransformIdentity;
-        } completion:nil];
+- (void)pp_refreshSavedSheet
+{
+    PPCartChoiceSheet *sheet = self.savedSheet;
+    if (!sheet || sheet.navigationController.isBeingDismissed) return;
+    NSArray *items = [self pp_savedForLaterItems];
+    if (!items.count) {
+        [sheet closeWithAction:nil];
+        self.savedSheet = nil;
+        return;
     }
+    [sheet.grid setPendingItemID:self.pendingSavedForLaterItemID operation:self.pendingSavedForLaterOperation];
+    __weak typeof(sheet) weakSheet = sheet;
+    [sheet.grid configureWithItems:items completion:^{
+        UITableView *table = weakSheet.tableView;
+        if (table.window && !table.hasUncommittedUpdates) [table performBatchUpdates:nil completion:nil];
+    }];
 }
 
 - (void)pp_didTapSavedForLaterPill:(UIButton *)sender
 {
+    if (self.presentedViewController || self.isPerformingTableMutation || self.pendingSavedForLaterItemID.length) return;
     [self.summaryView setSummaryCollapsed:YES animated:YES];
-    [self pp_setSavedForLaterExpanded:YES
-                              animated:YES
-                            sourceView:sender ?: self.cartTableView.tableFooterView];
+    if (![self pp_savedForLaterItems].count) return;
+    PPCartChoiceSheet *sheet = [[PPCartChoiceSheet alloc] initWithTitle:kLang(@"saved_for_later") detail:nil];
+    self.savedSheet = sheet;
+    sheet.grid = [[PPSavedForLaterGridTableCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    __weak typeof(self) weakSelf = self;
+    sheet.grid.onMoveToCart = ^(CartItem *item) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self.pendingSavedForLaterItemID.length) return;
+        if (item.stockQuantity == NSNotFound) {
+            [self pp_handleSavedPrimaryAction:item];
+            [self pp_refreshSavedSheet];
+            return;
+        }
+        [self.savedSheet closeWithAction:^{
+            weakSelf.savedSheet = nil;
+            [weakSelf pp_handleSavedPrimaryAction:item];
+        }];
+    };
+    sheet.grid.onRemove = ^(CartItem *item) {
+        if (weakSelf.pendingSavedForLaterItemID.length) return;
+        [weakSelf.savedSheet closeWithAction:^{
+            weakSelf.savedSheet = nil;
+            [weakSelf pp_confirmRemoveSavedForLaterItem:item];
+        }];
+    };
+    [self pp_refreshSavedSheet];
+    [sheet showIn:self expanded:YES];
+    [self pp_refreshSavedAvailability];
 }
 
 - (void)pp_savedForLaterPillTouchDown:(UIButton *)button
@@ -5893,7 +5400,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
                           delay:0.0
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                      animations:^{
-        button.transform = CGAffineTransformMakeScale(0.982, 0.982);
+        button.transform = UIAccessibilityIsReduceMotionEnabled() ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.982, 0.982);
         button.alpha = 0.96;
     } completion:nil];
 }

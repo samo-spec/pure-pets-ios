@@ -71,8 +71,11 @@ def main():
     cart_item_m = os.path.join(CART_ORDERS_DIR, "CartItem.m")
     if not check_file_contains(cart_item_m, [
         r'_sellableUnitId\s*=\s*accessory\.sellableUnitId\.length\s*>\s*0\s*\?\s*accessory\.sellableUnitId\s*:\s*_itemID;',
-        r'_variantCombinationKey\s*=\s*accessory\.variantCombinationKey\s*\?:',
-        r'_selectedOptions\s*=\s*\[accessory\.selectedOptions\s*copy\];',
+        # Both accessory hydration and dictionary hydration reject malformed values.
+        r'_variantCombinationKey\s*=\s*PPCartItemString\(accessory\.variantCombinationKey\);',
+        r'_variantCombinationKey\s*=\s*PPCartItemString\(dict\[@"variantCombinationKey"\]\);',
+        r'_selectedOptions\s*=\s*PPCartItemSanitizedOptions\(accessory\.selectedOptions\);',
+        r'PPCartItemString\(id value\)\s*\{\s*return \[value isKindOfClass:NSString\.class\] \? value : @"";',
         r'dict\[@"sellableUnitId"\]\s*=\s*self\.sellableUnitId',
         r'dict\[@"variantCombinationKey"\]\s*=\s*self\.variantCombinationKey',
         r'dict\[@"optionsSummary"\]\s*=\s*self\.optionsSummary',

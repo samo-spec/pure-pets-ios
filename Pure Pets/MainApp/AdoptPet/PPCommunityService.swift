@@ -574,6 +574,14 @@ final class PPCommunityService {
         return [.unavailable, .deadlineExceeded, .unknown, .internal].contains(code)
     }
 
+    static func adoptionAccessLost(_ error: Error) -> Bool {
+        let failure = error as NSError
+        guard failure.domain == FunctionsErrorDomain, let code = FunctionsErrorCode(rawValue: failure.code) else {
+            return error is PPCommunityError
+        }
+        return [.notFound, .permissionDenied, .unauthenticated].contains(code)
+    }
+
     static func adoptionError(_ error: Error) -> String {
         let failure = error as NSError
         if failure.domain == FunctionsErrorDomain, let status = FunctionsErrorCode(rawValue: failure.code) {
@@ -627,7 +635,8 @@ final class PPCommunityService {
 
     /// V2 linked cases never consult a personal peer, listen directly or create a UID-pair thread.
     func adoptionMessages(applicationID: String, operation: String, cursor: String? = nil,
-                          text: String = "", reason: String = "") async throws -> [String: Any] {
+                          text: String = "", reason: String = "", readThrough: String? = nil,
+                          expectedThreadID: String? = nil) async throws -> [String: Any] {
         guard Self.customerUID != nil, !applicationID.isEmpty else { throw PPCommunityError.signInRequired }
         var payload: [String: Any] = ["action": "adoption_case", "protocolVersion": 1,
                                       "applicationId": applicationID, "operation": operation]
@@ -638,10 +647,19 @@ final class PPCommunityService {
             return try await call("chatMessageCommand", payload: payload)
         case "send": payload["text"] = text
         case "report": payload["reason"] = reason
-        case "read", "block": break
+        case "read":
+            guard let readThrough, !readThrough.isEmpty, !readThrough.contains("/") else {
+                throw PPCommunityError.invalidResponse
+            }
+            payload["readThrough"] = readThrough
+        case "block": break
         default: throw PPCommunityError.invalidResponse
         }
-        return try await command("chatMessageCommand", payload: payload, prefix: "adoption-chat-\(operation)")
+        guard let expectedThreadID, !expectedThreadID.isEmpty else { throw PPCommunityError.invalidResponse }
+        payload["expectedThreadId"] = expectedThreadID
+        let result = try await command("chatMessageCommand", payload: payload, prefix: "adoption-chat-\(operation)")
+        guard result["threadId"] as? String == expectedThreadID else { throw PPCommunityError.invalidResponse }
+        return result
     }
 
     func uploadMedia(

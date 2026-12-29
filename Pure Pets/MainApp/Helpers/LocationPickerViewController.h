@@ -25,6 +25,7 @@
                                                                      NSString *locationTitle);
 @property (nonatomic, assign) CLLocationCoordinate2D initialCoordinate;
 @property (nonatomic, assign) BOOL nearbyDiscoveryPresentation;
+@property (nonatomic, assign) BOOL checkoutPresentation;
 //@property (nonatomic, strong) XLFormRowDescriptor *rowDescriptor;
 @property(nonatomic,strong) PPAddressModel *selectedAddressTitleModel;
 @property (nonatomic, weak) id<LocationPickerDelegate> delegate;

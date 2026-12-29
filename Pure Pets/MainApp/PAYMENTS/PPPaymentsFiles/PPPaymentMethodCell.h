@@ -27,17 +27,17 @@
 @property (nonatomic, strong, nullable) NSIndexPath *indexPath;
 @property (nonatomic, strong, nullable) UserPaymentInstrument *instrument;
 @property (nonatomic, strong, nullable) PaymentMethod *method;
-@property (nonatomic) BOOL usesPocketLayout;
+@property (nonatomic) BOOL showsMethodDetails;
+- (void)groupFirst:(BOOL)first last:(BOOL)last;
 
-- (void)configureWithInstrument:(UserPaymentInstrument *)instrument
-                         method:(PaymentMethod *)method
+- (void)configureWithInstrument:(nullable UserPaymentInstrument *)instrument
+                         method:(nullable PaymentMethod *)method
                       indexPath:(NSIndexPath *)indexPath;
-- (void)configureAsAddNewIndexPath:(NSIndexPath *)indexPath;
+
 - (void)updateSelectionState:(BOOL)isSelected animated:(BOOL)animated;
-- (CGFloat)heightForInstrument:(UserPaymentInstrument *)instrument
-                       method:(PaymentMethod *)method
+- (CGFloat)heightForInstrument:(nullable UserPaymentInstrument *)instrument
+                       method:(nullable PaymentMethod *)method
                         width:(CGFloat)width
-             usesPocketLayout:(BOOL)usesPocketLayout
               traitCollection:(UITraitCollection *)traitCollection;
 + (UIColor *)accentColorForMethod:(nullable PaymentMethod *)method;
 

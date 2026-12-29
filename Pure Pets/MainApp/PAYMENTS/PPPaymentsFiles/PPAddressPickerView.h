@@ -7,6 +7,8 @@
 
 #import <UIKit/UIKit.h>
 
+@class PPAddressModel;
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface PPAddressPickerView : UIView
@@ -16,6 +18,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Use as a self-sizing checkout section. Does not install floating constraints.
 - (void)configureForInlineCheckout;
+
+/// Bind recipient, area and street without starting a map or location request.
+- (void)configureCheckoutAddress:(nullable PPAddressModel *)address;
 
 /// Attach pan gesture to dismiss/collapse on scroll
 - (void)attachToScrollView:(UIScrollView *)scrollView;

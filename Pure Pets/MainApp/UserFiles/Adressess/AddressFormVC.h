@@ -28,6 +28,8 @@ typedef NS_ENUM(NSInteger, AddressFormPresent) {
 @interface AddressFormVC : UIViewController
 
 @property (nonatomic, assign) AddressFormPresent addressFormPresent;
+/// Opt in before loading the view. Profile and service addresses keep their own presentation.
+@property (nonatomic, assign) BOOL checkoutPresentation;
 /// Set only in response to an explicit current-location action. Manual entry is the default.
 @property (nonatomic, assign) BOOL prefillFromCurrentLocation;
 @property (nonatomic, strong, nullable) PPAddressModel *address;

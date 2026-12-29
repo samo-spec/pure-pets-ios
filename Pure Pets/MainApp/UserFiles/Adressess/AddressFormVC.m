@@ -821,6 +821,11 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UIScrollView *formScrollView;
 @property (nonatomic, strong) UIStackView *formStackView;
+@property (nonatomic, strong) UIButton *checkoutSaveButton;
+@property (nonatomic, strong) UIStackView *checkoutPhoneStack;
+@property (nonatomic, strong) NSLayoutConstraint *checkoutDialCodeWidth;
+@property (nonatomic, weak) UITextField *checkoutFocusedInput;
+@property (nonatomic, assign) CGFloat checkoutScrollHeight;
 @property (nonatomic, strong) PPFormEngineView *recipientFormView;
 @property (nonatomic, strong) PPFormEngineView *streetFormView;
 @property (nonatomic, strong) PPFormEngineView *geographyFormView;
@@ -913,11 +918,13 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
 
 - (UIColor *)pp_canvasColor
 {
+    if (self.checkoutPresentation) return UIColor.systemBackgroundColor;
     return AppBackgroundClr ?: UIColor.systemBackgroundColor;
 }
 
 - (UIColor *)pp_surfaceColor
 {
+    if (self.checkoutPresentation) return UIColor.secondarySystemBackgroundColor;
     return AppSurfColor ?: UIColor.secondarySystemBackgroundColor;
 }
 
@@ -1006,14 +1013,18 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
     [self pp_buildFormView];
     [self pp_applyCanvasBackground];
     [self pp_refreshFormValuesAndStates];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(pp_keyboardWillChangeFrame:)
-                                                 name:UIKeyboardWillChangeFrameNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(pp_keyboardWillHide:)
-                                                 name:UIKeyboardWillHideNotification
-                                               object:nil];
+    // The checkout action follows the keyboard layout guide. Adding the
+    // legacy overlap inset too would put a second keyboard-sized gap below the form.
+    if (!self.checkoutPresentation) {
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(pp_keyboardWillChangeFrame:)
+                                                     name:UIKeyboardWillChangeFrameNotification
+                                                   object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(pp_keyboardWillHide:)
+                                                     name:UIKeyboardWillHideNotification
+                                                   object:nil];
+    }
 
     if (!self.address) {
         [self pp_applyResolvedCountryDefaultsIfNeeded];
@@ -1106,10 +1117,32 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
+    if (self.checkoutPresentation) {
+        CGFloat height = CGRectGetHeight(self.formScrollView.bounds);
+        if (self.checkoutScrollHeight > height && self.checkoutFocusedInput.isFirstResponder) {
+            [self pp_revealCheckoutInput:self.checkoutFocusedInput];
+        }
+        self.checkoutScrollHeight = height;
+        [self pp_updateCheckoutPhoneLayout];
+    }
 
     self.backgroundGlowViewTop.layer.cornerRadius = CGRectGetWidth(self.backgroundGlowViewTop.bounds) * 0.5;
     self.backgroundGlowViewBottom.layer.cornerRadius = CGRectGetWidth(self.backgroundGlowViewBottom.bounds) * 0.5;
 }
+
+- (void)textFieldDidBeginEditing:(UITextField *)textField
+{
+    if (!self.checkoutPresentation) return;
+    self.checkoutFocusedInput = textField;
+    [self pp_revealCheckoutInput:textField];
+}
+
+- (void)pp_revealCheckoutInput:(UITextField *)field
+{
+    CGRect frame = [field convertRect:field.bounds toView:self.formScrollView];
+    [self.formScrollView scrollRectToVisible:CGRectInset(frame, 0, -PPSpaceLG) animated:NO];
+}
+
 
 - (void)textFieldDidEndEditing:(UITextField *)textField
 {
@@ -1152,6 +1185,34 @@ shouldChangeCharactersInRange:(NSRange)range
 
 #pragma mark - Setup
 
+- (UIButton *)pp_checkoutSaveControl
+{
+    UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
+    config.title = kLang(@"checkout_save_address");
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    config.baseBackgroundColor = AppPrimaryClr;
+    config.baseForegroundColor = UIColor.systemBackgroundColor;
+    config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    config.background.cornerRadius = PPCornerMedium;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
+    config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
+        NSMutableDictionary *result = [attributes mutableCopy];
+        result[NSFontAttributeName] = PPAddressScaledFont([GM boldFontWithSize:PPFontHeadline], UIFontTextStyleHeadline);
+        return result;
+    };
+    UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.semanticContentAttribute = PPAddressCurrentSemanticAttribute();
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    button.titleLabel.numberOfLines = 0;
+    button.titleLabel.textAlignment = NSTextAlignmentCenter;
+    button.accessibilityHint = kLang(@"SaveAddressHint");
+    button.accessibilityIdentifier = @"addressForm.save";
+    [button addTarget:self action:@selector(saveButtonPressed:) forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+
 - (void)pp_buildFormView
 {
     UIScrollView *scrollView = [[UIScrollView alloc] initWithFrame:CGRectZero];
@@ -1176,11 +1237,28 @@ shouldChangeCharactersInRange:(NSRange)range
     [scrollView addSubview:stackView];
 
     [self.view addSubview:scrollView];
+    NSLayoutYAxisAnchor *formBottom = self.view.safeAreaLayoutGuide.bottomAnchor;
+    if (self.checkoutPresentation) {
+        UIButton *save = [self pp_checkoutSaveControl];
+        self.checkoutSaveButton = save;
+        [self.view addSubview:save];
+        [NSLayoutConstraint activateConstraints:@[
+            [save.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:20],
+            [save.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-20],
+            [save.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG],
+            [save.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-PPSpaceSM]
+        ]];
+        formBottom = save.topAnchor;
+        stackView.spacing = PPSpaceMD;
+        stackView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceSM, 20, PPSpaceMD, 20);
+        scrollView.contentInset = UIEdgeInsetsZero;
+        scrollView.verticalScrollIndicatorInsets = UIEdgeInsetsZero;
+    }
     [NSLayoutConstraint activateConstraints:@[
         [scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+        [scrollView.bottomAnchor constraintEqualToAnchor:formBottom constant:self.checkoutPresentation ? -PPSpaceSM : 0],
 
         [stackView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
         [stackView.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
@@ -1192,31 +1270,61 @@ shouldChangeCharactersInRange:(NSRange)range
     self.formScrollView = scrollView;
     self.formStackView = stackView;
 
-    [stackView addArrangedSubview:self.headerRoot];
+    if (!self.checkoutPresentation || self.prefillFromCurrentLocation) {
+        [stackView addArrangedSubview:self.headerRoot];
+    }
 
-    [stackView addArrangedSubview:[self pp_sectionHeaderViewWithTitle:
-                                   [self pp_localizedAddressStringForKey:@"Recipient" fallback:@"Recipient"]
-                                                               subtitle:
-                                   [self pp_localizedAddressStringForKey:@"RecipientSubtitle" fallback:@"Who receives the order and which number should delivery call?"]
-                                                             tintColor:AppPrimaryClr ?: UIColor.systemOrangeColor]];
+    if (!self.checkoutPresentation) {
+        [stackView addArrangedSubview:[self pp_sectionHeaderViewWithTitle:
+                                       [self pp_localizedAddressStringForKey:@"Recipient" fallback:@"Recipient"]
+                                                                   subtitle:
+                                       [self pp_localizedAddressStringForKey:@"RecipientSubtitle" fallback:@"Who receives the order and which number should delivery call?"]
+                                                                 tintColor:AppPrimaryClr ?: UIColor.systemOrangeColor]];
+    }
     self.recipientFormView = [[PPFormEngineView alloc] initWithStyle:[self pp_addressFormStyle]];
     [stackView addArrangedSubview:self.recipientFormView];
 
-    [stackView addArrangedSubview:[self pp_sectionHeaderViewWithTitle:
-                                   [self pp_localizedAddressStringForKey:@"StreetDetails" fallback:@"Street details"]
-                                                               subtitle:
-                                   [self pp_localizedAddressStringForKey:@"StreetDetailsSubtitle" fallback:@"Add the lines couriers need to find the exact door."]
-                                                             tintColor:AppPrimaryClr ?: UIColor.systemOrangeColor]];
+    if (!self.checkoutPresentation) {
+        [stackView addArrangedSubview:[self pp_sectionHeaderViewWithTitle:
+                                       [self pp_localizedAddressStringForKey:@"StreetDetails" fallback:@"Street details"]
+                                                                   subtitle:
+                                       [self pp_localizedAddressStringForKey:@"StreetDetailsSubtitle" fallback:@"Add the lines couriers need to find the exact door."]
+                                                                 tintColor:AppPrimaryClr ?: UIColor.systemOrangeColor]];
+    }
     self.streetFormView = [[PPFormEngineView alloc] initWithStyle:[self pp_addressFormStyle]];
     [stackView addArrangedSubview:self.streetFormView];
 
-    [stackView addArrangedSubview:[self pp_sectionHeaderViewWithTitle:
-                                   [self pp_localizedAddressStringForKey:@"AreaAndMap" fallback:@"Area and map"]
-                                                               subtitle:
-                                   [self pp_localizedAddressStringForKey:@"AreaAndMapSubtitle" fallback:@"Country, city, area, and the map pin should all point to the same place."]
-                                                             tintColor:AppPrimaryClr ?: UIColor.systemOrangeColor]];
-    self.geographyFormView = [[PPFormEngineView alloc] initWithStyle:[self pp_addressFormStyle]];
+    if (!self.checkoutPresentation) {
+        [stackView addArrangedSubview:[self pp_sectionHeaderViewWithTitle:
+                                       [self pp_localizedAddressStringForKey:@"AreaAndMap" fallback:@"Area and map"]
+                                                                   subtitle:
+                                       [self pp_localizedAddressStringForKey:@"AreaAndMapSubtitle" fallback:@"Country, city, area, and the map pin should all point to the same place."]
+                                                                 tintColor:AppPrimaryClr ?: UIColor.systemOrangeColor]];
+    }
+    PPFormStyle *areaStyle = [self pp_addressFormStyle];
+    if (self.checkoutPresentation) {
+        // Keep inline validation in the form engine, including for disabled dependent pickers.
+        areaStyle.stackSpacing = PPSpaceXS;
+        areaStyle.fieldBorderWidth = 0;
+        areaStyle.fieldTopInset = PPSpaceXS;
+        areaStyle.fieldBottomInset = PPSpaceXS;
+        areaStyle.minimumSingleLineFieldHeight = PPTouchTargetMin;
+        areaStyle.fieldHorizontalInset = 0;
+        areaStyle.titleToFieldSpacing = 0;
+        areaStyle.fieldLeading = PPSpaceBase;
+        areaStyle.fieldTrailing = PPSpaceBase;
+    }
+    self.geographyFormView = [[PPFormEngineView alloc] initWithStyle:areaStyle];
+    if (self.checkoutPresentation) {
+        self.geographyFormView.backgroundColor = [self pp_surfaceColor];
+        self.geographyFormView.stackView.layoutMarginsRelativeArrangement = YES;
+        self.geographyFormView.stackView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceMD, 0, PPSpaceXS, 0);
+        PPApplyContinuousCorners(self.geographyFormView, PPCornerMedium);
+    }
     [stackView addArrangedSubview:self.geographyFormView];
+    if (self.checkoutPresentation && !self.prefillFromCurrentLocation) {
+        [stackView addArrangedSubview:self.headerRoot];
+    }
 
     [stackView addArrangedSubview:[self pp_preferenceView]];
     if (self.address) {
@@ -1241,11 +1349,24 @@ shouldChangeCharactersInRange:(NSRange)range
     [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
     [button setTitleColor:AppPrimaryClr forState:UIControlStateNormal];
     button.tintColor = AppPrimaryClr;
-    button.backgroundColor = [UIColor ppSurface];
+    button.backgroundColor = self.checkoutPresentation ? [self pp_surfaceColor] : [UIColor ppSurface];
     PPApplyContinuousCorners(button, 12);
     button.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
     [button pp_setBorderColor:[UIColor ppSurfaceBorder]];
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin].active = YES;
+    NSLayoutConstraint *minimumHeight = [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin];
+    if (self.checkoutPresentation) {
+        minimumHeight.priority = UILayoutPriorityRequired - 1; // Settings collapses when permission is granted.
+        button.layer.borderWidth = 0;
+        UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+        config.title = title;
+        config.image = [UIImage systemImageNamed:symbol];
+        config.titleLineBreakMode = NSLineBreakByWordWrapping;
+        config.imagePadding = PPSpaceSM;
+        config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceMD, PPSpaceSM, PPSpaceMD);
+        config.baseForegroundColor = AppPrimaryClr;
+        button.configuration = config;
+    }
+    minimumHeight.active = YES;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -1285,12 +1406,15 @@ shouldChangeCharactersInRange:(NSRange)range
     self.locationSettingsButton = [self pp_locationActionWithTitle:kLang(@"pp_perm_open_settings")
                                                                symbol:@"gear" action:@selector(pp_openLocationSettings)];
     self.locationSettingsButton.hidden = YES;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[title, subtitle, self.useCurrentLocationButton, mapButton, self.locationStatusLabel, self.locationSettingsButton]];
+    NSArray<UIView *> *items = self.checkoutPresentation
+        ? @[self.useCurrentLocationButton, self.locationStatusLabel, self.locationSettingsButton]
+        : @[title, subtitle, self.useCurrentLocationButton, mapButton, self.locationStatusLabel, self.locationSettingsButton];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:items];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = PPSpaceSM;
     stack.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    [stack setCustomSpacing:PPSpaceMD afterView:subtitle];
+    if (!self.checkoutPresentation) [stack setCustomSpacing:PPSpaceMD afterView:subtitle];
     self.headerRoot = stack;
 }
 
@@ -1326,7 +1450,7 @@ shouldChangeCharactersInRange:(NSRange)range
     style.groupedMode = NO;
     style.hideAccentStrip = YES;
     style.cardBackgroundColor = UIColor.clearColor;
-    style.fieldBackgroundColor = [UIColor ppSurface];
+    style.fieldBackgroundColor = self.checkoutPresentation ? [self pp_surfaceColor] : [UIColor ppSurface];
     style.accentColor = brandColor;
     style.primaryTextColor = AppPrimaryTextClr ?: UIColor.labelColor;
     style.secondaryTextColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
@@ -1478,6 +1602,16 @@ shouldChangeCharactersInRange:(NSRange)range
         [weakSelf pp_openLocationPicker];
     };
 
+    if (self.checkoutPresentation) {
+        fullName.title = kLang(@"Recipient");
+        phoneCode.title = kLang(@"checkout_calling_code");
+        addressLine1.title = kLang(@"checkout_street_building");
+        addressLine2.title = kLang(@"checkout_unit_floor");
+        state.title = kLang(@"checkout_address_area");
+        location.title = kLang(@"checkout_delivery_pin");
+        location.placeholder = kLang(@"ordering_address_choose_map");
+    }
+
     [self.recipientFormView setFields:@[fullName, phoneCode, phone]];
     [self.streetFormView setFields:@[addressLine1, addressLine2, postalCode]];
     [self.geographyFormView setFields:@[country, city, state, location]];
@@ -1502,6 +1636,10 @@ shouldChangeCharactersInRange:(NSRange)range
             }
 
             row.titleLabel.adjustsFontForContentSizeCategory = YES;
+            if (self.checkoutPresentation) {
+                row.titleLabel.numberOfLines = 0;
+                row.titleLabel.adjustsFontSizeToFitWidth = NO;
+            }
             // PPFormStyle stores the Dynamic Type-scaled font. Re-scaling it
             // through UIFontMetrics raises NSInvalidArgumentException.
             row.titleLabel.font = form.style.titleFont;
@@ -1522,6 +1660,10 @@ shouldChangeCharactersInRange:(NSRange)range
                 row.pickerButton.accessibilityLabel = config.title;
                 row.pickerButton.accessibilityHint = config.placeholder;
                 row.pickerButton.accessibilityTraits = UIAccessibilityTraitButton;
+                if (self.checkoutPresentation) {
+                    row.textField.isAccessibilityElement = NO;
+                    row.titleLabel.isAccessibilityElement = NO;
+                }
             }
         }
     }
@@ -1536,6 +1678,21 @@ shouldChangeCharactersInRange:(NSRange)range
     phoneRow.textField.keyboardType = UIKeyboardTypeASCIICapableNumberPad;
     phoneRow.textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
     phoneRow.textField.textAlignment = NSTextAlignmentLeft;
+    if (self.checkoutPresentation) {
+        PPFormFieldRowView *codeRow = [self.recipientFormView rowForIdentifier:PPAddressFormFieldPhoneCode];
+        codeRow.textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+        codeRow.textField.textAlignment = NSTextAlignmentLeft;
+        // Group the real rows so the engine still owns selection, errors and phone normalization.
+        UIStackView *recipient = self.recipientFormView.stackView;
+        [recipient removeArrangedSubview:codeRow];
+        [recipient removeArrangedSubview:phoneRow];
+        self.checkoutPhoneStack = [[UIStackView alloc] initWithArrangedSubviews:@[codeRow, phoneRow]];
+        self.checkoutPhoneStack.semanticContentAttribute = PPAddressCurrentSemanticAttribute();
+        self.checkoutPhoneStack.spacing = PPSpaceSM;
+        self.checkoutDialCodeWidth = [codeRow.widthAnchor constraintEqualToConstant:124.0];
+        [recipient addArrangedSubview:self.checkoutPhoneStack];
+        [self pp_updateCheckoutPhoneLayout];
+    }
 
     PPFormFieldRowView *addressLine1Row = [self.streetFormView rowForIdentifier:PPAddressFormFieldAddressLine1];
     addressLine1Row.textField.textContentType = UITextContentTypeFullStreetAddress;
@@ -1552,6 +1709,20 @@ shouldChangeCharactersInRange:(NSRange)range
     postalCodeRow.textField.returnKeyType = UIReturnKeyDone;
     postalCodeRow.textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
 }
+
+- (void)pp_updateCheckoutPhoneLayout
+{
+    if (!self.checkoutPhoneStack) return;
+    BOOL inlinePhone = CGRectGetWidth(self.view.bounds) >= 360.0 &&
+        !UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    if (self.checkoutDialCodeWidth.active == inlinePhone &&
+        self.checkoutPhoneStack.axis == (inlinePhone ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical)) return;
+    self.checkoutDialCodeWidth.active = NO;
+    self.checkoutPhoneStack.axis = inlinePhone ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+    self.checkoutPhoneStack.alignment = inlinePhone ? UIStackViewAlignmentTop : UIStackViewAlignmentFill;
+    self.checkoutDialCodeWidth.active = inlinePhone;
+}
+
 
 - (UIView *)pp_preferenceView
 {
@@ -1718,6 +1889,14 @@ shouldChangeCharactersInRange:(NSRange)range
         ? (kLang(@"Cancel") ?: @"Cancel")
         : (kLang(@"Back") ?: @"Back");
 
+    if (self.checkoutPresentation) {
+        BOOL sheet = self.addressFormPresent == AddressFormPresentSheet;
+        self.navigationItem.leftBarButtonItem = sheet ? nil : self.leadingBarButtonItem;
+        self.navigationItem.rightBarButtonItem = sheet ? self.leadingBarButtonItem : nil;
+        [self pp_setSavingState:self.isSaving];
+        return;
+    }
+
     NSString *saveTitle = kLang(@"Save") ?: @"Save";
     UIButton *sav = [self pp_semiSquareSaveNavButtonWithTitle:saveTitle];
     sav.accessibilityLabel = saveTitle;
@@ -1819,6 +1998,7 @@ shouldChangeCharactersInRange:(NSRange)range
 - (NSString *)pp_phoneCodeDisplayText
 {
     NSString *code = self.currentPhoneCode.length > 0 ? self.currentPhoneCode : @"+974";
+    if (self.checkoutPresentation) return code;
     NSString *flag = self.autoDetectedCountry.flag ?: @"";
     return flag.length > 0 ? [NSString stringWithFormat:@"%@ %@", flag, code] : code;
 }
@@ -2449,6 +2629,7 @@ shouldChangeCharactersInRange:(NSRange)range
     [self.locationManager stopUpdatingLocation];
     [self.reverseGeocoder cancelGeocode];
     LocationPickerViewController *pickerVC = [[LocationPickerViewController alloc] init];
+    pickerVC.checkoutPresentation = self.checkoutPresentation;
     CLLocationCoordinate2D initialCoordinate = kCLLocationCoordinate2DInvalid;
     if (self.selectedLocationPoints.length > 0) {
         NSArray<NSString *> *parts = [self.selectedLocationPoints componentsSeparatedByString:@","];
@@ -2523,11 +2704,15 @@ shouldChangeCharactersInRange:(NSRange)range
     picker.usesCompactOptionIcons = YES;
     picker.usesCompactPremiumHero = YES;
     picker.preferredPremiumDetentFraction = 0.82;
-    [picker configurePremiumHeroWithEyebrow:kLang(@"AddressHeroEyebrow") ?: @"Delivery destination"
-                                      title:title ?: @""
-                                   subtitle:kLang(@"TapToSelect") ?: @"Choose one option"
-                                  symbolName:@"mappin.and.ellipse"
-                                  badgeText:nil];
+    if (self.checkoutPresentation) {
+        [picker configurePremiumHeroWithEyebrow:nil title:title ?: @"" subtitle:kLang(@"TapToSelect") symbolName:nil badgeText:nil];
+    } else {
+        [picker configurePremiumHeroWithEyebrow:kLang(@"AddressHeroEyebrow") ?: @"Delivery destination"
+                                          title:title ?: @""
+                                       subtitle:kLang(@"TapToSelect") ?: @"Choose one option"
+                                      symbolName:@"mappin.and.ellipse"
+                                      badgeText:nil];
+    }
     picker.premiumHeroAccentColor = AppPrimaryClr ?: UIColor.systemOrangeColor;
 
     UINavigationController *sheetNavigationController = [[UINavigationController alloc] initWithRootViewController:picker];
@@ -3183,7 +3368,7 @@ shouldChangeCharactersInRange:(NSRange)range
 
 - (void)animateFormRow:(PPFormFieldRowView *)row
 {
-    if (!row || UIAccessibilityIsReduceMotionEnabled()) {
+    if (!row || self.checkoutPresentation || UIAccessibilityIsReduceMotionEnabled()) {
         return;
     }
 
@@ -3218,6 +3403,12 @@ shouldChangeCharactersInRange:(NSRange)range
 - (void)pp_setSavingState:(BOOL)isSaving
 {
     self.isSaving = isSaving;
+    if (self.checkoutSaveButton) {
+        self.checkoutSaveButton.enabled = !isSaving;
+        UIButtonConfiguration *config = self.checkoutSaveButton.configuration;
+        config.showsActivityIndicator = isSaving;
+        self.checkoutSaveButton.configuration = config;
+    }
     self.saveBarButtonItem.enabled = !isSaving;
     self.leadingBarButtonItem.enabled = !isSaving;
     self.formScrollView.userInteractionEnabled = !isSaving;

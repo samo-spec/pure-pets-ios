@@ -27,6 +27,8 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
 @property (nonatomic, copy) void (^onChoose)(void);
 @property (nonatomic, copy) void (^onEdit)(void);
 @property (nonatomic, assign) BOOL addressChosen;
+@property (nonatomic, assign) BOOL checkoutStyle;
+@property (nonatomic, strong) UIView *checkoutSeparator;
 - (void)configureStreet:(NSString *)street details:(NSString *)details recipient:(NSString *)recipient
              isDefault:(BOOL)isDefault chosen:(BOOL)chosen;
 @end
@@ -47,6 +49,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
 {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (!self) return nil;
+    self.checkoutStyle = [reuseIdentifier isEqualToString:@"PPCheckoutAddressOptionCell"];
     self.selectionStyle = UITableViewCellSelectionStyleNone;
     self.accessoryType = UITableViewCellAccessoryNone;
     self.backgroundConfiguration = UIBackgroundConfiguration.clearConfiguration;
@@ -98,6 +101,54 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     self.editButton.contentEdgeInsets = UIEdgeInsetsMake(PPSpaceSM, PPSpaceMD, PPSpaceSM, PPSpaceMD);
     [self.editButton setTitle:kLang(@"Edit") forState:UIControlStateNormal];
     [self.editButton addTarget:self action:@selector(editAddress) forControlEvents:UIControlEventTouchUpInside];
+    if (self.checkoutStyle) {
+        // The recipient identifies a saved destination. Selecting it and editing it are separate actions.
+        selection.alignment = UIStackViewAlignmentCenter;
+        text.spacing = PPSpaceXXS;
+        [text setCustomSpacing:PPSpaceXXS afterView:self.detailsLabel];
+        [self.chooseButton setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+        self.streetLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
+            scaledFontForFont:[GM boldFontWithSize:PPFontTitle3]];
+        self.detailsLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+            scaledFontForFont:[GM MidFontWithSize:PPFontCallout]];
+        [self.editButton setTitle:nil forState:UIControlStateNormal];
+        [self.editButton setImage:[UIImage systemImageNamed:@"pencil"] forState:UIControlStateNormal];
+        self.editButton.contentEdgeInsets = UIEdgeInsetsZero;
+        self.editButton.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.addressSurface addSubview:self.chooseButton];
+        [self.addressSurface addSubview:self.editButton];
+        self.checkoutSeparator = [UIView new];
+        self.checkoutSeparator.translatesAutoresizingMaskIntoConstraints = NO;
+        self.checkoutSeparator.backgroundColor = UIColor.separatorColor;
+        [self.addressSurface addSubview:self.checkoutSeparator];
+        [NSLayoutConstraint activateConstraints:@[
+            [self.addressSurface.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:PPScreenMargin],
+            [self.addressSurface.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-PPScreenMargin],
+            [self.addressSurface.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
+            [self.addressSurface.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
+            [self.chooseButton.leadingAnchor constraintEqualToAnchor:self.addressSurface.leadingAnchor],
+            [self.chooseButton.trailingAnchor constraintEqualToAnchor:self.editButton.leadingAnchor],
+            [self.chooseButton.topAnchor constraintEqualToAnchor:self.addressSurface.topAnchor],
+            [self.chooseButton.bottomAnchor constraintEqualToAnchor:self.addressSurface.bottomAnchor],
+            [self.chooseButton.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
+            [selection.leadingAnchor constraintEqualToAnchor:self.chooseButton.leadingAnchor constant:PPSpaceBase],
+            [selection.trailingAnchor constraintEqualToAnchor:self.chooseButton.trailingAnchor constant:-PPSpaceXS],
+            [selection.topAnchor constraintEqualToAnchor:self.chooseButton.topAnchor constant:PPSpaceMD],
+            [selection.bottomAnchor constraintEqualToAnchor:self.chooseButton.bottomAnchor constant:-PPSpaceMD],
+            [self.selectionMark.widthAnchor constraintEqualToConstant:PPSpaceLG],
+            [self.selectionMark.heightAnchor constraintEqualToConstant:PPSpaceLG],
+            [self.editButton.centerYAnchor constraintEqualToAnchor:self.addressSurface.centerYAnchor],
+            [self.editButton.trailingAnchor constraintEqualToAnchor:self.addressSurface.trailingAnchor constant:-PPSpaceXS],
+            [self.editButton.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
+            [self.editButton.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+            [self.checkoutSeparator.leadingAnchor constraintEqualToAnchor:text.leadingAnchor],
+            [self.checkoutSeparator.trailingAnchor constraintEqualToAnchor:self.addressSurface.trailingAnchor constant:-PPSpaceBase],
+            [self.checkoutSeparator.bottomAnchor constraintEqualToAnchor:self.addressSurface.bottomAnchor],
+            [self.checkoutSeparator.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale]
+        ]];
+        self.accessibilityElements = @[self.chooseButton, self.editButton];
+        return self;
+    }
     UIView *space = [UIView new];
     UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[self.defaultLabel, space, self.editButton]];
     actions.axis = UILayoutConstraintAxisHorizontal;
@@ -142,7 +193,8 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
              isDefault:(BOOL)isDefault chosen:(BOOL)chosen
 {
     self.addressChosen = chosen;
-    self.streetLabel.text = street;
+    self.streetLabel.text = self.checkoutStyle && isDefault
+        ? [@[street, kLang(@"Default")] componentsJoinedByString:@" · "] : street;
     self.detailsLabel.text = details;
     self.detailsLabel.hidden = details.length == 0;
     self.recipientLabel.text = recipient;
@@ -159,6 +211,15 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
 
 - (void)refreshAppearance
 {
+    if (self.checkoutStyle) {
+        self.addressSurface.backgroundColor = UIColor.secondarySystemBackgroundColor;
+        self.streetLabel.textColor = AppPrimaryTextClr;
+        self.detailsLabel.textColor = AppSecondaryTextClr;
+        self.recipientLabel.textColor = AppSecondaryTextClr;
+        self.selectionMark.tintColor = self.addressChosen ? AppPrimaryClr : UIColor.secondaryLabelColor;
+        self.editButton.tintColor = AppPrimaryTextClr;
+        return;
+    }
     self.addressSurface.backgroundColor = [(AppForgroundColr ?: UIColor.secondarySystemGroupedBackgroundColor) colorWithAlphaComponent:1.0];
     self.addressSurface.layer.borderWidth = self.addressChosen ? 2.0 : (self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh ? 1.0 : 0.5);
     UIColor *border = self.addressChosen ? AppPrimaryClr : UIColor.separatorColor;
@@ -196,6 +257,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
 
 @property (nonatomic, strong) UISearchBar *searchBar;
 @property (nonatomic, strong) UIView *headerContainer;
+@property (nonatomic, strong) UIView *checkoutLocationFooter;
 @property (nonatomic, strong) UILabel *headerTitleLabel;
 @property (nonatomic, strong) UILabel *headerSubtitleLabel;
 @property (nonatomic, strong) UIView *bottomActionsContainer;
@@ -290,7 +352,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     self.tableView.backgroundColor = [self pp_sheetBackgroundColor];
     self.pickerUserID = [PPADDRESS currentAuthenticatedUserID] ?: @"";
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = PPAddressCellHeight;
+    self.tableView.estimatedRowHeight = self.checkoutPresentation ? PPSpaceXXXL * 2 : PPAddressCellHeight;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.tableView.contentInset = UIEdgeInsetsMake(0, 0, PPAddressBottomActionsHeight + PPSpaceXL, 0);
@@ -300,7 +362,8 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
         self.tableView.sectionHeaderTopPadding = 0.0;
     }
 
-    [self.tableView registerClass:[PPDeliveryAddressChoiceCell class] forCellReuseIdentifier:@"PPAddressOptionCell"];
+    [self.tableView registerClass:[PPDeliveryAddressChoiceCell class]
+          forCellReuseIdentifier:self.checkoutPresentation ? @"PPCheckoutAddressOptionCell" : @"PPAddressOptionCell"];
 
     [self pp_configureHeader];
     [self pp_configureBottomActions];
@@ -342,6 +405,16 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
             self.tableView.tableHeaderView = self.headerContainer;
         }
     }
+    if (self.checkoutLocationFooter) {
+        CGFloat width = CGRectGetWidth(self.tableView.bounds);
+        CGSize fit = [self.checkoutLocationFooter systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+            withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+        CGSize previous = self.checkoutLocationFooter.bounds.size;
+        if (fabs(previous.width - width) > 0.5 || fabs(previous.height - ceil(fit.height)) > 0.5) {
+            self.checkoutLocationFooter.frame = CGRectMake(0, 0, width, ceil(fit.height));
+            self.tableView.tableFooterView = self.checkoutLocationFooter;
+        }
+    }
     CGFloat bottom = MAX(self.view.safeAreaInsets.bottom, self.keyboardOverlap);
     self.bottomActionsBottomConstraint.constant = -bottom;
     CGFloat bottomInset = CGRectGetHeight(self.bottomActionsContainer.bounds) + MAX(0, bottom - self.view.safeAreaInsets.bottom) + PPSpaceSM;
@@ -361,6 +434,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
 
 - (UIColor *)pp_sheetBackgroundColor
 {
+    if (self.checkoutPresentation) return UIColor.systemBackgroundColor;
     // An opaque canvas prevents checkout content showing through address text.
     return [(AppBackgroundClr ?: UIColor.systemGroupedBackgroundColor) colorWithAlphaComponent:1.0];
 }
@@ -375,6 +449,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     self.refreshStatusLabel.textColor = AppSecondaryTextClr;
     self.closeButton.tintColor = AppSecondaryTextClr;
     self.closeButton.backgroundColor = [(AppForgroundColr ?: UIColor.secondarySystemGroupedBackgroundColor) colorWithAlphaComponent:1.0];
+    if (self.checkoutPresentation) self.closeButton.backgroundColor = UIColor.secondarySystemBackgroundColor;
     self.searchBar.tintColor = AppPrimaryClr;
     self.searchBar.searchTextField.textColor = AppPrimaryTextClr;
     self.searchBar.searchTextField.textAlignment = Language.alignmentForCurrentLanguage;
@@ -386,6 +461,10 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     header.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.headerTitleLabel = [UILabel new];
     self.headerTitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[GM boldFontWithSize:PPFontTitle2]];
+    if (self.checkoutPresentation) {
+        self.headerTitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1]
+            scaledFontForFont:[GM boldFontWithSize:PPFontTitle1]];
+    }
     self.headerTitleLabel.adjustsFontForContentSizeCategory = YES;
     self.headerTitleLabel.numberOfLines = 0;
     self.headerTitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
@@ -455,6 +534,10 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     config.imagePlacement = NSDirectionalRectEdgeLeading;
     config.baseBackgroundColor = AppPrimaryClr;
     config.baseForegroundColor = primary ? UIColor.whiteColor : AppPrimaryClr;
+    if (self.checkoutPresentation && primary) {
+        config.baseForegroundColor = UIColor.systemBackgroundColor;
+        config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    }
     config.background.cornerRadius = PPCornerMedium;
     config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
     config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
@@ -485,7 +568,31 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     self.deliverAnotherLocationButton.accessibilityIdentifier = @"addressPicker.add";
     self.deliverCurrentLocationButton.accessibilityIdentifier = @"addressPicker.useLocation";
     self.deliverCurrentLocationButton.accessibilityHint = kLang(@"address_picker_location_hint");
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.deliverAnotherLocationButton, self.deliverCurrentLocationButton]];
+    if (self.checkoutPresentation) {
+        // A location suggestion remains in the scrollable list, leaving one pinned action.
+        UIButtonConfiguration *location = self.deliverCurrentLocationButton.configuration;
+        location.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
+        location.subtitle = kLang(@"checkout_location_review_hint");
+        location.subtitleLineBreakMode = NSLineBreakByWordWrapping;
+        location.baseForegroundColor = AppPrimaryTextClr;
+        location.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceBase, 0, PPSpaceBase, 0);
+        self.deliverCurrentLocationButton.configuration = location;
+        self.deliverCurrentLocationButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+        UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.view.bounds), PPSpaceXXXL * 2)];
+        footer.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+        [footer addSubview:self.deliverCurrentLocationButton];
+        [NSLayoutConstraint activateConstraints:@[
+            [self.deliverCurrentLocationButton.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:PPScreenMargin],
+            [self.deliverCurrentLocationButton.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-PPScreenMargin],
+            [self.deliverCurrentLocationButton.topAnchor constraintEqualToAnchor:footer.topAnchor constant:PPSpaceXS],
+            [self.deliverCurrentLocationButton.bottomAnchor constraintEqualToAnchor:footer.bottomAnchor]
+        ]];
+        self.checkoutLocationFooter = footer;
+        self.tableView.tableFooterView = footer;
+    }
+    NSArray *actions = self.checkoutPresentation ? @[self.deliverAnotherLocationButton]
+        : @[self.deliverAnotherLocationButton, self.deliverCurrentLocationButton];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:actions];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = PPSpaceXS;
@@ -553,6 +660,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     NSString *emptyKey = self.usesServiceLocation ? @"svc_location_empty" : @"address_picker_empty";
     self.headerSubtitleLabel.text = self.allOptions.count == 0 ? kLang(emptyKey) :
         (self.filteredOptions.count == 0 ? kLang(@"address_picker_no_results") : kLang(@"address_picker_hint"));
+    self.headerSubtitleLabel.hidden = self.checkoutPresentation && self.filteredOptions.count > 0;
     NSString *failureKey = self.usesServiceLocation ? @"svc_location_load_failed" : @"checkout_address_refresh_failed";
     self.refreshStatusLabel.text = self.addressRefreshFailed ? kLang(failureKey) : kLang(@"checkout_loading_addresses");
     self.refreshStatusLabel.hidden = !self.isRefreshingAddresses && !self.addressRefreshFailed;
@@ -816,7 +924,15 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    PPDeliveryAddressChoiceCell *cell = [tableView dequeueReusableCellWithIdentifier:@"PPAddressOptionCell" forIndexPath:indexPath];
+    NSString *identifier = self.checkoutPresentation ? @"PPCheckoutAddressOptionCell" : @"PPAddressOptionCell";
+    PPDeliveryAddressChoiceCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier forIndexPath:indexPath];
+    if (self.checkoutPresentation) {
+        BOOL first = indexPath.row == 0, last = indexPath.row + 1 == self.filteredOptions.count;
+        cell.checkoutSeparator.hidden = last;
+        cell.addressSurface.layer.maskedCorners =
+            (first ? kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner : 0) |
+            (last ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0);
+    }
     PPAddressModel *address = indexPath.row < self.filteredOptions.count ? self.filteredOptions[indexPath.row] : nil;
     if (![address isKindOfClass:PPAddressModel.class]) {
         [cell configureStreet:@"" details:@"" recipient:@"" isDefault:NO chosen:NO];
@@ -827,10 +943,33 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     NSString *street = [self pp_streetForAddress:address];
     NSString *recipient = [self pp_trimAddressPart:address.fullName];
     if ([recipient caseInsensitiveCompare:street] == NSOrderedSame) recipient = @"";
+    NSString *details = [self pp_detailsForAddress:address street:street];
+    if (self.checkoutPresentation) {
+        StateModel *area = [CitiesManager.shared stateByID:address.stateID];
+        CityModel *city = [CitiesManager.shared cityByID:address.cityID];
+        NSString *areaTitle = [self pp_localizedAddressName:area.arName english:area.enName];
+        NSString *cityTitle = [self pp_localizedAddressName:city.arName english:city.enName];
+        NSString *title = areaTitle.length ? areaTitle : (cityTitle.length ? cityTitle : street);
+        NSMutableSet *seen = [NSMutableSet setWithObject:title.lowercaseString];
+        NSMutableArray *lines = [NSMutableArray array];
+        for (NSString *raw in @[street, address.addressLine2 ?: @"", cityTitle]) {
+            NSString *value = [self pp_trimAddressPart:raw];
+            if (value.length && ![seen containsObject:value.lowercaseString]) {
+                [lines addObject:[self pp_isolatedAddressPart:value]];
+                [seen addObject:value.lowercaseString];
+            }
+        }
+        street = title;
+        details = [lines componentsJoinedByString:Language.isRTL ? @"، " : @", "];
+    }
     [cell configureStreet:[self pp_isolatedAddressPart:street]
-                  details:[self pp_detailsForAddress:address street:street]
+                  details:details
                 recipient:[self pp_isolatedAddressPart:recipient]
                 isDefault:address.isDefault chosen:[self pp_isAddressSelected:address]];
+    if (self.checkoutPresentation) {
+        cell.editButton.accessibilityLabel = [NSString stringWithFormat:kLang(@"address_picker_edit_format"),
+            [@[street, details, recipient] componentsJoinedByString:@", "]];
+    }
     cell.chooseButton.accessibilityIdentifier = @"addressPicker.chooseSavedAddress";
     cell.chooseButton.accessibilityHint = self.usesServiceLocation ? kLang(@"svc_location_hint") : kLang(@"address_picker_choose_hint");
     cell.editButton.accessibilityIdentifier = @"addressPicker.editSavedAddress";
@@ -873,6 +1012,7 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     [self.view setNeedsLayout];
     AddressFormVC *formVC = [[AddressFormVC alloc] initWithAddress:address];
     formVC.addressFormPresent = AddressFormPresentSheet;
+    formVC.checkoutPresentation = self.checkoutPresentation;
     formVC.prefillFromCurrentLocation = useLocation;
     formVC.delegate = self;
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:formVC];

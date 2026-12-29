@@ -100,7 +100,8 @@ typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *mess
 - (void)openSupportChatFromController:(UIViewController *)controller
     NS_SWIFT_NAME(openSupportChat(from:));
 - (void)openSupportChatFromController:(UIViewController *)controller
-                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft;
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
+    NS_SWIFT_NAME(openSupportChat(from:initialInquiryDraft:));
 - (void)openSupportChatFromController:(UIViewController *)controller
                   initialInquiryDraft:(nullable NSString *)initialInquiryDraft
                       attachedOrderID:(nullable NSString *)attachedOrderID

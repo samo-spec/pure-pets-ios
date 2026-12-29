@@ -365,6 +365,11 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
 
     [self pp_updateDockHeightIfNeeded];
     [self pp_updateMapInsetsAndPinPosition];
+    if (self.checkoutPresentation) {
+        CGFloat mapHeight = CGRectGetMinY(self.dockContainerView.frame) - CGRectGetMaxY(self.topCockpitContainerView.frame);
+        UILayoutConstraintAxis axis = mapHeight < 130.0 ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+        if (self.telemetryRailStackView.axis != axis) self.telemetryRailStackView.axis = axis;
+    }
 
     self.topCockpitContainerView.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:self.topCockpitContainerView.bounds
@@ -389,12 +394,15 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     panel.translatesAutoresizingMaskIntoConstraints = NO;
     panel.clipsToBounds = YES;
     PPApplyContinuousCorners(panel, cornerRadius);
-    // Discovery uses an opaque, adaptive surface; transactional callers keep
-    // their original material and layout.
-    panel.contentView.backgroundColor = self.nearbyDiscoveryPresentation
-        ? [GM AppForegroundColor]
-        : [UIColor.systemBackgroundColor colorWithAlphaComponent:0.62];
-    if (self.nearbyDiscoveryPresentation) panel.effect = nil;
+    if (self.checkoutPresentation) {
+        panel.effect = nil;
+        panel.contentView.backgroundColor = UIColor.systemBackgroundColor;
+    } else {
+        panel.contentView.backgroundColor = self.nearbyDiscoveryPresentation
+            ? [GM AppForegroundColor]
+            : [UIColor.systemBackgroundColor colorWithAlphaComponent:0.62];
+        if (self.nearbyDiscoveryPresentation) panel.effect = nil;
+    }
     return panel;
 }
 
@@ -410,6 +418,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         container.layer.shadowRadius = 8.0;
         container.layer.shadowOffset = CGSizeMake(0, 3);
     }
+    if (self.checkoutPresentation) container.layer.shadowOpacity = 0.0;
     return container;
 }
 
@@ -426,6 +435,10 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     button.layer.shadowOpacity = 0.08;
     button.layer.shadowRadius = 8.0;
     button.layer.shadowOffset = CGSizeMake(0.0, PPSpaceXS);
+    if (self.checkoutPresentation) {
+        button.backgroundColor = UIColor.secondarySystemBackgroundColor;
+        button.layer.shadowOpacity = 0;
+    }
     // Border removed — shadow already provides depth.
     UIImageSymbolConfiguration *symbolConfiguration =
         [UIImageSymbolConfiguration configurationWithPointSize:16.0
@@ -435,7 +448,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
                               withConfiguration:symbolConfiguration]
             forState:UIControlStateNormal];
     button.imageView.contentMode = UIViewContentModeScaleAspectFit;
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [NSLayoutConstraint activateConstraints:@[
         [button.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
         [button.heightAnchor constraintEqualToConstant:PPTouchTargetMin]
@@ -531,7 +544,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.pinHeadView.layer.borderWidth = 1.5;
     self.pinHeadView.layer.borderColor = [UIColor.whiteColor colorWithAlphaComponent:0.35].CGColor;
     self.pinHeadView.layer.shadowColor = accentColor.CGColor;
-    self.pinHeadView.layer.shadowOpacity = 0.35;
+    self.pinHeadView.layer.shadowOpacity = self.checkoutPresentation ? 0 : 0.35;
     self.pinHeadView.layer.shadowRadius = 14.0;
     self.pinHeadView.layer.shadowOffset = CGSizeMake(0.0, 6.0);
     [self.pinContainerView addSubview:self.pinHeadView];
@@ -585,7 +598,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
 
 - (void)pp_setupTopCockpit
 {
-    CGFloat deckRadius = self.nearbyDiscoveryPresentation ? 16.0 : 24.0;
+    CGFloat deckRadius = (self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 16.0 : 24.0;
     self.topCockpitContainerView = [self pp_makeShadowContainerWithCornerRadius:deckRadius];
     [self.view addSubview:self.topCockpitContainerView];
 
@@ -619,8 +632,9 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     // Search Bar Input Container
     self.searchBarContainerView = [[UIView alloc] init];
     self.searchBarContainerView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.searchBarContainerView.backgroundColor = self.nearbyDiscoveryPresentation ? AppBackgroundClr : [UIColor.systemBackgroundColor colorWithAlphaComponent:0.75];
-    PPApplyContinuousCorners(self.searchBarContainerView, self.nearbyDiscoveryPresentation ? 12.0 : 20.0);
+    self.searchBarContainerView.backgroundColor = self.checkoutPresentation ? UIColor.secondarySystemBackgroundColor
+        : (self.nearbyDiscoveryPresentation ? AppBackgroundClr : [UIColor.systemBackgroundColor colorWithAlphaComponent:0.75]);
+    PPApplyContinuousCorners(self.searchBarContainerView, self.nearbyDiscoveryPresentation || self.checkoutPresentation ? 12.0 : 20.0);
     // Border removed — contained inside the chrome panel which provides separation.
     [searchRow addArrangedSubview:self.searchBarContainerView];
 
@@ -645,10 +659,11 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.searchTextField.translatesAutoresizingMaskIntoConstraints = NO;
     self.searchTextField.delegate = self;
     self.searchTextField.placeholder = kLang(@"location_picker_search_placeholder");
+    if (self.checkoutPresentation) self.searchTextField.accessibilityLabel = kLang(@"checkout_delivery_pin");
     self.searchTextField.textAlignment = Language.alignmentForCurrentLanguage;
     self.searchTextField.font = PPLocationPickerScaledFont([GM MidFontWithSize:PPFontSubheadline] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium], UIFontTextStyleSubheadline);
     self.searchTextField.textColor = PPLocationPickerPrimaryTextColor();
-    if (self.nearbyDiscoveryPresentation) self.searchTextField.adjustsFontForContentSizeCategory = YES;
+    if ((self.nearbyDiscoveryPresentation || self.checkoutPresentation)) self.searchTextField.adjustsFontForContentSizeCategory = YES;
     self.searchTextField.returnKeyType = UIReturnKeySearch;
     self.searchTextField.clearButtonMode = UITextFieldViewModeNever;
     [self.searchTextField addTarget:self action:@selector(pp_searchFieldDidChange:) forControlEvents:UIControlEventEditingChanged];
@@ -667,16 +682,20 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     [self.clearSearchButton addTarget:self action:@selector(pp_clearSearchTapped) forControlEvents:UIControlEventTouchUpInside];
     self.clearSearchButton.hidden = YES;
     [searchFieldStack addArrangedSubview:self.clearSearchButton];
+    if (self.checkoutPresentation) self.clearSearchButton.accessibilityLabel = kLang(@"home_search_clear");
 
     [NSLayoutConstraint activateConstraints:@[
         [searchFieldStack.leadingAnchor constraintEqualToAnchor:self.searchBarContainerView.leadingAnchor constant:PPSpaceMD],
         [searchFieldStack.trailingAnchor constraintEqualToAnchor:self.searchBarContainerView.trailingAnchor constant:-PPSpaceMD],
         [searchFieldStack.topAnchor constraintEqualToAnchor:self.searchBarContainerView.topAnchor constant:PPSpaceXS],
         [searchFieldStack.bottomAnchor constraintEqualToAnchor:self.searchBarContainerView.bottomAnchor constant:-PPSpaceXS],
-        (self.nearbyDiscoveryPresentation ? [self.searchBarContainerView.heightAnchor constraintGreaterThanOrEqualToConstant:44.0] : [self.searchBarContainerView.heightAnchor constraintEqualToConstant:44.0]),
+        ((self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? [self.searchBarContainerView.heightAnchor constraintGreaterThanOrEqualToConstant:44.0] : [self.searchBarContainerView.heightAnchor constraintEqualToConstant:44.0]),
         [self.searchIconImageView.widthAnchor constraintEqualToConstant:20.0],
-        [self.clearSearchButton.widthAnchor constraintEqualToConstant:24.0]
+        [self.clearSearchButton.heightAnchor constraintGreaterThanOrEqualToConstant:self.checkoutPresentation ? PPTouchTargetMin : 0]
     ]];
+    NSLayoutConstraint *clearWidth = [self.clearSearchButton.widthAnchor constraintEqualToConstant:self.checkoutPresentation ? PPTouchTargetMin : 24.0];
+    if (self.checkoutPresentation) clearWidth.priority = UILayoutPriorityRequired - 1;
+    clearWidth.active = YES;
 
     // Area Chips Horizontal Carousel
     self.areasScrollView = [[UIScrollView alloc] init];
@@ -693,8 +712,8 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.areasStackView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [self.areasScrollView addSubview:self.areasStackView];
 
-    NSLayoutConstraint *areaHeight = [self.areasScrollView.heightAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0];
-    if (self.nearbyDiscoveryPresentation) areaHeight.priority = UILayoutPriorityRequired - 1;
+    NSLayoutConstraint *areaHeight = [self.areasScrollView.heightAnchor constraintEqualToConstant:(self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 44.0 : 34.0];
+    if ((self.nearbyDiscoveryPresentation || self.checkoutPresentation)) areaHeight.priority = UILayoutPriorityRequired - 1;
     [NSLayoutConstraint activateConstraints:@[
         [self.topCockpitContainerView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:PPSpaceMD],
         [self.topCockpitContainerView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPSpaceMD],
@@ -784,21 +803,49 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.recenterButton.accessibilityLabel = kLang(@"location_picker_recenter");
     [self.telemetryRailStackView addArrangedSubview:self.recenterButton];
 
-    self.mapTypeButton = [self pp_makeRoundChromeButtonWithSymbol:@"square.2.layers.3d" action:@selector(pp_cycleMapType)];
-    self.mapTypeButton.accessibilityLabel = kLang(@"location_picker_map_type_standard");
-    [self.telemetryRailStackView addArrangedSubview:self.mapTypeButton];
+    if (self.checkoutPresentation) {
+        // A single menu keeps the map and delivery pin clear on smaller sheets.
+        UIButton *tools = [self pp_makeRoundChromeButtonWithSymbol:@"square.2.layers.3d" action:NULL];
+        tools.accessibilityLabel = kLang(@"MapLocation");
+        tools.showsMenuAsPrimaryAction = YES;
+        __weak typeof(self) weakSelf = self;
+        tools.menu = [UIMenu menuWithChildren:@[
+            [UIAction actionWithTitle:kLang(@"location_picker_zoom_in") image:[UIImage systemImageNamed:@"plus.magnifyingglass"] identifier:nil handler:^(__kindof UIAction *action) {
+                [weakSelf pp_zoomInTapped];
+            }],
+            [UIAction actionWithTitle:kLang(@"location_picker_zoom_out") image:[UIImage systemImageNamed:@"minus.magnifyingglass"] identifier:nil handler:^(__kindof UIAction *action) {
+                [weakSelf pp_zoomOutTapped];
+            }],
+            [UIAction actionWithTitle:kLang(@"location_picker_map_type_standard") image:[UIImage systemImageNamed:@"map"] identifier:nil handler:^(__kindof UIAction *action) {
+                weakSelf.mapView.mapType = kGMSTypeNormal;
+            }],
+            [UIAction actionWithTitle:kLang(@"location_picker_map_type_satellite") image:[UIImage systemImageNamed:@"globe"] identifier:nil handler:^(__kindof UIAction *action) {
+                weakSelf.mapView.mapType = kGMSTypeSatellite;
+            }],
+            [UIAction actionWithTitle:kLang(@"location_picker_map_type_hybrid") image:[UIImage systemImageNamed:@"square.stack"] identifier:nil handler:^(__kindof UIAction *action) {
+                weakSelf.mapView.mapType = kGMSTypeHybrid;
+            }]
+        ]];
+        self.mapTypeButton = tools;
+        [self.telemetryRailStackView addArrangedSubview:tools];
+    } else {
+        self.mapTypeButton = [self pp_makeRoundChromeButtonWithSymbol:@"square.2.layers.3d" action:@selector(pp_cycleMapType)];
+        self.mapTypeButton.accessibilityLabel = kLang(@"location_picker_map_type_standard");
+        [self.telemetryRailStackView addArrangedSubview:self.mapTypeButton];
 
-    self.zoomInButton = [self pp_makeRoundChromeButtonWithSymbol:@"plus" action:@selector(pp_zoomInTapped)];
-    self.zoomInButton.accessibilityLabel = kLang(@"location_picker_zoom_in");
-    [self.telemetryRailStackView addArrangedSubview:self.zoomInButton];
+        self.zoomInButton = [self pp_makeRoundChromeButtonWithSymbol:@"plus" action:@selector(pp_zoomInTapped)];
+        self.zoomInButton.accessibilityLabel = kLang(@"location_picker_zoom_in");
+        [self.telemetryRailStackView addArrangedSubview:self.zoomInButton];
 
-    self.zoomOutButton = [self pp_makeRoundChromeButtonWithSymbol:@"minus" action:@selector(pp_zoomOutTapped)];
-    self.zoomOutButton.accessibilityLabel = kLang(@"location_picker_zoom_out");
-    [self.telemetryRailStackView addArrangedSubview:self.zoomOutButton];
+        self.zoomOutButton = [self pp_makeRoundChromeButtonWithSymbol:@"minus" action:@selector(pp_zoomOutTapped)];
+        self.zoomOutButton.accessibilityLabel = kLang(@"location_picker_zoom_out");
+        [self.telemetryRailStackView addArrangedSubview:self.zoomOutButton];
+    }
 
     [NSLayoutConstraint activateConstraints:@[
         [self.telemetryRailContainerView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPSpaceMD],
-        [self.telemetryRailContainerView.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-PPSpaceLG],
+        (self.checkoutPresentation ? [self.telemetryRailContainerView.centerYAnchor constraintEqualToAnchor:self.pinTargetRingView.centerYAnchor]
+                                   : [self.telemetryRailContainerView.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-PPSpaceLG]),
 
         [self.telemetryRailChromeView.leadingAnchor constraintEqualToAnchor:self.telemetryRailContainerView.leadingAnchor],
         [self.telemetryRailChromeView.trailingAnchor constraintEqualToAnchor:self.telemetryRailContainerView.trailingAnchor],
@@ -816,7 +863,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
 
 - (void)pp_setupPrecisionDock
 {
-    CGFloat dockRadius = self.nearbyDiscoveryPresentation ? 18.0 : PPCornerHero;
+    CGFloat dockRadius = (self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 18.0 : PPCornerHero;
     self.dockContainerView = [self pp_makeShadowContainerWithCornerRadius:dockRadius];
     [self.view addSubview:self.dockContainerView];
 
@@ -834,7 +881,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.dockStackView.translatesAutoresizingMaskIntoConstraints = NO;
     self.dockStackView.axis = UILayoutConstraintAxisVertical;
     self.dockStackView.alignment = UIStackViewAlignmentFill;
-    self.dockStackView.spacing = self.nearbyDiscoveryPresentation ? 8.0 : PPSpaceMD;
+    self.dockStackView.spacing = (self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 8.0 : PPSpaceMD;
     self.dockStackView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [self.dockScrollView addSubview:self.dockStackView];
 
@@ -843,7 +890,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     [self pp_buildPermissionState];
 
     self.confirmButton = [self pp_makePrimaryConfirmButton];
-    if (self.nearbyDiscoveryPresentation) {
+    if (self.nearbyDiscoveryPresentation || self.checkoutPresentation) {
         // The primary action remains visible even when long addresses or
         // permission-recovery instructions require scrolling.
         [self.dockChromeView.contentView addSubview:self.confirmButton];
@@ -872,7 +919,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         [self.dockScrollView.leadingAnchor constraintEqualToAnchor:self.dockChromeView.contentView.leadingAnchor],
         [self.dockScrollView.trailingAnchor constraintEqualToAnchor:self.dockChromeView.contentView.trailingAnchor],
         [self.dockScrollView.topAnchor constraintEqualToAnchor:self.dockChromeView.contentView.topAnchor],
-        (self.nearbyDiscoveryPresentation
+        ((self.nearbyDiscoveryPresentation || self.checkoutPresentation)
             ? [self.dockScrollView.bottomAnchor constraintEqualToAnchor:self.confirmButton.topAnchor constant:-4.0]
             : [self.dockScrollView.bottomAnchor constraintEqualToAnchor:self.dockChromeView.contentView.bottomAnchor]),
 
@@ -927,7 +974,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.font = PPLocationPickerScaledFont([GM boldFontWithSize:PPFontCaption1] ?: [UIFont systemFontOfSize:PPFontCaption1 weight:UIFontWeightSemibold], UIFontTextStyleCaption1);
     self.statusLabel.adjustsFontForContentSizeCategory = YES;
-    self.statusLabel.numberOfLines = self.nearbyDiscoveryPresentation ? 0 : 1;
+    self.statusLabel.numberOfLines = (self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 0 : 1;
     self.statusLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.statusLabel.isAccessibilityElement = NO;
 
@@ -982,10 +1029,10 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     [self.quickActionsStackView addArrangedSubview:self.shareLocationButton];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.coordinatesCopyButton.widthAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0],
-        [self.coordinatesCopyButton.heightAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0],
-        [self.shareLocationButton.widthAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0],
-        [self.shareLocationButton.heightAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0]
+        [self.coordinatesCopyButton.widthAnchor constraintEqualToConstant:(self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 44.0 : 34.0],
+        [self.coordinatesCopyButton.heightAnchor constraintEqualToConstant:(self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 44.0 : 34.0],
+        [self.shareLocationButton.widthAnchor constraintEqualToConstant:(self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 44.0 : 34.0],
+        [self.shareLocationButton.heightAnchor constraintEqualToConstant:(self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 44.0 : 34.0]
     ]];
 }
 
@@ -1001,6 +1048,10 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.addressLabel.numberOfLines = 0;
     self.addressLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.addressLabel.textColor = PPLocationPickerPrimaryTextColor();
+    if (self.checkoutPresentation) {
+        self.addressLabel.font = PPLocationPickerScaledFont([GM boldFontWithSize:PPFontTitle3], UIFontTextStyleTitle3);
+        self.addressLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
+    }
     self.addressLabel.isAccessibilityElement = YES;
     self.addressLabel.accessibilityHint = kLang(@"location_picker_precision_actions_hint");
     [self.dockStackView addArrangedSubview:self.addressLabel];
@@ -1016,6 +1067,9 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.coordinatesLabel.textColor = PPLocationPickerSecondaryTextColor();
     self.coordinatesLabel.isAccessibilityElement = YES;
     [self.dockStackView addArrangedSubview:self.coordinatesLabel];
+    if (self.checkoutPresentation) {
+        self.coordinatesLabel.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    }
 
     self.selectionHintLabel = [[UILabel alloc] init];
     self.selectionHintLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1103,8 +1157,10 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     button.titleLabel.adjustsFontForContentSizeCategory = YES;
     button.titleLabel.numberOfLines = 0;
     button.titleLabel.textAlignment = NSTextAlignmentCenter;
-    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    [button setTitle:kLang(@"location_picker_confirm") forState:UIControlStateNormal];
+    [button setTitleColor:self.checkoutPresentation ? UIColor.systemBackgroundColor : UIColor.whiteColor forState:UIControlStateNormal];
+    [button setTitle:self.checkoutPresentation ? kLang(@"checkout_use_delivery_pin") : kLang(@"location_picker_confirm")
+            forState:UIControlStateNormal];
+    if (self.checkoutPresentation) button.layer.shadowOpacity = 0.0;
     button.contentEdgeInsets = UIEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
     [button addTarget:self action:@selector(confirmLocationTapped) forControlEvents:UIControlEventTouchUpInside];
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG].active = YES;
@@ -1177,6 +1233,11 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
             ? ([GM MidFontWithSize:13] ?: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium])
             : [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
         if (self.nearbyDiscoveryPresentation) [chip.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+        if (self.checkoutPresentation) {
+            chip.backgroundColor = UIColor.secondarySystemBackgroundColor;
+            chip.titleLabel.font = PPLocationPickerScaledFont([GM MidFontWithSize:PPFontFootnote], UIFontTextStyleFootnote);
+            chip.titleLabel.adjustsFontForContentSizeCategory = YES;
+        }
         chip.contentEdgeInsets = UIEdgeInsetsMake(PPSpaceXS, PPSpaceSM, PPSpaceXS, PPSpaceSM);
         chip.titleEdgeInsets = UIEdgeInsetsMake(0.0, 4.0, 0.0, -4.0);
 
@@ -1481,12 +1542,12 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
                          withHorizontalFittingPriority:UILayoutPriorityRequired
                                verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
     CGFloat actionHeight = 0.0;
-    if (self.nearbyDiscoveryPresentation) {
+    if (self.nearbyDiscoveryPresentation || self.checkoutPresentation) {
         CGFloat buttonWidth = MAX(1.0, CGRectGetWidth(self.dockContainerView.bounds) - 24.0);
         CGSize buttonSize = [self.confirmButton sizeThatFits:CGSizeMake(buttonWidth, CGFLOAT_MAX)];
         actionHeight = MAX(PPButtonHeightLG, buttonSize.height) + 16.0;
     }
-    CGFloat desiredHeight = MAX(self.nearbyDiscoveryPresentation ? 160.0 : 200.0,
+    CGFloat desiredHeight = MAX((self.nearbyDiscoveryPresentation || self.checkoutPresentation) ? 160.0 : 200.0,
                                contentSize.height + (PPSpaceBase * 2.0) + actionHeight);
     CGFloat safeHeight = CGRectGetHeight(self.view.safeAreaLayoutGuide.layoutFrame);
     CGFloat heightRatio = self.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassCompact ? 0.60 : 0.54;
@@ -1546,6 +1607,10 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.statusLabel.text = statusText;
     self.statusLabel.textColor = resolvedTint;
     self.statusPillView.backgroundColor = [resolvedTint colorWithAlphaComponent:loading ? 0.14 : 0.10];
+    if (self.checkoutPresentation) {
+        self.statusPillView.backgroundColor = UIColor.clearColor;
+        self.statusLabel.textColor = UIColor.secondaryLabelColor;
+    }
     // borderColor update removed — border was eliminated.
     self.statusPillView.accessibilityLabel = statusText;
 

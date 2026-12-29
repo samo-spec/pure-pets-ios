@@ -13,6 +13,7 @@
 #import "PPCommerceFeedbackManager.h"
 #import "PPAlertHelper.h"
 #import <Pure_Pets-Swift.h>
+@import FirebaseAuth;
 
 #define PPORDERLog(fmt, ...) NSLog((@"PPBackend > SELECT_PAYMENT : " fmt), ##__VA_ARGS__)
 
@@ -34,6 +35,80 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
     }
     return normalized;
 }
+
+// The sheet uses the same cells and the exact same eligibility source as checkout.
+// A captured uid and an identity lookup prevent a stale row from changing the selection.
+@interface PPCheckoutMethodList : UIViewController
+@property (nonatomic, copy) NSString *ownerID;
+@property (nonatomic, strong) UICollectionView *list;
+@property (nonatomic, weak) PPSelectPaymentVC *owner;
+@end
+
+@implementation PPCheckoutMethodList
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.view.backgroundColor = AppBackgroundClr;
+
+    UILabel *title = [UILabel new];
+    title.text = kLang(@"checkout_payment_question");
+    title.accessibilityTraits = UIAccessibilityTraitHeader;
+    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[GM boldFontWithSize:PPFontTitle2]];
+    title.adjustsFontForContentSizeCategory = YES;
+    title.textAlignment = Language.alignmentForCurrentLanguage;
+    title.numberOfLines = 0;
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+    close.tintColor = AppPrimaryTextClr;
+    close.backgroundColor = AppSurfColor;
+    close.accessibilityLabel = kLang(@"checkout_user_close");
+    PPApplyContinuousCorners(close, PPTouchTargetMin / 2.0);
+    [close addTarget:self action:@selector(closeList) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, close]];
+    top.translatesAutoresizingMaskIntoConstraints = NO;
+    top.spacing = PPSpaceSM;
+    top.alignment = UIStackViewAlignmentCenter;
+    top.semanticContentAttribute = self.view.semanticContentAttribute;
+    [self.view addSubview:top];
+
+    UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
+    layout.minimumLineSpacing = 0;
+    layout.minimumInteritemSpacing = 0;
+    layout.sectionInset = UIEdgeInsetsMake(0, PPScreenMargin, PPSpaceBase, PPScreenMargin);
+    self.list = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
+    self.list.translatesAutoresizingMaskIntoConstraints = NO;
+    self.list.backgroundColor = UIColor.clearColor;
+    self.list.accessibilityIdentifier = @"checkout.allMethods";
+    self.list.semanticContentAttribute = self.view.semanticContentAttribute;
+    [self.list registerClass:PPPaymentMethodCell.class forCellWithReuseIdentifier:@"PaymentMethodCell"];
+    self.list.delegate = self.owner;
+    self.list.dataSource = self.owner;
+    [self.view addSubview:self.list];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [close.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [close.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [top.topAnchor constraintEqualToAnchor:safe.topAnchor constant:PPSpaceLG],
+        [top.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:PPScreenMargin],
+        [top.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-PPScreenMargin],
+        [self.list.topAnchor constraintEqualToAnchor:top.bottomAnchor constant:PPSpaceBase],
+        [self.list.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [self.list.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [self.list.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
+    ]];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)self.list.collectionViewLayout;
+    CGFloat inset = MAX(PPScreenMargin, (CGRectGetWidth(self.list.bounds) - 680.0) / 2);
+    if (fabs(layout.sectionInset.left - inset) > 0.5) {
+        layout.sectionInset = UIEdgeInsetsMake(0, inset, PPSpaceBase, inset);
+    }
+}
+- (void)closeList {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
 
 @implementation PPSelectPaymentVC (PPPaymentHelper)
 #pragma mark - TableView DataSource
@@ -230,7 +305,9 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
 {
     NSString *paymentMethodID = [self pp_selectedCheckoutPaymentMethodID];
     BOOL isCash = [paymentMethodID isEqualToString:@"cash"];
-    NSString *title = [self pp_checkoutRequiredActionTitle] ?: (isCash ? kLang(@"payment_place_order") : kLang(@"payment_pay_now"));
+    NSString *requiredAction = [self pp_checkoutRequiredActionTitle];
+    NSString *title = requiredAction ?: (isCash ? kLang(@"payment_place_order") : kLang(@"payment_pay_now"));
+    [self.summaryView setPaymentActionIncludesAmount:(!isCash && paymentMethodID.length > 0 && !requiredAction.length)];
     NSString *symbolName = isCash ? @"shippingbox.fill" : @"creditcard.fill";
     UIImage *icon = [UIImage pp_symbolNamed:symbolName
                                   pointSize:18
@@ -256,6 +333,7 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
 - (CGSize)collectionView:(UICollectionView *)collectionView
                   layout:(UICollectionViewLayout *)collectionViewLayout
 referenceSizeForFooterInSection:(NSInteger)section {
+    if (collectionView != self.paymentCollection) return CGSizeZero;
     (void)collectionViewLayout;
     (void)section;
     CGFloat width = CGRectGetWidth(collectionView.bounds);
@@ -267,6 +345,7 @@ referenceSizeForFooterInSection:(NSInteger)section {
 - (CGSize)collectionView:(UICollectionView *)collectionView
                   layout:(UICollectionViewLayout *)collectionViewLayout
 referenceSizeForHeaderInSection:(NSInteger)section {
+    if (collectionView != self.paymentCollection) return CGSizeZero;
     (void)collectionViewLayout;
     (void)section;
     CGFloat width = collectionView.bounds.size.width;
@@ -275,37 +354,84 @@ referenceSizeForHeaderInSection:(NSInteger)section {
 
 #pragma mark - CollectionView Data Source
 
+- (void)pp_showMethodList {
+    if ([self pp_checkoutInteractionLocked] || self.presentedViewController) return;
+    if (![self pp_displayedInstruments].count) {
+        [self fetchUserPaymentInstruments];
+        return;
+    }
+    PPCheckoutMethodList *picker = [PPCheckoutMethodList new];
+    picker.ownerID = [FIRAuth auth].currentUser.uid ?: @"";
+    picker.owner = self;
+    picker.modalPresentationStyle = UIModalPresentationPageSheet;
+    UISheetPresentationController *sheet = picker.sheetPresentationController;
+    sheet.prefersGrabberVisible = YES;
+    sheet.preferredCornerRadius = PPCornerHero;
+    sheet.detents = @[UISheetPresentationControllerDetent.largeDetent];
+    if (@available(iOS 16.0, *)) {
+        __weak PPCheckoutMethodList *weakPicker = picker;
+        UISheetPresentationControllerDetent *fit =
+            [UISheetPresentationControllerDetent customDetentWithIdentifier:@"checkout.methods"
+                resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+            CGFloat maxHeight = context.maximumDetentValue;
+            if (UIContentSizeCategoryIsAccessibilityCategory(weakPicker.traitCollection.preferredContentSizeCategory)) return maxHeight;
+            return MIN(maxHeight, MAX(320.0, 136.0 + 76.0 * [weakPicker.owner pp_displayedInstruments].count));
+        }];
+        sheet.detents = @[fit, UISheetPresentationControllerDetent.largeDetent];
+    }
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)pp_refreshMethodList {
+    if (![self.presentedViewController isKindOfClass:PPCheckoutMethodList.class]) return;
+    PPCheckoutMethodList *picker = (PPCheckoutMethodList *)self.presentedViewController;
+    if (!picker.ownerID.length || ![[FIRAuth auth].currentUser.uid isEqualToString:picker.ownerID] || ![self pp_displayedInstruments].count) {
+        [picker dismissViewControllerAnimated:NO completion:nil];
+        return;
+    }
+    [picker.list reloadData];
+    if (@available(iOS 16.0, *)) [picker.sheetPresentationController invalidateDetents];
+}
+
+// Keep the two core routes directly accessible. A selected alternative stays named,
+// with its masked instrument, rather than falling behind a generic disclosure.
+- (NSArray<UserPaymentInstrument *> *)pp_rowsForCollection:(UICollectionView *)collection
+                                            hasDisclosure:(BOOL *)hasDisclosure {
+    NSArray<UserPaymentInstrument *> *eligible = [self pp_displayedInstruments];
+    if (hasDisclosure) *hasDisclosure = NO;
+    if (collection != self.paymentCollection) return eligible;
+    NSMutableArray *primary = [NSMutableArray array];
+    UserPaymentInstrument *current = nil;
+    for (UserPaymentInstrument *instrument in eligible) {
+        if ([instrument.instrumentID isEqualToString:kPPBuiltInQIBInstrumentID] ||
+            [instrument.instrumentID isEqualToString:kPPBuiltInCashInstrumentID]) {
+            [primary addObject:instrument];
+        } else if ([instrument.instrumentID isEqualToString:PPCurrentUser.SelectedInstrument.instrumentID]) {
+            current = instrument;
+        }
+    }
+    if (current) [primary addObject:current];
+    if (!primary.count && eligible.firstObject) [primary addObject:eligible.firstObject];
+    if (hasDisclosure) *hasDisclosure = eligible.count > primary.count;
+    return primary;
+}
+
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
-    (void)collectionView;
-    (void)section;
-    // Temporarily disabled add method
-    return [self pp_displayedInstruments].count;
+    BOOL more = NO;
+    NSArray *rows = [self pp_rowsForCollection:collectionView hasDisclosure:&more];
+    return rows.count + (more ? 1 : 0);
 }
 
 - (__kindof UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
     PPPaymentMethodCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"PaymentMethodCell" forIndexPath:indexPath];
+    BOOL more = NO;
+    NSArray<UserPaymentInstrument *> *rows = [self pp_rowsForCollection:collectionView hasDisclosure:&more];
+    UserPaymentInstrument *item = indexPath.item < rows.count ? rows[indexPath.item] : nil;
     cell.delegate = self;
-    NSArray<UserPaymentInstrument *> *displayed = [self pp_displayedInstruments];
-
-    NSInteger modelIndex = indexPath.item;
-    if (modelIndex < 0 || modelIndex >= (NSInteger)displayed.count) {
-        return cell;
-    }
-    UserPaymentInstrument *instrument = displayed[modelIndex];
-    PaymentMethod *method = [self pp_displayMethodForInstrument:instrument];
-    if (!method) {
-        return cell;
-    }
-    cell.usesPocketLayout = [self pp_usesPairedPocketsInCollection:collectionView count:displayed.count];
-    [cell configureWithInstrument:instrument method:method indexPath:indexPath];
-
-    NSString *selectedID = PPCurrentUser.SelectedInstrument.instrumentID;
-    BOOL isSelected =
-    (selectedID.length > 0)
-    ? [instrument.instrumentID isEqualToString:selectedID]
-    : instrument.isDefault;
-    [cell updateSelectionState:isSelected animated:NO];
-    
+    cell.showsMethodDetails = collectionView != self.paymentCollection;
+    [cell configureWithInstrument:item method:item ? [self pp_displayMethodForInstrument:item] : nil indexPath:indexPath];
+    [cell groupFirst:indexPath.item == 0 last:indexPath.item + 1 == rows.count + (more ? 1 : 0)];
+    [cell updateSelectionState:[item.instrumentID isEqualToString:PPCurrentUser.SelectedInstrument.instrumentID] animated:NO];
     return cell;
 }
 
@@ -341,67 +467,52 @@ referenceSizeForHeaderInSection:(NSInteger)section {
 
 #pragma mark - CollectionView Delegate
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    [collectionView deselectItemAtIndexPath:indexPath animated:NO];
     if ([self pp_checkoutInteractionLocked]) return;
-    NSArray<UserPaymentInstrument *> *displayed = [self pp_displayedInstruments];
-
-    NSInteger modelIndex = indexPath.item;
-    if (modelIndex < 0 || modelIndex >= (NSInteger)displayed.count) {
+    PPPaymentMethodCell *cell = (PPPaymentMethodCell *)[collectionView cellForItemAtIndexPath:indexPath];
+    if (!cell) return;
+    if (!cell.instrument) {
+        if (collectionView == self.paymentCollection) [self pp_showMethodList];
         return;
     }
-    UserPaymentInstrument *selected = displayed[modelIndex];
-    self.paymentSelectionWasExplicit = YES;
-    PPORDERLog(@"Payment method selected | instrumentId=%@ | methodId=%@",
-               selected.instrumentID ?: @"",
-               selected.methodID ?: @"");
-    PPCurrentUser.SelectedInstrument = selected;
-    [self pp_updateVisibleSelectionForInstrumentID:selected.instrumentID animated:YES];
-    [self pp_updateCheckoutReview];
-    [self pp_triggerCheckoutCTAHaloAnimationForMethodID:selected.methodID];
+    PPCheckoutMethodList *picker = nil;
+    if (collectionView != self.paymentCollection) {
+        if (![self.presentedViewController isKindOfClass:PPCheckoutMethodList.class]) return;
+        picker = (PPCheckoutMethodList *)self.presentedViewController;
+        if (picker.list != collectionView || ![picker.ownerID isEqualToString:[FIRAuth auth].currentUser.uid] || picker.isBeingDismissed) return;
+    }
+    UserPaymentInstrument *selected = nil;
+    for (UserPaymentInstrument *item in [self pp_displayedInstruments]) {
+        if ([item.instrumentID isEqualToString:cell.instrument.instrumentID] &&
+            [item.methodID isEqualToString:cell.instrument.methodID]) {
+            selected = item;
+            break;
+        }
+    }
+    if (selected) {
+        [self paymentMethodCellDidRequestDefault:cell instrument:selected method:[self pp_displayMethodForInstrument:selected]];
+    }
+    [self.paymentCollection reloadData];
+    if (picker) [picker dismissViewControllerAnimated:YES completion:nil];
 }
 
-
-//self.paymentFormVC
-
-#pragma mark - Layout Delegate
-
-- (BOOL)pp_usesPairedPocketsInCollection:(UICollectionView *)collection count:(NSUInteger)count
-{
-    if (count != 2 || UIContentSizeCategoryIsAccessibilityCategory(collection.traitCollection.preferredContentSizeCategory)) {
-        return NO;
-    }
-    UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)collection.collectionViewLayout;
-    CGFloat available = CGRectGetWidth(collection.bounds) - layout.sectionInset.left - layout.sectionInset.right;
-    CGFloat minWidth = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-        scaledValueForValue:156.0 compatibleWithTraitCollection:collection.traitCollection];
-    return available >= 2.0 * minWidth + layout.minimumInteritemSpacing;
+- (BOOL)pp_usesPairedPocketsInCollection:(UICollectionView *)collection count:(NSUInteger)count {
+    // Checkout has one full-width row per choice, regardless of the number of methods.
+    return NO;
 }
 
 - (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)collectionViewLayout
   sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
-    UIEdgeInsets sectionInset = UIEdgeInsetsZero;
-    if ([collectionViewLayout isKindOfClass:[UICollectionViewFlowLayout class]]) {
-        sectionInset = ((UICollectionViewFlowLayout *)collectionViewLayout).sectionInset;
-    }
-    CGFloat width = MAX(1.0, collectionView.bounds.size.width - sectionInset.left - sectionInset.right);
-    NSArray<UserPaymentInstrument *> *displayed = [self pp_displayedInstruments];
-    if (indexPath.item >= displayed.count) { return CGSizeMake(width, 88.0); }
-    BOOL paired = [self pp_usesPairedPocketsInCollection:collectionView count:displayed.count];
-    if (paired) {
-        CGFloat gap = ((UICollectionViewFlowLayout *)collectionViewLayout).minimumInteritemSpacing;
-        width = floor((width - gap) / 2.0);
-    }
-    // Share the taller measurement across the pair, including multi-line Arabic and saved-card masks.
-    NSArray<UserPaymentInstrument *> *row = paired ? displayed : @[displayed[indexPath.item]];
-    if (!self.methodSizingCell) {
-        self.methodSizingCell = [[PPPaymentMethodCell alloc] initWithFrame:CGRectZero];
-    }
-    CGFloat height = 0;
-    for (UserPaymentInstrument *instrument in row) {
-        PaymentMethod *method = [self pp_displayMethodForInstrument:instrument];
-        CGFloat needed = [self.methodSizingCell heightForInstrument:instrument method:method width:width
-                                                   usesPocketLayout:paired traitCollection:collectionView.traitCollection];
-        height = MAX(height, needed);
-    }
+    UIEdgeInsets insets = ((UICollectionViewFlowLayout *)collectionViewLayout).sectionInset;
+    CGFloat width = MAX(1.0, CGRectGetWidth(collectionView.bounds) - insets.left - insets.right);
+    NSArray *rows = [self pp_rowsForCollection:collectionView hasDisclosure:NULL];
+    UserPaymentInstrument *item = indexPath.item < rows.count ? rows[indexPath.item] : nil;
+    if (!self.methodSizingCell) self.methodSizingCell = [[PPPaymentMethodCell alloc] initWithFrame:CGRectZero];
+    self.methodSizingCell.showsMethodDetails = collectionView != self.paymentCollection;
+    CGFloat height = [self.methodSizingCell heightForInstrument:item
+                                                        method:item ? [self pp_displayMethodForInstrument:item] : nil
+                                                         width:width
+                                               traitCollection:collectionView.traitCollection];
     return CGSizeMake(width, height);
 }
 
@@ -472,18 +583,19 @@ referenceSizeForHeaderInSection:(NSInteger)section {
         return;
     }
     
-    DLog(@"🟢 Setting default payment method: %@ (%@)", method.displayName, instrument.instrumentID);
-    
     PPCurrentUser.SelectedInstrument = instrument;
     [self pp_updateVisibleSelectionForInstrumentID:instrument.instrumentID animated:YES];
     [self pp_updateCheckoutReview];
     [self pp_triggerCheckoutCTAHaloAnimationForMethodID:instrument.methodID];
     
+    NSString *ownerUID = [FIRAuth auth].currentUser.uid;
     __weak typeof(self) weakSelf = self;
     [[UserPaymentInstrumentManager sharedManager] setDefaultInstrument:instrument
                                                                forUser:PPCurrentUser.ID
                                                             completion:^(BOOL success, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (!weakSelf || ![ownerUID isEqualToString:[FIRAuth auth].currentUser.uid] ||
+                ![instrument.instrumentID isEqualToString:PPCurrentUser.SelectedInstrument.instrumentID]) return;
             if (success) {
                 for (UserPaymentInstrument *model in weakSelf.userInstruments) {
                     model.isDefault = [model.instrumentID isEqualToString:instrument.instrumentID];

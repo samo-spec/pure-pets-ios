@@ -25,7 +25,6 @@
 static NSTimeInterval const kPPCartSavedArrivalDuration = 0.18;
 static CGFloat const kPPCartSavedActionCornerRadius = PPCornerSmall;
 
-static UIColor *PPCartCellAccentColor(void) { return AppPrimaryClr; }
 static UIColor *PPCartCellDeferredAccentColor(void) { return PPSavedCartAccent(); }
 static UIColor *PPCartCellSurfaceColor(void) { return AppForgroundColr; }
 static UIColor *PPCartCellPrimaryTextColor(void) { return AppPrimaryTextClr; }
@@ -71,74 +70,6 @@ typedef NS_ENUM(NSInteger, PPCartActionButtonKind) {
     PPCartActionButtonKindSuccess,
 };
 
-// A fine seam opens into a circular paw mark on the product image's axis.
-// Its geometry follows the image, including Arabic and accessibility reflow.
-@interface PPCartSeamView : UIView
-@property (nonatomic, assign) CGFloat imageAxisOffset;
-@end
-
-@implementation PPCartSeamView
-- (instancetype)initWithFrame:(CGRect)frame
-{
-    self = [super initWithFrame:frame];
-    if (self) {
-        self.opaque = NO;
-        self.backgroundColor = UIColor.clearColor;
-        self.contentMode = UIViewContentModeRedraw;
-        self.userInteractionEnabled = NO;
-        self.accessibilityElementsHidden = YES;
-        _imageAxisOffset = 44;
-    }
-    return self;
-}
-
-- (void)setImageAxisOffset:(CGFloat)imageAxisOffset
-{
-    if (_imageAxisOffset == imageAxisOffset) return;
-    _imageAxisOffset = imageAxisOffset;
-    [self setNeedsDisplay];
-}
-
-- (void)drawRect:(CGRect)rect
-{
-    CGFloat width = CGRectGetWidth(self.bounds);
-    if (width < 24) return;
-    BOOL highContrast = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
-    CGFloat scale = MAX(self.traitCollection.displayScale, 1);
-    CGFloat stroke = highContrast ? 1 : 1 / scale;
-    CGFloat y = floor(CGRectGetMidY(self.bounds) * scale) / scale + stroke / 2;
-    CGFloat x = MIN(MAX(self.imageAxisOffset, 10), width - 10);
-    if (self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) x = width - x;
-
-    UIImageSymbolConfiguration *symbolConfiguration =
-        [UIImageSymbolConfiguration configurationWithPointSize:(highContrast ? 14 : 13)
-                                                        weight:(highContrast ? UIImageSymbolWeightMedium : UIImageSymbolWeightRegular)];
-    UIImage *paw = [UIImage systemImageNamed:@"pawprint.circle" withConfiguration:symbolConfiguration];
-    CGFloat symbolWidth = paw ? paw.size.width : 14;
-    CGFloat symbolGap = MAX(8, symbolWidth / 2.0 + 3);
-
-    UIBezierPath *rule = [UIBezierPath bezierPath];
-    rule.lineWidth = stroke;
-    [rule moveToPoint:CGPointMake(0, y)];
-    [rule addLineToPoint:CGPointMake(x - symbolGap, y)];
-    [rule moveToPoint:CGPointMake(x + symbolGap, y)];
-    [rule addLineToPoint:CGPointMake(width, y)];
-    [(highContrast ? UIColor.labelColor : PPCartCellHairlineColor()) setStroke];
-    [rule stroke];
-
-    if (paw) {
-        UIColor *symbolColor = highContrast ? UIColor.labelColor : PPCartCellSecondaryTextColor();
-        UIImage *tintedPaw = [paw imageWithTintColor:symbolColor renderingMode:UIImageRenderingModeAlwaysOriginal];
-        CGSize size = tintedPaw.size;
-        CGRect symbolRect = CGRectMake(round(x - size.width / 2.0),
-                                       round(y - size.height / 2.0),
-                                       size.width,
-                                       size.height);
-        [tintedPaw drawInRect:symbolRect];
-    }
-}
-@end
-
 @interface PPCartProductTitleLabel : UILabel
 @property (nonatomic, copy) BOOL (^onActivate)(void);
 @end
@@ -151,110 +82,6 @@ typedef NS_ENUM(NSInteger, PPCartActionButtonKind) {
 @end
 
 #pragma mark - Custom Stepper & Save Components
-
-@interface PPCartSaveForLaterButton : UIButton
-@property (nonatomic, assign) BOOL isSavedState;
-- (void)playBloomAnimationWithSaved:(BOOL)saved completion:(void (^ _Nullable)(void))completion;
-@end
-
-@implementation PPCartSaveForLaterButton
-
-- (instancetype)initWithFrame:(CGRect)frame
-{
-    self = [super initWithFrame:frame];
-    if (self) {
-        self.translatesAutoresizingMaskIntoConstraints = NO;
-        self.adjustsImageWhenHighlighted = NO;
-        PPApplyContinuousCorners(self, 14.0);
-    }
-    return self;
-}
-
-- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event
-{
-    CGFloat dx = MAX(0.0, (48.0 - CGRectGetWidth(self.bounds)) / 2.0);
-    CGFloat dy = MAX(0.0, (48.0 - CGRectGetHeight(self.bounds)) / 2.0);
-    CGRect hitFrame = CGRectInset(self.bounds, -dx, -dy);
-    return CGRectContainsPoint(hitFrame, point);
-}
-
-- (void)layoutSubviews
-{
-    [super layoutSubviews];
-    PPApplyContinuousCorners(self, 14.0);
-}
-
-- (void)playBloomAnimationWithSaved:(BOOL)saved completion:(void (^ _Nullable)(void))completion
-{
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        if (completion) completion();
-        return;
-    }
-
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleRigid];
-    [feedback prepare];
-    [feedback impactOccurred];
-
-    CGAffineTransform squashTransform = CGAffineTransformConcat(
-        CGAffineTransformMakeScale(0.86, 0.86),
-        CGAffineTransformMakeRotation(-0.07)
-    );
-
-    CAShapeLayer *bloomRing = [CAShapeLayer layer];
-    CGFloat dimension = CGRectGetWidth(self.bounds);
-    bloomRing.frame = self.bounds;
-    UIBezierPath *startPath = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(self.bounds, dimension * 0.35, dimension * 0.35)];
-    UIBezierPath *endPath = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(self.bounds, -12, -12)];
-    bloomRing.path = startPath.CGPath;
-    bloomRing.fillColor = [PPCartCellAccentColor() colorWithAlphaComponent:0.25].CGColor;
-    bloomRing.strokeColor = PPCartCellAccentColor().CGColor;
-    bloomRing.lineWidth = 1.5;
-    bloomRing.opacity = 1.0;
-    [self.layer addSublayer:bloomRing];
-
-    CABasicAnimation *pathAnim = [CABasicAnimation animationWithKeyPath:@"path"];
-    pathAnim.fromValue = (__bridge id)startPath.CGPath;
-    pathAnim.toValue = (__bridge id)endPath.CGPath;
-
-    CABasicAnimation *opacityAnim = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    opacityAnim.fromValue = @(0.9);
-    opacityAnim.toValue = @(0.0);
-
-    CABasicAnimation *lineWidthAnim = [CABasicAnimation animationWithKeyPath:@"lineWidth"];
-    lineWidthAnim.fromValue = @(2.0);
-    lineWidthAnim.toValue = @(0.5);
-
-    CAAnimationGroup *group = [CAAnimationGroup animation];
-    group.animations = @[pathAnim, opacityAnim, lineWidthAnim];
-    group.duration = 0.36;
-    group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-    group.removedOnCompletion = YES;
-    [bloomRing addAnimation:group forKey:@"bloomAnimation"];
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.36 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [bloomRing removeFromSuperlayer];
-    });
-
-    [UIView animateWithDuration:0.09
-                          delay:0.0
-                        options:UIViewAnimationOptionCurveEaseOut
-                     animations:^{
-        self.transform = squashTransform;
-    } completion:^(BOOL finished) {
-        [UIView animateWithDuration:0.38
-                              delay:0.0
-             usingSpringWithDamping:0.56
-              initialSpringVelocity:0.8
-                            options:UIViewAnimationOptionAllowUserInteraction
-                         animations:^{
-            self.transform = CGAffineTransformIdentity;
-        } completion:^(BOOL fin) {
-            if (completion) completion();
-        }];
-    }];
-}
-
-@end
 
 typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     PPCartStepperKeyKindMinus,
@@ -286,22 +113,6 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     CGFloat dy = MAX(0.0, (44.0 - CGRectGetHeight(self.bounds)) / 2.0);
     CGRect hitFrame = CGRectInset(self.bounds, -dx, -dy);
     return CGRectContainsPoint(hitFrame, point);
-}
-
-- (void)layoutSubviews
-{
-    [super layoutSubviews];
-    self.layer.cornerRadius = CGRectGetHeight(self.bounds) / 2.0;
-
-    if (self.keyKind == PPCartStepperKeyKindPlus && !self.isAtLimitCeiling) {
-        BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-        self.layer.shadowColor = PPCartCellAccentColor().CGColor;
-        self.layer.shadowOpacity = dark ? 0.38 : 0.26;
-        self.layer.shadowRadius = 4.0;
-        self.layer.shadowOffset = CGSizeMake(0, 2.0);
-    } else {
-        self.layer.shadowOpacity = 0.0;
-    }
 }
 
 - (void)playLimitResistanceRejectionAnimation
@@ -388,7 +199,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
 @property (nonatomic, strong) UIView *savedStateTintView;
 @property (nonatomic, strong) UIView *imageShellView;
 @property (nonatomic, strong) UIView *quantityControlView;
-@property (nonatomic, strong) PPCartSeamView *dividerView;
+@property (nonatomic, strong) UIView *dividerView;
 @property (nonatomic, strong) UIView *purchaseSurfaceView;
 @property (nonatomic, strong) UIImageView *placeholderImageView;
 @property (nonatomic, strong) UIImageView *savedBookmarkMark;
@@ -442,7 +253,6 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
 @property (nonatomic, assign) BOOL lastLayoutSavedMode;
 @property (nonatomic, assign) BOOL needsWidthLayoutUpdate;
 @property (nonatomic, copy) NSString *lastLayoutTotalText;
-@property (nonatomic, assign) CGFloat lastDividerAxisOffset;
 @end
 
 @implementation PPCartTableCell
@@ -570,7 +380,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.availabilityLabel.accessibilityIdentifier = @"cart.line.availability";
     self.priceRow = [self pp_stackWithViews:@[self.priceLabel, self.originalPriceLabel]
                                      axis:UILayoutConstraintAxisVertical spacing:PPSpaceXXS];
-    self.textStack = [self pp_stackWithViews:@[self.savedStatusBadgeLabel, self.nameLabel,
+    self.textStack = [self pp_stackWithViews:@[self.savedStatusBadgeLabel,
                                              self.variantOptionsRow, self.priceRow, self.availabilityLabel]
                                       axis:UILayoutConstraintAxisVertical spacing:PPSpaceXS];
     self.identityRow = [self pp_stackWithViews:@[self.imageShellView, self.textStack]
@@ -578,8 +388,8 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.identityRow.alignment = UIStackViewAlignmentTop;
 
     self.subtotalCaptionLabel = [self pp_labelWithSize:12 bold:NO style:UIFontTextStyleCaption1];
-    self.lineTotalLabel = [self pp_labelWithSize:27 bold:YES style:UIFontTextStyleTitle1];
-    self.lineTotalLabel.font = PPCartNumberFont(27, UIFontTextStyleTitle1, self.traitCollection);
+    self.lineTotalLabel = [self pp_labelWithSize:18 bold:YES style:UIFontTextStyleHeadline];
+    self.lineTotalLabel.font = PPCartNumberFont(18, UIFontTextStyleHeadline, self.traitCollection);
     self.totalStack = [self pp_stackWithViews:@[self.subtotalCaptionLabel, self.lineTotalLabel, self.savingsLabel]
                                        axis:UILayoutConstraintAxisVertical spacing:PPSpaceXXS];
 
@@ -605,13 +415,21 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     [self.quantityControlView addSubview:self.stepperStack];
     [self.quantityControlView setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
-    self.saveForLaterButton = [self pp_createSaveForLaterButton];
+    self.saveForLaterButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.saveForLaterButton.translatesAutoresizingMaskIntoConstraints = NO;
+    self.saveForLaterButton.accessibilityIdentifier = @"cart.line.options";
     [self.saveForLaterButton addTarget:self action:@selector(didTapSaveForLaterButton) forControlEvents:UIControlEventTouchUpInside];
     [self pp_applyPressTargetsToButton:self.saveForLaterButton];
     [self.saveForLaterButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [self.saveForLaterButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
-    self.bottomActionsStack = [self pp_stackWithViews:@[self.saveForLaterButton, self.quantityControlView]
+    UIStackView *headline = [self pp_stackWithViews:@[self.nameLabel, self.saveForLaterButton]
+                                            axis:UILayoutConstraintAxisHorizontal spacing:0];
+    headline.alignment = UIStackViewAlignmentCenter;
+    [self.textStack insertArrangedSubview:headline atIndex:1];
+    self.subtotalCaptionLabel.hidden = YES;
+    self.stepperStack.spacing = 0;
+    self.bottomActionsStack = [self pp_stackWithViews:@[self.quantityControlView]
                                                  axis:UILayoutConstraintAxisHorizontal spacing:PPSpaceSM];
     self.bottomActionsStack.alignment = UIStackViewAlignmentCenter;
     [self.bottomActionsStack setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -636,7 +454,8 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     [self.savedPrimaryButton setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     self.savedActionsRow.hidden = YES;
 
-    self.dividerView = [[PPCartSeamView alloc] initWithFrame:CGRectZero];
+    self.dividerView = [UIView new];
+    [self.contentView addSubview:self.dividerView];
     self.dividerView.translatesAutoresizingMaskIntoConstraints = NO;
     // Give the price/quantity decision its own quiet surface within the same card.
     self.purchaseSurfaceView = [[UIView alloc] init];
@@ -644,7 +463,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.purchaseSurfaceView.userInteractionEnabled = NO;
     self.purchaseSurfaceView.isAccessibilityElement = NO;
     [self.surfaceView addSubview:self.purchaseSurfaceView];
-    self.contentStack = [self pp_stackWithViews:@[self.identityRow, self.dividerView, self.bottomRow]
+    self.contentStack = [self pp_stackWithViews:@[self.identityRow]
                                          axis:UILayoutConstraintAxisVertical spacing:PPSpaceMD];
     [self.surfaceView addSubview:self.contentStack];
     self.imageWidthConstraint = [self.imageShellView.widthAnchor constraintEqualToConstant:88];
@@ -664,8 +483,9 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.contentBottomConstraint = [self.surfaceView.bottomAnchor constraintEqualToAnchor:self.contentStack.bottomAnchor constant:PPSpaceBase];
     self.contentBottomConstraint.priority = UILayoutPriorityRequired;
 
-    self.dividerHeightConstraint = [self.dividerView.heightAnchor constraintEqualToConstant:16];
-
+    self.dividerHeightConstraint = [self.dividerView.heightAnchor constraintEqualToConstant:1.0];
+    NSLayoutConstraint *moreWidth = [self.saveForLaterButton.widthAnchor constraintEqualToConstant:PPTouchTargetMin];
+    moreWidth.priority = UILayoutPriorityRequired - 1; // Hidden when reused for saved products.
 
     [NSLayoutConstraint activateConstraints:@[
         self.cardTopConstraint,
@@ -686,8 +506,8 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
         [self.purchaseSurfaceView.trailingAnchor constraintEqualToAnchor:self.surfaceView.trailingAnchor],
         self.contentTopConstraint,
         self.contentBottomConstraint,
-        [self.contentStack.leadingAnchor constraintEqualToAnchor:self.surfaceView.leadingAnchor constant:PPSpaceBase],
-        [self.contentStack.trailingAnchor constraintEqualToAnchor:self.surfaceView.trailingAnchor constant:-PPSpaceBase],
+        [self.contentStack.leadingAnchor constraintEqualToAnchor:self.surfaceView.leadingAnchor constant:PPSpaceXS],
+        [self.contentStack.trailingAnchor constraintEqualToAnchor:self.surfaceView.trailingAnchor constant:-PPSpaceXS],
         self.imageWidthConstraint,
         [self.imageShellView.heightAnchor constraintEqualToAnchor:self.imageShellView.widthAnchor],
         [self.itemImageView.topAnchor constraintEqualToAnchor:self.imageShellView.topAnchor constant:1 * PPSpaceXXS],
@@ -703,19 +523,20 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
         [self.placeholderImageView.widthAnchor constraintEqualToConstant:28],
         [self.placeholderImageView.heightAnchor constraintEqualToConstant:28],
         self.dividerHeightConstraint,
-        [self.stepperStack.centerYAnchor constraintEqualToAnchor:self.quantityControlView.centerYAnchor],
-        [self.stepperStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.quantityControlView.topAnchor constant:4.0],
-        [self.stepperStack.bottomAnchor constraintLessThanOrEqualToAnchor:self.quantityControlView.bottomAnchor constant:-4.0],
-        [self.stepperStack.leadingAnchor constraintEqualToAnchor:self.quantityControlView.leadingAnchor constant:5.0],
-        [self.stepperStack.trailingAnchor constraintEqualToAnchor:self.quantityControlView.trailingAnchor constant:-5.0],
-        [self.quantityControlView.heightAnchor constraintEqualToConstant:42.0],
-        [self.minusButton.widthAnchor constraintEqualToConstant:32.0],
-        [self.minusButton.heightAnchor constraintEqualToConstant:32.0],
-        [self.plusButton.widthAnchor constraintEqualToConstant:32.0],
-        [self.plusButton.heightAnchor constraintEqualToConstant:32.0],
-        [self.saveForLaterButton.widthAnchor constraintEqualToConstant:42.0],
-        [self.saveForLaterButton.heightAnchor constraintEqualToConstant:42.0],
-        [self.quantityLabel.widthAnchor constraintGreaterThanOrEqualToConstant:30.0],
+        [self.dividerView.leadingAnchor constraintEqualToAnchor:self.contentStack.leadingAnchor],
+        [self.dividerView.trailingAnchor constraintEqualToAnchor:self.contentStack.trailingAnchor],
+        [self.dividerView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
+        [self.stepperStack.topAnchor constraintEqualToAnchor:self.quantityControlView.topAnchor],
+        [self.stepperStack.bottomAnchor constraintEqualToAnchor:self.quantityControlView.bottomAnchor],
+        [self.stepperStack.leadingAnchor constraintEqualToAnchor:self.quantityControlView.leadingAnchor],
+        [self.stepperStack.trailingAnchor constraintEqualToAnchor:self.quantityControlView.trailingAnchor],
+        [self.minusButton.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [self.minusButton.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [self.plusButton.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [self.plusButton.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
+        moreWidth,
+        [self.saveForLaterButton.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [self.quantityLabel.widthAnchor constraintGreaterThanOrEqualToConstant:PPSpaceBase],
         [self.savedRemoveButton.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
         [self.savedPrimaryButton.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
     ]];
@@ -748,7 +569,14 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
         [inactiveParent removeArrangedSubview:inactive];
         [inactive removeFromSuperview];
     }
-    if (!active.superview) [self.contentStack addArrangedSubview:active];
+    if (!active.superview) [(self.savedForLaterMode ? self.contentStack : self.textStack) addArrangedSubview:active];
+    self.saveForLaterButton.hidden = self.savedForLaterMode;
+    if (!self.bottomActionsStack.superview) [self.bottomRow addArrangedSubview:self.bottomActionsStack];
+    UIStackView *comparisonStack = self.savedForLaterMode ? self.priceRow : self.totalStack;
+    if (self.originalPriceLabel.superview != comparisonStack) {
+        [self.originalPriceLabel removeFromSuperview];
+        [comparisonStack insertArrangedSubview:self.originalPriceLabel atIndex:1];
+    }
     active.hidden = NO;
     UIStackView *savingsParent = self.savedForLaterMode ? self.priceRow : self.totalStack;
     if (self.savingsLabel.superview != savingsParent) {
@@ -769,15 +597,13 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
         self.dividerHeightConstraint.constant = 0;
         self.imageWidthConstraint.constant = 88.0;
     } else {
-        self.contentStack.spacing = PPSpaceMD;
-        self.textStack.spacing = PPSpaceXS;
-        self.priceRow.spacing = PPSpaceXXS;
-        self.cardTopConstraint.constant = 10.0;
-        self.cardBottomConstraint.constant = 10.0;
-        self.contentTopConstraint.constant = PPSpaceBase;
-        self.contentBottomConstraint.constant = PPSpaceBase;
-        self.dividerHeightConstraint.constant = 16.0;
-        self.imageWidthConstraint.constant = 88.0;
+        self.contentStack.spacing = 0;
+        self.textStack.spacing = PPSpaceXXS;
+        self.cardTopConstraint.constant = PPSpaceMD;
+        self.cardBottomConstraint.constant = PPSpaceMD;
+        self.contentTopConstraint.constant = 0;
+        self.contentBottomConstraint.constant = 0;
+        self.dividerHeightConstraint.constant = 1.0 / MAX(self.traitCollection.displayScale, 1.0);
     }
     self.identityRow.spacing = PPSpaceMD;
     self.savedBookmarkMark.hidden = !self.savedForLaterMode;
@@ -786,8 +612,6 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.priceLabel.font = self.savedForLaterMode
         ? PPCartNumberFont(18, UIFontTextStyleSubheadline, self.traitCollection)
         : [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[GM fontWithSize:13] compatibleWithTraitCollection:self.traitCollection];
-    self.dividerView.imageAxisOffset = self.imageWidthConstraint.constant / 2.0;
-    [self.dividerView setNeedsDisplay];
 }
 
 - (void)pp_applyLanguage
@@ -805,9 +629,9 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.subtotalCaptionLabel.text = kLang(@"cart_cell_line_total");
     self.minusButton.accessibilityLabel = kLang(@"a11y_btn_decrease_qty");
     self.plusButton.accessibilityLabel = kLang(@"a11y_btn_increase_qty");
-    self.saveForLaterButton.accessibilityLabel = kLang(@"cart_cell_save_for_later");
-    self.saveForLaterButton.accessibilityHint = kLang(@"cart_cell_save_hint");
-    [self.dividerView setNeedsDisplay];
+    self.nameLabel.superview.semanticContentAttribute = semantic;
+    self.stepperStack.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    self.saveForLaterButton.accessibilityLabel = kLang(@"cart_line_options");
 }
 
 - (void)pp_updateLayoutForWidth:(CGFloat)width
@@ -824,8 +648,8 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
         }
     }
     // A real width is supplied by table fitting, including edit-mode indentation.
-    CGFloat available = MAX(0, width - 2 * (PPSpaceBase + PPSpaceBase));
-    BOOL verticalIdentity = accessibility || (available > 0 && available < 220);
+    CGFloat available = MAX(0, width - 2 * (PPSpaceBase + PPSpaceXS));
+    BOOL verticalIdentity = accessibility || (available > 0 && available < 250);
     if (self.textWidthConstraint.active != verticalIdentity) {
         self.textWidthConstraint.active = verticalIdentity;
     }
@@ -833,42 +657,38 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     if (self.identityRow.axis != identityAxis) {
         self.identityRow.axis = identityAxis;
     }
-    UIStackViewAlignment identityAlign = verticalIdentity ? UIStackViewAlignmentLeading : (self.savedForLaterMode ? UIStackViewAlignmentCenter : UIStackViewAlignmentTop);
+    UIStackViewAlignment identityAlign = verticalIdentity ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
     if (self.identityRow.alignment != identityAlign) {
         self.identityRow.alignment = identityAlign;
     }
     BOOL inlineSavedActions = self.savedForLaterMode && !verticalIdentity && available >= 320.0;
     if (self.savedForLaterMode) [self pp_placeSavedActionsInIdentity:inlineSavedActions];
-    CGFloat targetImageWidth = self.savedForLaterMode ? (accessibility ? 88 : (inlineSavedActions ? 96 : 80)) : (accessibility ? 72 : 88);
+    CGFloat targetImageWidth = self.savedForLaterMode ? (accessibility ? 88 : (inlineSavedActions ? 96 : 80)) : (accessibility || available < 320 ? 72 : 96);
     if (fabs(self.imageWidthConstraint.constant - targetImageWidth) > 0.1) {
         self.imageWidthConstraint.constant = targetImageWidth;
     }
-    CGFloat axisOffset = targetImageWidth / 2;
-    if (fabs(self.lastDividerAxisOffset - axisOffset) > 0.1) {
-        self.lastDividerAxisOffset = axisOffset;
-        self.dividerView.imageAxisOffset = axisOffset;
-        [self.dividerView setNeedsDisplay];
-    }
-
     CGFloat textWidth = verticalIdentity ? available : MAX(0, available - targetImageWidth - self.identityRow.spacing);
-    if (fabs(self.nameLabel.preferredMaxLayoutWidth - textWidth) > 0.5) {
-        self.nameLabel.preferredMaxLayoutWidth = textWidth;
+    CGFloat nameWidth = MAX(0, textWidth - (self.savedForLaterMode ? 0 : PPTouchTargetMin));
+    if (fabs(self.nameLabel.preferredMaxLayoutWidth - nameWidth) > 0.5) {
+        self.nameLabel.preferredMaxLayoutWidth = nameWidth;
     }
     if (fabs(self.variantOptionsLabel.preferredMaxLayoutWidth - textWidth) > 0.5) {
         self.variantOptionsLabel.preferredMaxLayoutWidth = textWidth;
     }
 
-    CGFloat quantityWidth = MAX(30, ceil(self.quantityLabel.intrinsicContentSize.width));
-    CGFloat totalWidth = MAX(96, ceil(self.lineTotalLabel.attributedText.length
+    CGFloat quantityWidth = MAX(PPSpaceBase, ceil(self.quantityLabel.intrinsicContentSize.width));
+    CGFloat totalWidth = MAX(68, ceil(self.lineTotalLabel.attributedText.length
         ? self.lineTotalLabel.attributedText.size.width
         : [self.lineTotalLabel.text sizeWithAttributes:@{NSFontAttributeName: self.lineTotalLabel.font}].width));
-    CGFloat actionsWidth = quantityWidth + 82.0 + 42.0 + PPSpaceSM;
-    BOOL verticalFooter = accessibility || available < totalWidth + actionsWidth + PPSpaceMD;
+    if (!self.originalPriceLabel.hidden) totalWidth = MAX(totalWidth, ceil(self.originalPriceLabel.intrinsicContentSize.width));
+    CGFloat actionsWidth = quantityWidth + 2 * PPTouchTargetMin;
+    BOOL verticalFooter = self.bottomActionsStack.superview && (accessibility || textWidth < totalWidth + actionsWidth + PPSpaceSM);
+    self.bottomRow.spacing = verticalFooter ? PPSpaceXS : PPSpaceSM;
     UILayoutConstraintAxis footerAxis = verticalFooter ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     if (self.bottomRow.axis != footerAxis) {
         self.bottomRow.axis = footerAxis;
     }
-    UIStackViewAlignment footerAlign = verticalFooter ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
+    UIStackViewAlignment footerAlign = verticalFooter ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
     if (self.bottomRow.alignment != footerAlign) {
         self.bottomRow.alignment = footerAlign;
     }
@@ -876,10 +696,6 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     if (self.savedActionsRow.axis != savedAxis) self.savedActionsRow.axis = savedAxis;
     self.savedActionsRow.distribution = savedAxis == UILayoutConstraintAxisVertical
         ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
-    // The quantity stays centred when its control expands to the whole footer.
-    if (self.stepperStack.distribution != UIStackViewDistributionFill) {
-        self.stepperStack.distribution = UIStackViewDistributionFill;
-    }
     self.lastLayoutWidth = width;
     self.lastLayoutAccessibility = accessibility;
     self.lastLayoutSavedMode = self.savedForLaterMode;
@@ -949,26 +765,22 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     BOOL highContrast = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     CGFloat hairline = 1.0 / MAX(self.traitCollection.displayScale, 1.0);
-    self.surfaceView.backgroundColor = PPCartCellSurfaceColor();
-    self.surfaceView.layer.borderWidth = highContrast ? 1 : hairline;
-    [self.surfaceView pp_setBorderColor:highContrast ? PPCartCellHairlineColor()
-        : (self.savedForLaterMode ? [PPSavedCartAccent() colorWithAlphaComponent:0.22] : [PPCartCellPrimaryTextColor() colorWithAlphaComponent:dark ? 0.12 : 0.04])];
-    [self.cardContainer pp_setShadowColor:UIColor.blackColor];
-    self.cardContainer.layer.shadowOpacity = (self.savedForLaterMode || highContrast || dark) ? 0 : 0.04;
-    self.cardContainer.layer.shadowRadius = PPShadowSubtleRadius;
-    self.cardContainer.layer.shadowOffset = CGSizeMake(0, PPSpaceXS);
+    self.surfaceView.backgroundColor = self.savedForLaterMode ? PPCartCellSurfaceColor() : UIColor.clearColor;
+    self.surfaceView.layer.cornerRadius = self.savedForLaterMode ? PPCornerCard : 0;
+    self.surfaceView.layer.borderWidth = self.savedForLaterMode ? (highContrast ? 1 : hairline) : 0;
+    [self.surfaceView pp_setBorderColor:highContrast ? PPCartCellHairlineColor() : [PPSavedCartAccent() colorWithAlphaComponent:0.22]];
     self.savedStateTintView.backgroundColor = self.savedForLaterMode ? PPCartCellDeferredAccentColor() : PPCartCellSoftFillColor();
     self.savedStateTintView.alpha = self.savedForLaterMode ? (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.10 : 0.035) : 0;
     self.imageShellView.backgroundColor = self.savedForLaterMode
         ? [PPCartCellDeferredAccentColor() colorWithAlphaComponent:dark ? 0.24 : 0.09]
-        : [PPCartCellAccentColor() colorWithAlphaComponent:dark ? 0.14 : 0.065];
+        : UIColor.secondarySystemFillColor;
     self.purchaseSurfaceView.backgroundColor = UIColor.clearColor;
     self.imageShellView.layer.borderWidth = highContrast ? 1 : (self.savedForLaterMode ? 0 : hairline);
     [self.imageShellView pp_setBorderColor:highContrast ? PPCartCellHairlineColor()
         : [PPCartCellPrimaryTextColor() colorWithAlphaComponent:dark ? 0.12 : 0.06]];
     self.placeholderImageView.tintColor = UIColor.tertiaryLabelColor;
     self.itemImageView.backgroundColor = UIColor.clearColor;
-    self.dividerView.backgroundColor = UIColor.clearColor;
+    self.dividerView.backgroundColor = highContrast ? UIColor.opaqueSeparatorColor : UIColor.separatorColor;
     self.dividerView.alpha = self.savedForLaterMode ? 0 : 1;
     [self.dividerView setNeedsDisplay];
     self.nameLabel.textColor = PPCartCellPrimaryTextColor();
@@ -984,25 +796,9 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
             : (dark ? [UIColor colorWithRed:0.50 green:0.88 blue:0.66 alpha:1] : [UIColor colorWithRed:0.10 green:0.40 blue:0.23 alpha:1]);
     }
     self.savingsLabel.textColor = PPCartCellSecondaryTextColor();
-    self.quantityControlView.backgroundColor = dark
-        ? [UIColor colorWithWhite:0.15 alpha:0.85]
-        : [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
-            return trait.userInterfaceStyle == UIUserInterfaceStyleDark
-                ? [UIColor colorWithWhite:0.15 alpha:0.85]
-                : [UIColor colorWithWhite:0.965 alpha:0.98];
-        }];
-    self.quantityControlView.layer.borderWidth = highContrast ? 1.0 : hairline;
-    [self.quantityControlView pp_setBorderColor:highContrast ? PPCartCellHairlineColor()
-        : (dark ? [UIColor colorWithWhite:1.0 alpha:0.12] : [UIColor colorWithWhite:0.0 alpha:0.07])];
-    self.quantityControlView.layer.shadowColor = UIColor.blackColor.CGColor;
-    self.quantityControlView.layer.shadowOpacity = (highContrast || dark) ? 0.0 : 0.04;
-    self.quantityControlView.layer.shadowRadius = 4.0;
-    self.quantityControlView.layer.shadowOffset = CGSizeMake(0, 1.5);
-
-    self.saveForLaterButton.layer.shadowColor = UIColor.blackColor.CGColor;
-    self.saveForLaterButton.layer.shadowOpacity = (highContrast || dark) ? 0.0 : 0.04;
-    self.saveForLaterButton.layer.shadowRadius = 3.5;
-    self.saveForLaterButton.layer.shadowOffset = CGSizeMake(0, 1.5);
+    self.quantityControlView.backgroundColor = UIColor.tertiarySystemFillColor;
+    self.quantityControlView.layer.borderWidth = highContrast ? 1.0 : 0;
+    [self.quantityControlView pp_setBorderColor:PPCartCellHairlineColor()];
     [self pp_refineTotalTypography];
     [self pp_refineVariantTypography];
     [self pp_updateActionAvailability];
@@ -1026,6 +822,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     [self pp_updatePresentationRows];
     self.onAction = nil;
     self.itemImageView.image = nil;
+    self.placeholderImageView.hidden = NO;
     self.nameLabel.text = @"";
     self.displayedQuantity = 0;
     self.availableQuantity = NSNotFound;
@@ -1079,13 +876,12 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.itemImageView.alpha = 1.0;
     [self pp_setActionButton:self.minusButton systemName:@"minus"];
     [self pp_setActionButton:self.plusButton systemName:@"plus"];
-    [self pp_setActionButton:self.saveForLaterButton systemName:@"bookmark"];
+    [self pp_setActionButton:self.saveForLaterButton systemName:@"ellipsis"];
     self.minusButton.accessibilityLabel = kLang(@"a11y_btn_decrease_qty");
     self.minusButton.accessibilityHint = nil;
     self.plusButton.accessibilityLabel = kLang(@"a11y_btn_increase_qty");
     self.plusButton.accessibilityHint = nil;
-    self.saveForLaterButton.accessibilityLabel = kLang(@"cart_cell_save_for_later");
-    self.saveForLaterButton.accessibilityHint = kLang(@"cart_cell_save_hint");
+    self.saveForLaterButton.accessibilityLabel = kLang(@"cart_line_options");
 
     [self pp_applyVisualTheme];
     [self pp_styleActionButton:self.minusButton kind:PPCartActionButtonKindNeutral enabled:YES];
@@ -1122,7 +918,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
         [self pp_updateLayoutForWidth:fittingWidth];
     }
 
-    CGFloat stackWidth = MAX(1.0, fittingWidth - 4 * PPSpaceBase);
+    CGFloat stackWidth = MAX(1.0, fittingWidth - 2 * (PPSpaceBase + PPSpaceXS));
     CGSize stackSize = [self.contentStack systemLayoutSizeFittingSize:CGSizeMake(stackWidth, UILayoutFittingCompressedSize.height)
                                    withHorizontalFittingPriority:UILayoutPriorityRequired
                                          verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
@@ -1171,7 +967,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     [super traitCollectionDidChange:previousTraitCollection];
     self.needsWidthLayoutUpdate = YES;
     if (!self.contentStack) return;
-    self.lineTotalLabel.font = PPCartNumberFont(27, UIFontTextStyleTitle1, self.traitCollection);
+    self.lineTotalLabel.font = PPCartNumberFont(18, UIFontTextStyleHeadline, self.traitCollection);
     self.quantityLabel.font = PPCartNumberFont(17, UIFontTextStyleBody, self.traitCollection);
     CGFloat nameSize = self.savedForLaterMode ? 17.0 : 20.0;
     self.nameLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
@@ -1247,15 +1043,10 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
 
     [self pp_setActionButton:self.minusButton systemName:@"minus"];
     [self pp_setActionButton:self.plusButton systemName:@"plus"];
-    BOOL isSaved = item && [[PPSaveForLaterManager sharedManager] isItemSaved:item.itemID];
-    [self pp_setActionButton:self.saveForLaterButton systemName:isSaved ? @"bookmark.fill" : @"bookmark"];
-    [self pp_styleActionButton:self.saveForLaterButton kind:isSaved ? PPCartActionButtonKindAccent : PPCartActionButtonKindNeutral enabled:YES];
     self.minusButton.accessibilityLabel = kLang(@"a11y_btn_decrease_qty");
     self.minusButton.accessibilityHint = nil;
     self.plusButton.accessibilityLabel = kLang(@"a11y_btn_increase_qty");
     self.plusButton.accessibilityHint = nil;
-    self.saveForLaterButton.accessibilityLabel = [NSString stringWithFormat:kLang(@"cart_cell_save_format"), item.name ?: @""];
-    self.saveForLaterButton.accessibilityHint = kLang(@"cart_cell_save_hint");
     self.savedStatusBadgeLabel.hidden = YES;
     self.bottomRow.hidden = NO;
     self.savedActionsRow.hidden = YES;
@@ -1385,17 +1176,17 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.quantityLabel.text = [NSString stringWithFormat:@"%ld", (long)MAX(1, item.quantity)];
     self.priceLabel.text = [NSString stringWithFormat:kLang(@"cart_cell_unit_price_format"),
                            PPCartIsolatedText([PPChatsFunc formattedCurrency:item.price])];
+    self.priceRow.hidden = !self.savedForLaterMode && item.quantity <= 1;
     self.lineTotalLabel.text = PPCartIsolatedText([PPChatsFunc formattedCurrency:item.lineSubtotal]);
     if (item.hasDiscount) {
-        NSString *original = [NSString stringWithFormat:kLang(@"cart_cell_original_price_format"),
-                              PPCartIsolatedText([PPChatsFunc formattedCurrency:item.originalPrice])];
+        NSString *original = PPCartIsolatedText([PPChatsFunc formattedCurrency:self.savedForLaterMode ? item.originalPrice : item.lineSubtotalBeforeDiscount]);
         self.originalPriceLabel.attributedText = [[NSAttributedString alloc] initWithString:original attributes:@{
             NSStrikethroughStyleAttributeName: @(NSUnderlineStyleSingle)
         }];
         self.originalPriceLabel.hidden = NO;
         self.savingsLabel.text = [NSString stringWithFormat:kLang(@"cart_cell_savings_format"),
                                      PPCartIsolatedText([PPChatsFunc formattedCurrency:self.savedForLaterMode ? item.discountPerUnit : item.lineDiscountTotal])];
-        self.savingsLabel.hidden = NO;
+        self.savingsLabel.hidden = !self.savedForLaterMode;
     } else {
         self.originalPriceLabel.attributedText = nil;
         self.originalPriceLabel.hidden = YES;
@@ -1446,6 +1237,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     NSUInteger token = ++self.imageRequestToken;
     [self.itemImageView cancelCurrentImageRequest];
     self.itemImageView.image = nil;
+    self.placeholderImageView.hidden = NO;
     if (!url.length) return;
     NSURL *imageURL = [NSURL URLWithString:url];
     if (!imageURL) return;
@@ -1459,6 +1251,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || self.imageRequestToken != token || ![self.representedImageURL isEqualToString:url]) return;
             self.itemImageView.image = image;
+            self.placeholderImageView.hidden = YES;
         });
     }];
 }
@@ -1475,16 +1268,12 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.plusButton.accessibilityLabel = [NSString stringWithFormat:kLang(@"cart_cell_increase_format"), name];
     self.minusButton.accessibilityValue = (self.currentItem.quantity <= 1) ? kLang(@"a11y_btn_decrease_qty") : self.quantityLabel.text;
     self.plusButton.accessibilityValue = self.quantityLabel.text;
-    self.saveForLaterButton.accessibilityLabel = [NSString stringWithFormat:kLang(@"cart_cell_save_format"), name];
-    self.saveForLaterButton.accessibilityHint = kLang(@"cart_cell_save_hint");
-    BOOL isSaved = [[PPSaveForLaterManager sharedManager] isItemSaved:self.currentItem.itemID];
-    self.saveForLaterButton.accessibilityValue = isSaved ? kLang(@"saved_for_later_short_badge") : nil;
-    self.saveForLaterButton.accessibilityTraits = isSaved ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
+    self.saveForLaterButton.accessibilityLabel = [NSString stringWithFormat:kLang(@"cart_line_options_format"), name];
     self.lineTotalLabel.accessibilityLabel = [NSString stringWithFormat:@"%@: %@", kLang(@"cart_cell_line_total"), [PPChatsFunc formattedCurrency:self.currentItem.lineSubtotal]];
     self.subtotalCaptionLabel.isAccessibilityElement = NO;
     NSMutableArray *elements = [NSMutableArray arrayWithObject:self.nameLabel];
     if (!self.variantOptionsRow.hidden) [elements addObject:self.variantOptionsLabel];
-    [elements addObject:self.priceLabel];
+    if (!self.priceRow.hidden) [elements addObject:self.priceLabel];
     if (!self.originalPriceLabel.hidden) [elements addObject:self.originalPriceLabel];
     if (!self.availabilityLabel.hidden) [elements addObject:self.availabilityLabel];
     if (self.savedForLaterMode) {
@@ -1493,7 +1282,8 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     } else {
         [elements addObject:self.lineTotalLabel];
         if (!self.savingsLabel.hidden) [elements addObject:self.savingsLabel];
-        [elements addObjectsFromArray:@[self.minusButton, self.quantityLabel, self.plusButton, self.saveForLaterButton]];
+        if (self.bottomActionsStack.superview) [elements addObjectsFromArray:@[self.minusButton, self.quantityLabel, self.plusButton]];
+        if (!self.saveForLaterButton.hidden) [elements addObject:self.saveForLaterButton];
     }
     self.accessibilityElements = elements;
 }
@@ -1511,6 +1301,19 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     [self pp_updateAccessibility];
 }
 
+- (void)prepareForCartSheetWithReadOnlyQuantity:(BOOL)readOnly
+{
+    self.saveForLaterButton.hidden = YES;
+    if (readOnly) {
+        [self.bottomActionsStack removeFromSuperview];
+        self.priceLabel.text = [NSString stringWithFormat:kLang(@"cart_review_quantity"), (long)MAX(1, self.currentItem.quantity)];
+        self.priceRow.hidden = NO;
+    }
+    self.needsWidthLayoutUpdate = YES;
+    [self pp_updateAccessibility];
+    [self setNeedsLayout];
+}
+
 - (void)pp_updateActionAvailability
 {
     if (!self.currentItem || self.savedForLaterMode) return;
@@ -1519,13 +1322,12 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     BOOL stockIsKnown = self.availableQuantity != NSNotFound;
     BOOL canIncrease = self.quantityChangesEnabled && !self.cartLocked && stockIsKnown &&
         self.availableQuantity > 0 && self.currentItem.quantity < self.availableQuantity;
-    BOOL isSaved = [[PPSaveForLaterManager sharedManager] isItemSaved:self.currentItem.itemID];
 
     [self pp_styleActionButton:self.minusButton kind:PPCartActionButtonKindNeutral enabled:canDecrease];
     [self pp_styleActionButton:self.plusButton kind:PPCartActionButtonKindAccent enabled:canIncrease];
-    [self pp_setActionButton:self.saveForLaterButton systemName:isSaved ? @"bookmark.fill" : @"bookmark"];
+    [self pp_setActionButton:self.saveForLaterButton systemName:@"ellipsis"];
     BOOL canSave = !self.cartLocked && !self.syncPending;
-    [self pp_styleActionButton:self.saveForLaterButton kind:isSaved ? PPCartActionButtonKindAccent : PPCartActionButtonKindNeutral enabled:canSave];
+    [self pp_styleActionButton:self.saveForLaterButton kind:PPCartActionButtonKindNeutral enabled:canSave];
     // Native disabled semantics must agree with the visual state and VoiceOver.
     self.minusButton.enabled = canDecrease;
     self.plusButton.enabled = canIncrease;
@@ -1540,7 +1342,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     else if (self.syncPending) status = kLang(@"cart_quantity_syncing");
     else if (!stockIsKnown) status = kLang(@"cart_quantity_availability_unknown");
     else if (unavailable) status = kLang(@"cart_quantity_unavailable");
-    else {
+    else if (self.currentItem.quantity >= self.availableQuantity) {
         status = [NSString stringWithFormat:kLang(@"cart_quantity_available_format"), (long)self.availableQuantity];
     }
     self.availabilityLabel.text = status;
@@ -1610,18 +1412,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
         return;
     }
 
-    DLog(@"Save for later tapped for %@", self.currentItem.name);
-    BOOL wasSaved = [[PPSaveForLaterManager sharedManager] isItemSaved:self.currentItem.itemID];
-    if ([self.saveForLaterButton isKindOfClass:[PPCartSaveForLaterButton class]]) {
-        [(PPCartSaveForLaterButton *)self.saveForLaterButton playBloomAnimationWithSaved:!wasSaved completion:nil];
-    } else {
-        [self pp_animateSavedForLaterActionFromButton:self.saveForLaterButton];
-    }
-    [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventSuccess];
-
-    if (self.onAction) {
-        self.onAction(self.currentItem, @"moveToSavedForLater");
-    }
+    if (self.onAction) self.onAction(self.currentItem, @"editCartLine");
 }
 
 - (void)didTapSavedRemoveButton
@@ -1647,14 +1438,6 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
 }
 
 #pragma mark - Helpers
-
-- (PPCartSaveForLaterButton *)pp_createSaveForLaterButton
-{
-    PPCartSaveForLaterButton *button = [[PPCartSaveForLaterButton alloc] initWithFrame:CGRectZero];
-    [self pp_setActionButton:button systemName:@"bookmark"];
-    [self pp_styleActionButton:button kind:PPCartActionButtonKindNeutral enabled:YES];
-    return button;
-}
 
 - (PPCartStepperKeyButton *)pp_createStepperKeyWithKind:(PPCartStepperKeyKind)kind systemName:(NSString *)iconName
 {
@@ -1729,130 +1512,15 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
 {
     if (!button) return;
 
-    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-    BOOL highContrast = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
-    CGFloat hairline = 1.0 / MAX(self.traitCollection.displayScale, 1.0);
-
-    if (button == self.saveForLaterButton) {
-        BOOL isSaved = (kind == PPCartActionButtonKindAccent);
-        if ([button isKindOfClass:[PPCartSaveForLaterButton class]]) {
-            ((PPCartSaveForLaterButton *)button).isSavedState = isSaved;
-        }
-
-        UIColor *foregroundColor = isSaved ? PPCartCellAccentColor() : PPCartCellSecondaryTextColor();
-        UIColor *backgroundColor = isSaved
-            ? [PPCartCellAccentColor() colorWithAlphaComponent:dark ? 0.18 : 0.12]
-            : (dark ? [UIColor colorWithWhite:0.20 alpha:0.75] : PPCartCellSoftFillColor());
-        UIColor *borderColor = isSaved
-            ? [PPCartCellAccentColor() colorWithAlphaComponent:dark ? 0.42 : 0.28]
-            : (highContrast ? PPCartCellHairlineColor() : (dark ? [UIColor colorWithWhite:1.0 alpha:0.12] : [PPCartCellPrimaryTextColor() colorWithAlphaComponent:0.06]));
-
-        button.enabled = YES;
-        button.userInteractionEnabled = YES;
-        button.alpha = 1.0;
-
-        if (@available(iOS 15.0, *)) {
-            UIButtonConfiguration *configuration = button.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
-            configuration.baseForegroundColor = foregroundColor;
-            configuration.background.backgroundColor = backgroundColor;
-            configuration.background.strokeColor = borderColor;
-            configuration.background.strokeWidth = highContrast ? 1.5 : (isSaved ? 1.0 : hairline);
-            configuration.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-            configuration.background.cornerRadius = 14.0;
-            configuration.contentInsets = NSDirectionalEdgeInsetsMake(8.0, 8.0, 8.0, 8.0);
-            button.configuration = configuration;
-        } else {
-            button.backgroundColor = backgroundColor;
-            [button pp_setBorderColor:borderColor];
-            button.layer.borderWidth = highContrast ? 1.5 : hairline;
-            button.tintColor = foregroundColor;
-        }
-        return;
-    }
-
-    if (button == self.minusButton) {
-        if ([button isKindOfClass:[PPCartStepperKeyButton class]]) {
-            ((PPCartStepperKeyButton *)button).isAtLimitFloor = !enabled;
-        }
-
-        UIColor *foregroundColor = enabled ? PPCartCellPrimaryTextColor() : UIColor.tertiaryLabelColor;
-        UIColor *backgroundColor = enabled
-            ? (dark ? [UIColor colorWithWhite:0.24 alpha:0.65] : PPCartCellSoftFillColor())
-            : UIColor.clearColor;
-
-        button.enabled = YES;
-        button.userInteractionEnabled = YES;
-        button.alpha = enabled ? 1.0 : 0.32;
-
-        if (@available(iOS 15.0, *)) {
-            UIButtonConfiguration *configuration = button.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
-            configuration.baseForegroundColor = foregroundColor;
-            configuration.background.backgroundColor = backgroundColor;
-            configuration.background.strokeWidth = 0;
-            configuration.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-            configuration.background.cornerRadius = 16.0;
-            configuration.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 6.0, 6.0, 6.0);
-            button.configuration = configuration;
-        } else {
-            button.backgroundColor = backgroundColor;
-            button.tintColor = foregroundColor;
-            button.layer.cornerRadius = 16.0;
-        }
-        return;
-    }
-
-    if (button == self.plusButton) {
-        if ([button isKindOfClass:[PPCartStepperKeyButton class]]) {
-            ((PPCartStepperKeyButton *)button).isAtLimitCeiling = !enabled;
-        }
-
-        UIColor *foregroundColor = enabled ? UIColor.whiteColor : UIColor.tertiaryLabelColor;
-        UIColor *backgroundColor = enabled
-            ? PPCartCellAccentColor()
-            : (dark ? [UIColor colorWithWhite:0.20 alpha:0.50] : PPCartCellSoftFillColor());
-
-        button.enabled = YES;
-        button.userInteractionEnabled = YES;
-        button.alpha = enabled ? 1.0 : 0.35;
-
-        if (@available(iOS 15.0, *)) {
-            UIButtonConfiguration *configuration = button.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
-            configuration.baseForegroundColor = foregroundColor;
-            configuration.background.backgroundColor = backgroundColor;
-            configuration.background.strokeWidth = 0;
-            configuration.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-            configuration.background.cornerRadius = 16.0;
-            configuration.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 6.0, 6.0, 6.0);
-            button.configuration = configuration;
-        } else {
-            button.backgroundColor = backgroundColor;
-            button.tintColor = foregroundColor;
-            button.layer.cornerRadius = 16.0;
-        }
-        return;
-    }
-
-    UIColor *foreground = PPCartCellPrimaryTextColor();
-    UIColor *background = enabled ? PPCartCellSoftFillColor() : UIColor.clearColor;
-    if (kind == PPCartActionButtonKindAccent) {
-        foreground = enabled ? UIColor.whiteColor : UIColor.tertiaryLabelColor;
-        background = enabled ? PPCartCellAccentColor() : UIColor.clearColor;
-    } else if (kind == PPCartActionButtonKindDestructive) {
-        foreground = UIColor.systemRedColor;
-    } else if (kind == PPCartActionButtonKindSuccess) {
-        foreground = UIColor.systemGreenColor;
-    }
+    UIColor *ink = button == self.saveForLaterButton ? PPCartCellSecondaryTextColor() : PPCartCellPrimaryTextColor();
+    button.tintColor = ink;
     button.enabled = enabled;
     button.userInteractionEnabled = enabled;
-    button.alpha = enabled ? 1 : 0.46;
-    UIButtonConfiguration *configuration = button.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
-    configuration.baseForegroundColor = foreground;
-    configuration.background.backgroundColor = background;
-    configuration.background.strokeWidth = 0;
-    configuration.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-    configuration.background.cornerRadius = PPTouchTargetMin * 0.5;
-    configuration.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceSM, PPSpaceSM, PPSpaceSM);
-    button.configuration = configuration;
+    button.alpha = enabled ? 1 : 0.5;
+    UIButtonConfiguration *config = button.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
+    config.baseForegroundColor = ink;
+    config.contentInsets = NSDirectionalEdgeInsetsZero;
+    button.configuration = config;
 }
 
 - (void)pp_configureSavedActionButton:(UIButton *)button

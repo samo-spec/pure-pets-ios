@@ -199,7 +199,12 @@ private func communityStatus(_ item: [String: Any]) -> String {
     case "meet_and_greet": return Language.isRTL() ? "تم تحديد لقاء تعارف" : "Meet & greet scheduled"
     case "home_check": return Language.isRTL() ? "فحص المنزل مطلوب" : "Home check requested"
     case "handover": return Language.isRTL() ? "جارٍ تسليم الأليف" : "Handover in progress"
-    case "not_selected", "unavailable": return PPAdoptLang("community_org_closed")
+    case "not_selected": return PPAdoptLang("community_org_closed")
+    case "unavailable":
+        if communityInt(item["organizationProtocol"]) == 1, item["matchClosed"] as? Bool != true {
+            return PPAdoptLang("community_case_other_match")
+        }
+        return PPAdoptLang("community_org_closed")
     case "listing_closed": return Language.isRTL() ? "أُغلق إعلان التبني" : "Listing closed"
     default:
         return status.isEmpty ? PPAdoptLang("community_status_unknown") : PPAdoptLang("community_status_\(status)")
@@ -5014,6 +5019,12 @@ private func communityCaseDate(_ raw: Any?) -> String {
     return local.string(from: date)
 }
 
+private func adoptionCaseReference(_ item: [String: Any]) -> String? {
+    let value = communityString(item["caseReference"])
+    guard value.range(of: #"^PP-[A-F0-9]{12}$"#, options: .regularExpression) != nil else { return nil }
+    return "\u{2068}\(value)\u{2069}"
+}
+
 private struct CommunityHandover {
     let stage: String
     let revision: Int
@@ -5022,6 +5033,7 @@ private struct CommunityHandover {
     let place: String
     let instructions: String
     let held: Bool
+    let escalated: Bool
     let release: String
     let receipt: String
     let completed: String
@@ -5034,7 +5046,8 @@ private struct CommunityHandover {
         zone = communityString(value["timeZone"])
         place = communityString(value["place"])
         instructions = communityString(value["instructions"])
-        held = value["held"] as? Bool == true
+        escalated = value["escalated"] as? Bool == true
+        held = value["held"] as? Bool == true || escalated
         release = communityString(value["releaseId"])
         receipt = communityString(value["receiptId"])
         completed = communityCaseDate(value["completedAt"])
@@ -5055,6 +5068,8 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
     @Published var errorMessage: String?
     private var generation = UUID()
     private var viewer: String?
+    private var fetching = false
+    @Published private(set) var stale = false
 
     init(item: [String: Any]) {
         let intended = communityString(item["routeRecipient"])
@@ -5075,6 +5090,8 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
 
     func clear() {
         generation = UUID()
+        fetching = false
+        stale = false
         item = [:]
         events = []
         listing = [:]
@@ -5085,8 +5102,8 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
         errorMessage = PPAdoptLang("community_application_unavailable")
     }
 
-    func load() async {
-        guard !actionInProgress else { return }
+    func load(silent: Bool = false) async {
+        guard !actionInProgress, !fetching else { return }
         guard !applicationID.isEmpty, !applicationID.contains("/"), applicationID.count <= 400 else { clear(); return }
         guard let uid = PPCommunityService.customerUID else {
             clear()
@@ -5097,8 +5114,11 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
         viewer = uid
         let request = UUID()
         generation = request
-        loading = true
-        errorMessage = nil
+        fetching = true
+        defer { if generation == request { fetching = false } }
+        loading = item.isEmpty
+        if !silent { errorMessage = nil }
+        let priorVersion = communityInt(item["version"])
         let priorReceipt = handover.receipt
         do {
             let detail = try await PPCommunityService.shared.adoptionApplicationDetail(id: applicationID)
@@ -5110,13 +5130,25 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
             accessRole = detail.accessRole
             handover = CommunityHandover(communityDictionary(item["handover"]))
             loading = false
+            if stale { errorMessage = nil }
+            stale = false
+            guard priorVersion != communityInt(item["version"]) else { return }
             if hasReceipt && handover.receipt != priorReceipt {
                 UIAccessibility.post(notification: .announcement, argument: PPAdoptLang("community_org_completed"))
             } else {
-                UIAccessibility.post(notification: .announcement, argument: communityStatus(item))
+                let summary = handover.held
+                    ? PPAdoptLang(handover.escalated ? "community_case_escalated" : "community_org_held")
+                    : communityStatus(item)
+                UIAccessibility.post(notification: .announcement, argument: summary)
             }
         } catch {
             guard generation == request else { return }
+            if isCurrentViewer, !item.isEmpty, PPCommunityService.isAdoptionTransportError(error) {
+                stale = true
+                loading = false
+                errorMessage = PPAdoptLang("community_case_stale")
+                return
+            }
             clear()
             errorMessage = PPCommunityService.adoptionError(error)
         }
@@ -5128,6 +5160,10 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
         additionalPayload: [String: Any] = [:]
     ) async -> Bool {
         guard isCurrentViewer, !loading, !actionInProgress else { return false }
+        guard !fetching, !stale else {
+            errorMessage = PPAdoptLang("community_application_refresh_required")
+            return false
+        }
         let expectedVersion = communityInt(item["version"])
         guard !applicationID.isEmpty, expectedVersion > 0 else {
             errorMessage = PPAdoptLang("community_application_refresh_required")
@@ -5137,7 +5173,7 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
         if linked {
             let listingVersion = communityInt(item["listingVersion"])
             guard listingVersion > 0, accessRole == "applicant", actions.contains(action.rawValue),
-                  !handover.held || action == .reportIssue else {
+                  !handover.held else {
                 errorMessage = PPAdoptLang("community_application_refresh_required")
                 return false
             }
@@ -5196,6 +5232,10 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
                 return true
             }
             if action == .reportIssue && handover.held { return true }
+            if action == .respondToQuestions,
+               let response = item["latestQuestionResponse"] as? [String: Any],
+               let requestID = payload["questionRequestId"] as? String, !requestID.isEmpty,
+               response["questionRequestId"] as? String == requestID { return true }
             errorMessage = description
             return false
         }
@@ -5284,6 +5324,10 @@ private final class CommunityCaseMessagesStore: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var blocked = false
     @Published private(set) var unread = 0
+    @Published private(set) var canAcknowledge = false
+    @Published private(set) var pendingPage = false
+    private var lastRead: String?
+    @Published private(set) var threadID: String?
     @Published var draft = ""
     @Published var reason = ""
     @Published var feedback: String?
@@ -5300,6 +5344,10 @@ private final class CommunityCaseMessagesStore: ObservableObject {
         messages = []
         readOnly = true
         unread = 0
+        canAcknowledge = false
+        pendingPage = false
+        lastRead = nil
+        threadID = nil
         next = nil
         busy = false
         draft = ""
@@ -5308,13 +5356,38 @@ private final class CommunityCaseMessagesStore: ObservableObject {
         needsReload = false
     }
 
-    func load(older: Bool = false) async {
-        guard !blocked else { return }
-        if busy { needsReload = !older; return }
-        await perform("list", cursor: older ? next : nil)
+    func acknowledge(through id: String) async {
+        guard canAcknowledge, !busy, !blocked, unread > 0, lastRead != id,
+              owner != nil, owner == PPCommunityService.customerUID,
+              messages.contains(where: { $0.id == id && !$0.mine }) else { return }
+        let token = generation
+        do {
+            let result = try await PPCommunityService.shared.adoptionMessages(
+                applicationID: applicationID, operation: "read", readThrough: id, expectedThreadID: threadID)
+            guard token == generation, owner == PPCommunityService.customerUID,
+                  !Task.isCancelled, let count = result["unreadCount"] as? NSNumber else { return }
+            lastRead = id
+            unread = max(0, count.intValue)
+            if feedback == PPAdoptLang("community_case_read_retry") { feedback = nil }
+        } catch {
+            guard token == generation, !Task.isCancelled else { return }
+            if owner != PPCommunityService.customerUID || PPCommunityService.adoptionAccessLost(error) {
+                clear()
+                self.error = PPCommunityService.adoptionError(error)
+                return
+            }
+            // Receipt transport errors must not discard a loaded conversation or the draft.
+            feedback = PPAdoptLang("community_case_read_retry")
+        }
     }
 
-    func perform(_ operation: String, cursor: String? = nil) async {
+    func load(older: Bool = false, jumpToLatest: Bool = false) async {
+        guard !blocked else { return }
+        if busy { needsReload = !older; return }
+        await perform("list", cursor: older ? next : nil, jumpToLatest: jumpToLatest)
+    }
+
+    func perform(_ operation: String, cursor: String? = nil, jumpToLatest: Bool = false) async {
         guard !busy, !blocked else { return }
         guard owner != nil, owner == PPCommunityService.customerUID else {
             clear()
@@ -5323,7 +5396,6 @@ private final class CommunityCaseMessagesStore: ObservableObject {
         }
         let body = communityString(draft)
         let report = communityString(reason)
-        var sent = false
         guard operation != "send" || (!body.isEmpty && !readOnly),
               operation != "report" || !report.isEmpty else { return }
         let request = UUID()
@@ -5334,7 +5406,7 @@ private final class CommunityCaseMessagesStore: ObservableObject {
         do {
             if operation != "list" {
                 _ = try await service.adoptionMessages(applicationID: applicationID, operation: operation,
-                                                       text: body, reason: report)
+                                                       text: body, reason: report, expectedThreadID: threadID)
                 guard generation == request else { return }
                 guard owner == PPCommunityService.customerUID else { clear(); return }
                 switch operation {
@@ -5343,8 +5415,7 @@ private final class CommunityCaseMessagesStore: ObservableObject {
                     blocked = true
                     return
                 case "send":
-                    sent = true
-                    draft = ""
+                    if communityString(draft) == body { draft = "" }
                 case "report":
                     reason = ""
                     feedback = PPAdoptLang("community_org_report_sent")
@@ -5357,25 +5428,55 @@ private final class CommunityCaseMessagesStore: ObservableObject {
             guard let rows = result["items"] as? [[String: Any]], let frozen = result["readOnly"] as? Bool else {
                 throw PPCommunityError.invalidResponse
             }
-            var page = rows.compactMap(CommunityCaseMessage.init)
-            if cursor != nil { page.append(contentsOf: messages) }
-            var ids = Set<String>()
-            messages = page.filter { ids.insert($0.id).inserted }
-            readOnly = frozen
+            let currentThread = communityString(result["threadId"])
+            if let previous = threadID, previous != currentThread {
+                // A change of reviewer starts a new, private history.
+                messages = []
+                next = nil
+                lastRead = nil
+                feedback = nil
+                draft = ""
+                reason = ""
+                pendingPage = false
+                if cursor != nil {
+                    busy = false
+                    threadID = nil
+                    await load()
+                    return
+                }
+            }
+            threadID = currentThread.isEmpty ? nil : currentThread
+            let page = rows.compactMap(CommunityCaseMessage.init)
+            let overlaps = !currentThread.isEmpty &&
+                (page.first.map { first in messages.contains { $0.id == first.id } } ?? false)
+            let followsHistory = cursor == nil && !jumpToLatest && !messages.isEmpty && !page.isEmpty &&
+                !currentThread.isEmpty
             let following = communityString(result["nextCursor"])
-            next = following.isEmpty || following == cursor ? nil : following
-            unread = communityInt(result["unreadCount"])
-            if unread > 0 && cursor == nil {
-                _ = try await service.adoptionMessages(applicationID: applicationID, operation: "read")
-                if generation == request { unread = 0 }
+            // Older services cannot verify the recipient after a reviewer change.
+            readOnly = frozen || threadID == nil
+            if readOnly { draft = "" }
+            canAcknowledge = threadID != nil && result["readBoundarySupported"] as? Bool == true
+            unread = max(0, communityInt(result["unreadCount"]))
+            if followsHistory && !overlaps {
+                // Pages no longer overlap. Keep the reading position until the user jumps.
+                pendingPage = true
+            } else {
+                var ids = Set<String>()
+                let combined = cursor != nil ? page + messages : (followsHistory ? messages + page : page)
+                messages = combined.filter { ids.insert($0.id).inserted }
+                if !followsHistory { next = threadID == nil || following.isEmpty || following == cursor ? nil : following }
+                if cursor == nil { pendingPage = false }
             }
         } catch {
             guard generation == request else { return }
-            let retain = owner == PPCommunityService.customerUID &&
-                PPCommunityService.isAdoptionTransportError(error) && operation == "send" && !sent
-            clear()
-            if retain { draft = body }
-            self.error = PPCommunityService.adoptionError(error)
+            if owner == PPCommunityService.customerUID, PPCommunityService.isAdoptionTransportError(error) {
+                busy = false
+                if messages.isEmpty { self.error = PPCommunityService.adoptionError(error) }
+                else { feedback = PPCommunityService.adoptionError(error) }
+            } else {
+                clear()
+                self.error = PPCommunityService.adoptionError(error)
+            }
             return
         }
         guard generation == request else { return }
@@ -5387,11 +5488,23 @@ private final class CommunityCaseMessagesStore: ObservableObject {
     }
 }
 
+// Lazy stacks prepare offscreen rows. Only acknowledge an incoming message when its
+// actual content intersects the viewport, never when a page is decoded or prefetched.
+private struct CommunityMessageFrames: PreferenceKey {
+    static var defaultValue: [String: CGRect] { [:] }
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 private struct CommunityCaseMessagesScreen: View {
     @StateObject private var store: CommunityCaseMessagesStore
     let name: String
     @State private var reporting = false
     @State private var blocking = false
+    @State private var visibleIncoming: String?
+    @State private var atBottom = true
+    @State private var initialScroll = true
     @Environment(\.scenePhase) private var scene
 
     init(applicationID: String, name: String) {
@@ -5417,10 +5530,34 @@ private struct CommunityCaseMessagesScreen: View {
         .foregroundStyle(Color.ppTextPrimary)
         .background(Color.ppBackground.ignoresSafeArea())
         .navigationBarHidden(true)
-        .task { await store.load() }
+        .task {
+            await store.load()
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 25_000_000_000) } catch { return }
+                guard scene == .active, !reporting, !blocking, !store.busy,
+                      !store.blocked, store.error == nil else { continue }
+                await store.load()
+            }
+        }
+        .onChange(of: store.threadID) { _ in
+            reporting = false
+            blocking = false
+        }
+        .task(id: acknowledgementID) {
+            guard let id = acknowledgementID else { return }
+            do { try await Task.sleep(nanoseconds: 600_000_000) } catch { return }
+            guard !Task.isCancelled, acknowledgementID == id else { return }
+            await store.acknowledge(through: id)
+        }
         .onChange(of: scene) { phase in
             if phase == .active { Task { await store.load() } }
-            if phase == .background { reporting = false; blocking = false; store.clear() }
+            if phase == .background {
+                reporting = false
+                blocking = false
+                visibleIncoming = nil
+                initialScroll = true
+                store.clear()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PPUserManagerDidSyncCurrentUserNotification"))) { _ in
             if store.owner != PPCommunityService.customerUID {
@@ -5446,20 +5583,66 @@ private struct CommunityCaseMessagesScreen: View {
         }
     }
 
+    private var acknowledgementID: String? {
+        guard scene == .active, !reporting, !blocking, !initialScroll, !store.busy,
+              !store.blocked, store.canAcknowledge, store.unread > 0 else { return nil }
+        return visibleIncoming
+    }
+
     private var conversation: some View {
         ScrollViewReader { scroll in
+            GeometryReader { viewport in
+                thread
+                    .coordinateSpace(name: "adoption-messages")
+                    .onPreferenceChange(CommunityMessageFrames.self) { frames in
+                        let bounds = CGRect(origin: .zero, size: viewport.size)
+                        visibleIncoming = store.messages.reversed().first { message in
+                            guard !message.mine, let frame = frames[message.id] else { return false }
+                            // Long messages require the final line to be in view.
+                            return frame.maxY <= bounds.maxY + 1 && bounds.intersection(frame).height >= min(44, frame.height)
+                        }?.id
+                        if let last = store.messages.last {
+                            atBottom = frames[last.id].map { $0.maxY <= bounds.maxY + 1 && $0.maxY > 0 } ?? false
+                        }
+                    }
+                    .onChange(of: store.messages.last?.id) { id in
+                        guard let id, initialScroll || atBottom else { return }
+                        initialScroll = false
+                        scroll.scrollTo(id, anchor: .bottom)
+                    }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if store.pendingPage || (!atBottom && store.unread > 0) {
+                    Button(PPAdoptLang("community_case_new_messages")) {
+                        Task { @MainActor in
+                            if store.pendingPage { await store.load(jumpToLatest: true) }
+                            if let id = store.messages.last?.id { scroll.scrollTo(id, anchor: .bottom) }
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.ppSurface)
+                    .disabled(store.busy)
+                }
+            }
+        }
+    }
+
+    private var thread: some View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Button(PPAdoptLang("community_org_refresh")) { Task { await store.load() } }
                             .frame(minWidth: 44, minHeight: 44)
                         Spacer()
-                        Menu {
-                            Button(PPAdoptLang("community_report_content")) { reporting = true }
-                            Button(PPAdoptLang("community_org_block"), role: .destructive) { blocking = true }
-                        } label: {
-                            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
-                                .accessibilityLabel(PPAdoptLang("community_org_chat_options"))
+                        if store.threadID != nil {
+                            Menu {
+                                Button(PPAdoptLang("community_report_content")) { reporting = true }
+                                Button(PPAdoptLang("community_org_block"), role: .destructive) { blocking = true }
+                            } label: {
+                                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                                    .accessibilityLabel(PPAdoptLang("community_org_chat_options"))
+                            }
                         }
                     }
                     .foregroundStyle(CommunityPalette.adoption)
@@ -5485,6 +5668,12 @@ private struct CommunityCaseMessagesScreen: View {
                                     in: RoundedRectangle(cornerRadius: 16))
                         .frame(maxWidth: .infinity, alignment: message.mine ? .trailing : .leading)
                         .accessibilityElement(children: .combine)
+                        .background {
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: CommunityMessageFrames.self,
+                                    value: [message.id: proxy.frame(in: .named("adoption-messages"))])
+                            }
+                        }
                         .id(message.id)
                     }
                     if store.busy { ProgressView().frame(maxWidth: .infinity) }
@@ -5493,13 +5682,9 @@ private struct CommunityCaseMessagesScreen: View {
                 .padding(16).frame(maxWidth: 760)
             }
             .refreshable { await store.load() }
-            .onChange(of: store.messages.last?.id) { id in
-                if let id { scroll.scrollTo(id, anchor: .bottom) }
-            }
-        }
     }
 
-    private var composer: some View {
+    @ViewBuilder private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(PPAdoptLang("community_org_chat_write"), text: $store.draft)
                 .padding(12)
@@ -5509,17 +5694,46 @@ private struct CommunityCaseMessagesScreen: View {
                     .foregroundStyle(CommunityPalette.adoptionAction)
             }
             .buttonStyle(CommunityPressStyle())
-            .disabled(communityString(store.draft).isEmpty)
+            .disabled(store.busy || communityString(store.draft).isEmpty || communityString(store.draft).utf16.count > 2000)
             .accessibilityLabel(PPAdoptLang("community_org_chat_send"))
         }
         .padding(12).frame(maxWidth: 760)
-        .disabled(store.busy)
+        if communityString(store.draft).utf16.count > 2000 {
+            CommunityInputCount(text: communityString(store.draft), maximum: 2000)
+        }
+    }
+}
+
+private struct CommunityInputCount: View {
+    let text: String
+    let maximum: Int
+
+    var body: some View {
+        let used = text.utf16.count
+        let key = used > maximum ? "community_case_over_limit" : "community_case_count"
+        Text(String(format: PPAdoptLang(key), used, maximum))
+            .font(CommunityFont.medium(14, relativeTo: .caption))
+            .foregroundStyle(used > maximum ? Color.red : Color.ppTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct CommunityActionFailure: View {
+    let message: String
+    var body: some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(CommunityFont.medium(15))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .onAppear { UIAccessibility.post(notification: .announcement, argument: message) }
     }
 }
 
 private struct CommunityPrivateReason: View {
     let title: String
     @Binding var value: String
+    var busy: Bool = false
+    var failure: String? = nil
     let submit: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -5531,7 +5745,10 @@ private struct CommunityPrivateReason: View {
                     TextEditor(text: $value).font(CommunityFont.regular(17))
                         .frame(minHeight: 144)
                         .accessibilityLabel(PPAdoptLang("community_report_details"))
+                    CommunityInputCount(text: communityString(value), maximum: 600)
                 }
+                if let failure { CommunityActionFailure(message: failure) }
+                if busy { ProgressView() }
                 Button(PPAdoptLang("community_report_submit"), action: submit)
                     .disabled(communityString(value).count < 10 || communityString(value).utf16.count > 600)
             }
@@ -5540,6 +5757,7 @@ private struct CommunityPrivateReason: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(PPAdoptLang("Cancel")) { dismiss() } } }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .disabled(busy)
     }
 }
 
@@ -5567,6 +5785,7 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
     @Environment(\.communityHost) private var communityHost
     @State private var skipImport = false
     @State private var showIssue = false
+    @State private var submittingSheet = false
     @State private var confirmingVersion = 0
     @State private var submittingQuestionID = ""
     @State private var requestedQuestions: [[String: Any]] = []
@@ -5593,7 +5812,18 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
         }
         .tint(CommunityPalette.adoption)
         .navigationBarHidden(true)
-        .task { await store.load() }
+        .task {
+            await store.load()
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 45_000_000_000) } catch { return }
+                guard phase == .active, store.linked, !store.hasReceipt,
+                      !["withdrawn", "rejected", "completed", "not_selected", "listing_closed"].contains(status),
+                      store.item["matchClosed"] as? Bool != true,
+                      !showIssue, !showsReasonEditor, confirmationAction == nil,
+                      !store.actionInProgress else { continue }
+                await store.load(silent: true)
+            }
+        }
         .onChange(of: phase) { state in
             if state == .background { clearSensitiveState() }
             if state == .active { Task { await store.load() } }
@@ -5605,10 +5835,11 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
             if !store.isCurrentViewer { clearSensitiveState(); Task { await store.load() } }
         }
         .sheet(isPresented: $showIssue) {
-            CommunityPrivateReason(title: PPAdoptLang("community_org_issue"), value: $reason) {
-                showIssue = false
-                perform(.reportIssue, reason: reason)
+            CommunityPrivateReason(title: PPAdoptLang("community_org_issue"), value: $reason,
+                                   busy: submittingSheet, failure: store.errorMessage) {
+                submitEditor(.reportIssue, payload: [:])
             }
+            .interactiveDismissDisabled(submittingSheet)
         }
         .confirmationDialog(
             PPAdoptLang(confirmationAction == .confirmReceipt ? "community_org_confirm_title" : "community_application_action_confirm_title"),
@@ -5636,22 +5867,46 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
                     questions: requestedQuestions,
                     questionRequestID: submittingQuestionID,
                     reason: $reason,
+                    busy: submittingSheet,
+                    failure: store.errorMessage,
                     onCancel: {
                         reasonAction = nil
                         showsReasonEditor = false
                     },
-                    onSubmit: { payload in
-                        let submittedReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
-                        reasonAction = nil
-                        showsReasonEditor = false
-                        perform(action, reason: submittedReason, additionalPayload: payload)
-                    }
+                    onSubmit: { payload in submitEditor(action, payload: payload) }
                 )
+                .interactiveDismissDisabled(submittingSheet)
             }
         }
     }
 
+    private func submitEditor(_ action: CommunityAdoptionApplicationAction, payload: [String: Any]) {
+        guard !submittingSheet, store.isCurrentViewer else { return }
+        submittingSheet = true
+        let body = communityString(reason)
+        Task { @MainActor in
+            defer { submittingSheet = false }
+            if store.stale { await store.load() }
+            guard store.isCurrentViewer, !store.item.isEmpty else { clearSensitiveState(); return }
+            guard !store.stale else { return }
+            guard confirmingVersion == communityInt(store.item["version"]) else {
+                store.errorMessage = PPAdoptLang("community_case_changed")
+                return
+            }
+            let success = await store.transition(action, reason: body, additionalPayload: payload)
+            guard store.isCurrentViewer, !store.item.isEmpty else { clearSensitiveState(); return }
+            guard success else { return }
+            showIssue = false
+            showsReasonEditor = false
+            reasonAction = nil
+            reason = ""
+            onChanged()
+        }
+    }
+
     private func clearSensitiveState() {
+        submittingSheet = false
+        reasonAction = nil
         confirmationAction = nil
         showsReasonEditor = false
         showIssue = false
@@ -5691,8 +5946,12 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    overviewCard
-                    if store.linked { managedActions }
+                    if !store.linked { overviewCard }
+                    if store.stale {
+                        Button(PPAdoptLang("community_org_refresh")) { Task { await store.load() } }
+                            .frame(minHeight: 44)
+                    }
+                    if store.linked { managedActions.disabled(store.stale) }
                     else if status == "draft" && store.accessRole == "applicant" { draftButton }
                     statusReasonCard
                     if !store.linked && status != "draft" { actionCard }
@@ -5713,6 +5972,14 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
                 .frame(maxWidth: .infinity)
             }
             .refreshable { await store.load() }
+            .task(id: phase) {
+                // Only an authorized, visible case consumes its originating alert.
+                guard phase == .active, store.isCurrentViewer, !store.stale,
+                      !store.item.isEmpty else { return }
+                await Task.yield()
+                guard !Task.isCancelled, store.isCurrentViewer else { return }
+                (communityHost() as? PPCommunityViewController)?.didPresentAdoptionCase(store.applicationID)
+            }
         }
     }
 
@@ -5748,6 +6015,23 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
             Text(PPAdoptLang("community_application_response_title"))
                 .font(CommunityFont.bold(18, relativeTo: .headline))
                 .foregroundStyle(Color.ppTextPrimary)
+            if store.linked {
+                Text(PPAdoptLang("community_application_protected_review_note"))
+                    .font(CommunityFont.regular(14, relativeTo: .footnote))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            let reply = communityDictionary(store.item["latestQuestionResponse"])
+            let answers = reply["answers"] as? [[String: Any]] ?? []
+            if store.linked, !answers.isEmpty {
+                Text(PPAdoptLang("community_org_reply_sent"))
+                    .font(CommunityFont.medium(15))
+                ForEach(answers.indices, id: \.self) { index in
+                    let answer = answers[index]
+                    CommunityApplicationResponseRow(title: communityString(answer["prompt"], fallback: PPAdoptLang("community_case_your_answer")),
+                                                    value: communityString(answer["answer"]))
+                }
+            }
             if !message.isEmpty {
                 CommunityApplicationResponseRow(title: PPAdoptLang("community_application_message"), value: message)
             }
@@ -5758,7 +6042,7 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
                 let answer = configuredAnswers[index]
                 CommunityApplicationResponseRow(title: configuredAnswerTitle(answer), value: communityApplicationAnswerText(answer))
             }
-            if message.isEmpty && coreAnswers.isEmpty && configuredAnswers.isEmpty {
+            if message.isEmpty && coreAnswers.isEmpty && configuredAnswers.isEmpty && answers.isEmpty {
                 Text(PPAdoptLang("community_application_response_empty"))
                     .font(CommunityFont.regular(14, relativeTo: .body))
                     .foregroundStyle(Color.ppTextSecondary)
@@ -5791,23 +6075,24 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
     private var eventTimelineCard: some View {
         if !store.events.isEmpty {
             VStack(alignment: .leading, spacing: 13) {
-                Text(Language.isRTL() ? "سجل متابعة الطلب" : "Application timeline")
+                Text(PPAdoptLang("community_case_timeline"))
                     .font(CommunityFont.bold(18, relativeTo: .headline))
                     .foregroundStyle(Color.ppTextPrimary)
-                ForEach(Array(store.events.reversed().enumerated()), id: \.offset) { _, event in
+                    .accessibilityAddTraits(.isHeader)
+                let history = store.events.reversed().enumerated().map { index, event in
+                    CommunityDirectoryItem(id: communityString(event["id"], fallback: "event-\(index)"), value: event)
+                }
+                ForEach(history) { row in
+                    let event = row.value
                     VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(CommunityPalette.adoption)
-                                .frame(width: 7, height: 7)
-                            Text(eventTitle(event))
-                                .font(CommunityFont.bold(14, relativeTo: .subheadline))
-                                .foregroundStyle(Color.ppTextPrimary)
-                            Spacer(minLength: 0)
-                            Text(communityCaseDate(event["createdAt"]))
-                                .font(CommunityFont.medium(11, relativeTo: .caption))
-                                .foregroundStyle(Color.ppTextSecondary)
-                        }
+                        Text(eventTitle(event))
+                            .font(CommunityFont.bold(16, relativeTo: .subheadline))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(communityCaseDate(event["createdAt"]))
+                            .font(CommunityFont.medium(14, relativeTo: .caption))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         let detail = eventDetail(event)
                         if !detail.isEmpty {
                             Text(detail)
@@ -5816,9 +6101,10 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(12)
+                    .padding(.vertical, 5)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                    if row.id != history.last?.id { Divider() }
                 }
             }
             .padding(16)
@@ -5836,7 +6122,8 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
         case "request_reschedule": return PPAdoptLang("community_org_reschedule_history")
         case "record_release": return PPAdoptLang("community_org_release_history")
         case "report_handover_issue": return PPAdoptLang("community_org_issue_history")
-        case "resolve_hold": return PPAdoptLang("community_org_resolved_history")
+        case "escalate_hold": return PPAdoptLang("community_case_escalation_event")
+        case "resolve_hold": return PPAdoptLang("community_case_resume_event")
         case "cancel_handover": return PPAdoptLang("community_org_cancelled")
         case "questions_requested": return Language.isRTL() ? "طلب صاحب الإعلان إجابات إضافية" : "Owner requested more information"
         case "questions_responded": return Language.isRTL() ? "تم إرسال إجاباتك" : "Your answers were submitted"
@@ -5914,20 +6201,54 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
         .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8) }
     }
 
+    private var caseHeading: String {
+        if store.handover.held { return PPAdoptLang("community_case_support_review") }
+        if store.hasReceipt { return PPAdoptLang("community_org_completed") }
+        if ["draft", "questions"].contains(status) ||
+            !store.actions.isDisjoint(with: ["accept_pickup", "confirm_receipt"]) {
+            return PPAdoptLang("community_case_your_turn")
+        }
+        if ["submitted", "under_review", "approved"].contains(status),
+           !["accepted", "released"].contains(store.handover.stage) {
+            return PPAdoptLang("community_case_their_turn")
+        }
+        return communityStatus(store.item)
+    }
+
+    private var managedHeading: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(overviewTitle)
+                .font(CommunityFont.bold(28, relativeTo: .title))
+                .accessibilityAddTraits(.isHeader)
+            Text(store.organizationName)
+                .font(CommunityFont.medium(17, relativeTo: .headline))
+            if let reference = adoptionCaseReference(store.item) {
+                Text(String(format: PPAdoptLang("community_case_reference"), reference))
+                    .font(CommunityFont.regular(14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .textSelection(.enabled)
+            }
+            Divider().padding(.vertical, 6)
+            Text(caseHeading)
+                .font(CommunityFont.bold(18, relativeTo: .headline))
+                .foregroundStyle(Color.ppTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            let guidance = PPAdoptLang(nextStep)
+            if guidance != caseHeading {
+                Text(guidance)
+                    .font(CommunityFont.regular(17))
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     @ViewBuilder
     private var managedActions: some View {
         let pickup = store.handover
         VStack(alignment: .leading, spacing: 12) {
-            Text(store.organizationName)
-                .font(CommunityFont.bold(19, relativeTo: .headline))
-                .foregroundStyle(Color.ppTextPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Label(PPAdoptLang(nextStep), systemImage: pickup.held ? "exclamationmark.shield" :
-                  (store.hasReceipt ? "checkmark.circle" : "clock"))
-                .font(CommunityFont.medium(17))
-                .foregroundStyle(CommunityPalette.adoption)
-                .fixedSize(horizontal: false, vertical: true)
-            if store.hasReceipt {
+            managedHeading
+            if !pickup.held, store.hasReceipt {
                 if !pickup.completed.isEmpty { Text(pickup.completed) }
                 Text(String(format: PPAdoptLang("community_org_receipt_ref"), "\u{2068}\(pickup.receipt)\u{2069}"))
                     .font(CommunityFont.regular(15))
@@ -5977,15 +6298,22 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
                     managedButton(.reschedule, primary: false)
                 }
                 if pickup.stage == "released", !pickup.release.isEmpty { managedButton(.confirmReceipt) }
-                if status == "questions", activeQuestionRequest != nil { managedButton(.respondToQuestions) }
+                if status == "questions", let request = activeQuestionRequest {
+                    if let first = (request["questions"] as? [[String: Any]])?.first,
+                       let prompt = first["prompt"] as? String, !prompt.isEmpty {
+                        Text(verbatim: prompt)
+                            .font(CommunityFont.medium(17))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    managedButton(.respondToQuestions)
+                }
                 if status == "questions", activeQuestionRequest == nil {
                     Text(PPAdoptLang("community_application_refresh_required"))
                 }
                 managedButton(.reportIssue, primary: false)
-                managedButton(.withdraw, primary: false)
             }
             if store.actionInProgress { ProgressView().frame(maxWidth: .infinity) }
-            if store.item["chatAvailable"] as? Bool == true || store.item["chatHistoryAvailable"] as? Bool == true {
+            if (!pickup.held && store.item["chatAvailable"] as? Bool == true) || store.item["chatHistoryAvailable"] as? Bool == true {
                 NavigationLink {
                     CommunityCaseMessagesScreen(applicationID: store.applicationID, name: store.organizationName)
                 } label: {
@@ -5999,9 +6327,20 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
             if store.hasReceipt || pickup.held || store.item["chatAvailable"] as? Bool != true {
                 Button {
                     guard store.isCurrentViewer, let host = communityHost() else { return }
-                    ChManager.shared().openSupportChat(from: host)
+                    let draft = adoptionCaseReference(store.item).map {
+                        String(format: PPAdoptLang("community_case_help_draft"), $0)
+                    }
+                    ChManager.shared().openSupportChat(from: host, initialInquiryDraft: draft)
                 } label: {
-                    actionLabel("community_org_help", symbol: "questionmark.circle", primary: false)
+                    actionLabel("community_org_help", symbol: "questionmark.circle", primary: pickup.held)
+                }
+            }
+            if !pickup.held, store.actions.contains("withdraw") {
+                Button(role: .destructive) { select(.withdraw) } label: {
+                    Text(PPAdoptLang(CommunityAdoptionApplicationAction.withdraw.titleKey))
+                        .font(CommunityFont.medium(16))
+                        .foregroundStyle(Color.red)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
         }
@@ -6021,6 +6360,7 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
     }
 
     private var nextStep: String {
+        if store.handover.escalated { return "community_case_escalated" }
         if store.handover.held { return "community_org_held" }
         if store.hasReceipt { return "community_org_completed" }
         switch store.handover.stage {
@@ -6039,7 +6379,10 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
         case "submitted", "under_review": return "community_org_review"
         case "home_check": return "community_org_home_check"
         case "meet_and_greet": return "community_org_meeting"
-        case "rejected", "listing_closed", "not_selected", "unavailable", "withdrawn": return "community_org_closed"
+        case "unavailable": return store.item["matchClosed"] as? Bool == true
+            ? "community_org_closed" : "community_case_unavailable_match"
+        case "withdrawn": return "community_case_withdrawn"
+        case "rejected", "listing_closed", "not_selected": return "community_org_closed"
         default: return "community_application_refresh_required"
         }
     }
@@ -6152,7 +6495,8 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
     }
 
     private func select(_ action: CommunityAdoptionApplicationAction) {
-        guard !store.actionInProgress else { return }
+        guard !store.actionInProgress, !store.stale else { return }
+        store.errorMessage = nil
         confirmingVersion = communityInt(store.item["version"])
         submittingQuestionID = communityString(activeQuestionRequest?["questionRequestId"] ?? activeQuestionRequest?["id"])
         requestedQuestions = activeQuestionRequest?["questions"] as? [[String: Any]] ?? []
@@ -6219,6 +6563,8 @@ private struct CommunityAdoptionApplicationReasonSheet: View {
     let questions: [[String: Any]]
     let questionRequestID: String
     @Binding var reason: String
+    let busy: Bool
+    let failure: String?
     let onCancel: () -> Void
     let onSubmit: ([String: Any]) -> Void
     @FocusState private var isFocused: Bool
@@ -6272,25 +6618,34 @@ private struct CommunityAdoptionApplicationReasonSheet: View {
                         if action == .respondToQuestions {
                             ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
                                 let questionID = communityString(question["id"])
+                                let kind = question["required"] as? Bool == false
+                                    ? "community_case_optional" : "community_case_required"
+                                let title = String(format: PPAdoptLang(kind), communityString(question["prompt"]))
                                 VStack(alignment: .leading, spacing: 7) {
-                                    Text(communityString(question["prompt"]))
+                                    Text(title)
                                         .font(CommunityFont.bold(15, relativeTo: .subheadline))
                                         .foregroundStyle(Color.ppTextPrimary)
-                                    TextField(Language.isRTL() ? "اكتب إجابتك" : "Your answer", text: Binding(
+                                    TextEditor(text: Binding(
                                         get: { answers[questionID, default: ""] },
                                         set: { answers[questionID] = $0 }
-                                    ), axis: .vertical)
-                                    .lineLimit(2...5)
-                                    .padding(12)
+                                    ))
+                                    .font(CommunityFont.regular(16))
+                                    .frame(minHeight: 86)
+                                    .padding(8)
+                                    .accessibilityLabel(Text(title))
                                     .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                    CommunityInputCount(text: answers[questionID, default: ""], maximum: 1200)
                                 }
                             }
+                            Text(PPAdoptLang("community_case_optional_message"))
+                                .font(CommunityFont.medium(15))
                             TextEditor(text: $reason)
                                 .font(CommunityFont.regular(15, relativeTo: .body))
                                 .frame(minHeight: 90)
                                 .padding(10)
                                 .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .accessibilityLabel(Language.isRTL() ? "رسالة إضافية اختيارية" : "Optional additional message")
+                                .accessibilityLabel(PPAdoptLang("community_case_optional_message"))
+                            CommunityInputCount(text: trimmedReason, maximum: 500)
                         } else if action == .scheduleMeetAndGreet {
                             Picker(Language.isRTL() ? "طريقة اللقاء" : "Meeting type", selection: $meetingMode) {
                                 Text(Language.isRTL() ? "حضوري" : "In person").tag("in_person")
@@ -6345,6 +6700,14 @@ private struct CommunityAdoptionApplicationReasonSheet: View {
                     .padding(18)
                 }
             }
+            .safeAreaInset(edge: .bottom) {
+                if busy { ProgressView().padding() }
+                else if let failure {
+                    CommunityActionFailure(message: failure)
+                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.ppSurface)
+                }
+            }
             .navigationTitle(PPAdoptLang(action.titleKey))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -6360,6 +6723,7 @@ private struct CommunityAdoptionApplicationReasonSheet: View {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .disabled(busy)
         .tint(CommunityPalette.adoption)
         .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
         .onAppear { isFocused = action == .reject || action == .cancelHandover || action == .requestQuestions }
@@ -6428,6 +6792,13 @@ private struct CommunityActivityRow: View {
     let group: String
     let messagingEnabled: Bool
     let openApplication: () -> Void
+    @Environment(\.communityHost) private var communityHost
+    private var opensCorrection: Bool {
+        group == "adoptionListings" && communityInt(item["organizationProtocol"]) == 0 &&
+            ["needs_changes", "rejected"].contains(communityString(item["status"])) &&
+            !communityID(item).isEmpty
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             if opensMatchDetail {
@@ -6440,6 +6811,13 @@ private struct CommunityActivityRow: View {
                 Button(action: openApplication) { rowSummary }
                 .buttonStyle(.plain)
                 .accessibilityHint(PPAdoptLang("community_application_open_details"))
+            } else if opensCorrection {
+                Button {
+                    guard let host = communityHost() else { return }
+                    AddAdoptPetHostingController.presentCorrection(listingID: communityID(item), from: host)
+                } label: { rowSummary }
+                .buttonStyle(.plain)
+                .accessibilityHint(PPAdoptLang("community_case_edit_listing"))
             } else {
                 rowSummary
             }
@@ -6448,7 +6826,7 @@ private struct CommunityActivityRow: View {
             }
         }
         .padding(14).background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 18)).overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.ppBorder.opacity(0.6), lineWidth: 0.8) }
-        .accessibilityElement(children: canMessage || opensMatchDetail || opensApplicationDetail ? .contain : .combine)
+        .accessibilityElement(children: canMessage || opensMatchDetail || opensApplicationDetail || opensCorrection ? .contain : .combine)
     }
     private var rowSummary: some View {
         HStack(spacing: 12) {
@@ -6459,7 +6837,21 @@ private struct CommunityActivityRow: View {
                 if !organization.isEmpty {
                     Text(organization).font(CommunityFont.medium(14)).foregroundStyle(Color.ppTextSecondary)
                 }
-                Text(communityStatus(item)).font(CommunityFont.regular(14)).foregroundStyle(Color.ppTextSecondary)
+                if opensApplicationDetail, let reference = adoptionCaseReference(item) {
+                    Text(String(format: PPAdoptLang("community_case_reference"), reference))
+                        .font(CommunityFont.medium(14, relativeTo: .caption)).foregroundStyle(Color.ppTextSecondary)
+                }
+                let pickup = communityDictionary(item["handover"])
+                if opensApplicationDetail, pickup["held"] as? Bool == true {
+                    Text(PPAdoptLang(pickup["escalated"] as? Bool == true ? "community_case_escalation_event" : "community_org_issue_history"))
+                        .font(CommunityFont.medium(15)).foregroundStyle(Color.ppTextPrimary)
+                } else {
+                    Text(communityStatus(item)).font(CommunityFont.regular(14)).foregroundStyle(Color.ppTextSecondary)
+                }
+                if opensCorrection {
+                    Text(PPAdoptLang("community_case_edit_listing"))
+                        .font(CommunityFont.medium(15)).foregroundStyle(CommunityPalette.adoption)
+                }
             }.multilineTextAlignment(.leading).frame(minHeight: 44)
             Spacer(minLength: 0)
         }
@@ -6984,6 +7376,12 @@ final class PPAdoptionApplicationStore: ObservableObject {
     private var savedContent = [String: String]()
     @Published private(set) var draftSaved = false
     var showsDraftSaved: Bool { draftSaved && savedContent == editableContent }
+    var hasUnsavedAnswers: Bool {
+        guard !success, let applicant, applicant == PPCommunityService.customerUID else { return false }
+        let changed = editableContent.filter { $0.key != "preferredContact" && !communityString($0.value).isEmpty }
+        let saved = savedContent.filter { $0.key != "preferredContact" && !communityString($0.value).isEmpty }
+        return changed != saved
+    }
     private var editableContent: [String: String] {
         var content = answers
         content["message"] = message
@@ -7101,6 +7499,7 @@ final class PPAdoptionApplicationStore: ObservableObject {
             }
             questionAnswers[id] = raw.joined(separator: Self.multipleAnswerSeparator)
         }
+        savedContent = editableContent
     }
 
     func saveDraft() async {
@@ -7170,6 +7569,7 @@ final class PPAdoptionApplicationStore: ObservableObject {
 
 struct PPAdoptionApplicationScreen: View {
     @ObservedObject var store: PPAdoptionApplicationStore
+    @State private var confirmingExit = false
     let onFinished: () -> Void
     let onError: (String) -> Void
     @Environment(\.layoutDirection) private var direction
@@ -7223,7 +7623,10 @@ struct PPAdoptionApplicationScreen: View {
 
     private var navigationHeader: some View {
         HStack(spacing: 10) {
-            Button(action: onFinished) {
+            Button {
+                if store.hasUnsavedAnswers { confirmingExit = true }
+                else { onFinished() }
+            } label: {
                 Image(systemName: direction == .rightToLeft ? "chevron.right" : "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color.ppTextPrimary)
@@ -7235,6 +7638,19 @@ struct PPAdoptionApplicationScreen: View {
             .accessibilityIdentifier("adoption.application.back")
             .keyboardShortcut(.cancelAction)
             .disabled(store.submitting)
+            .confirmationDialog(PPAdoptLang("community_case_leave"), isPresented: $confirmingExit,
+                                titleVisibility: .visible) {
+                if !store.loadingQuestions, store.configurationError == nil {
+                    Button(PPAdoptLang("community_save_draft")) {
+                        Task { @MainActor in
+                            await store.saveDraft()
+                            if store.showsDraftSaved { onFinished() }
+                        }
+                    }
+                }
+                Button(PPAdoptLang("community_case_discard"), role: .destructive, action: onFinished)
+                Button(PPAdoptLang("community_case_continue"), role: .cancel) {}
+            }
 
             Text(PPAdoptLang("community_application_title"))
                 .font(CommunityFont.bold(21, relativeTo: .title2))
@@ -7566,6 +7982,31 @@ final class PPCommunityViewController: UIViewController {
     @objc var initialRoute: String = ""
     @objc var initialApplicationID: String = ""
     @objc var initialRecipientUID: String = ""
+    @objc var onAdoptionCasePresented: (() -> Void)?
+    @objc var initialCorrectionID: String = ""
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !initialCorrectionID.isEmpty, initialRoute.lowercased() == "community/activity",
+              initialRecipientUID == PPCommunityService.customerUID else { return }
+        let listingID = initialCorrectionID
+        initialCorrectionID = ""
+        let onPresented = onAdoptionCasePresented
+        onAdoptionCasePresented = nil
+        AddAdoptPetHostingController.presentCorrection(listingID: listingID, from: self, onPresented: onPresented)
+    }
+
+    fileprivate func didPresentAdoptionCase(_ id: String) {
+        guard initialRoute.lowercased() == "community/adoption/application",
+              !id.isEmpty, id == initialApplicationID,
+              !initialRecipientUID.isEmpty, initialRecipientUID == PPCommunityService.customerUID,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              navigationController == nil || navigationController?.topViewController === self,
+              presentedViewController == nil, let acknowledge = onAdoptionCasePresented else { return }
+        onAdoptionCasePresented = nil
+        acknowledge()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         let attr = Language.semanticAttributeForCurrentLanguage()
@@ -7677,7 +8118,7 @@ final class PPAdoptionApplicationHostingController: UIViewController {
 
     @objc(pp_disableInteractivePopGesture)
     func pp_disableInteractivePopGesture() -> Bool {
-        store.submitting
+        store.submitting || store.hasUnsavedAnswers
     }
 
     private func returnToListing() {

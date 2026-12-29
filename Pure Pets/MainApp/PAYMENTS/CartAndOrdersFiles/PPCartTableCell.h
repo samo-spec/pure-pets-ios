@@ -1,18 +1,5 @@
-//
 //  PPCartTableCell.h
 //  Pure Pets
-//
-//  Created by Mohammed Ahmed on 01/11/2025.
-//
-
-
-//
-//  PPCartTableCell.h
-//  Pure Pets
-//
-//  Created by Mohammed Ahmed on 01/11/2025.
-//  Modern Cart Cell with adaptive blur and iOS 26 glass buttons
-//
 
 #import <UIKit/UIKit.h>
 @class CartItem;
@@ -36,6 +23,8 @@ typedef void(^PPCartCellActionBlock)(CartItem *item, NSString *action);
 
 /// Configure the cell with a cart item
 - (void)configureWithItem:(CartItem *)item;
+/// Uses the same product, price and availability hierarchy in the item and stock sheets.
+- (void)prepareForCartSheetWithReadOnlyQuantity:(BOOL)readOnly;
 - (BOOL)representsCartItem:(CartItem *)item;
 /// Presentation of manager-owned availability and synchronization, without mutating the item.
 - (void)updateCartStateWithAvailableQuantity:(NSInteger)availableQuantity

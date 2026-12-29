@@ -25,6 +25,7 @@ static NSInteger PPAdoptIntegerValue(id value) {
         _cityID = 0;
         _details = @"";
         _adoptionReason = @"";
+        _listingCorrection = @"";
         _ownerID = @"";
         _imageURLs = @[];
         _imageMeta = @[];
@@ -87,6 +88,8 @@ static NSInteger PPAdoptIntegerValue(id value) {
         }]] componentsJoinedByString:@"، "];
         _status = [d[@"status"] isKindOfClass:NSString.class] ? d[@"status"] : @"";
         _version = PPAdoptIntegerValue(d[@"version"]);
+        _listingCorrection = [_status isEqualToString:@"needs_changes"] && [d[@"correction"] isKindOfClass:NSString.class]
+            ? [d[@"correction"] copy] : @"";
         _visibility = [d[@"visibility"] isKindOfClass:NSString.class] ? ([d[@"visibility"] isEqualToString:@"public"] ? 0 : 1) : PPAdoptIntegerValue(d[@"visibility"]);
 
         NSMutableArray<NSString *> *assetIDs = [NSMutableArray array];
