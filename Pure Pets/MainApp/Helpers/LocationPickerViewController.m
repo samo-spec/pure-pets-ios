@@ -966,8 +966,10 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.statusIconImageView.translatesAutoresizingMaskIntoConstraints = NO;
     self.statusIconImageView.contentMode = UIViewContentModeScaleAspectFit;
     self.statusIconImageView.isAccessibilityElement = NO;
+    NSLayoutConstraint *iconWidth = [self.statusIconImageView.widthAnchor constraintEqualToConstant:16.0];
+    if (self.checkoutPresentation) iconWidth.priority = UILayoutPriorityRequired - 1; // Collapses while locating.
     [NSLayoutConstraint activateConstraints:@[
-        [self.statusIconImageView.widthAnchor constraintEqualToConstant:16.0],
+        iconWidth,
         [self.statusIconImageView.heightAnchor constraintEqualToConstant:16.0]
     ]];
 
@@ -1157,7 +1159,9 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     button.titleLabel.adjustsFontForContentSizeCategory = YES;
     button.titleLabel.numberOfLines = 0;
     button.titleLabel.textAlignment = NSTextAlignmentCenter;
-    [button setTitleColor:self.checkoutPresentation ? UIColor.systemBackgroundColor : UIColor.whiteColor forState:UIControlStateNormal];
+    UIColor *checkoutBrand = self.checkoutPresentation ? [UIColor colorNamed:@"AppPrimaryColor"] : nil;
+    if (checkoutBrand) button.backgroundColor = checkoutBrand;
+    [button setTitleColor:checkoutBrand ? UIColor.systemBackgroundColor : UIColor.whiteColor forState:UIControlStateNormal];
     [button setTitle:self.checkoutPresentation ? kLang(@"checkout_use_delivery_pin") : kLang(@"location_picker_confirm")
             forState:UIControlStateNormal];
     if (self.checkoutPresentation) button.layer.shadowOpacity = 0.0;

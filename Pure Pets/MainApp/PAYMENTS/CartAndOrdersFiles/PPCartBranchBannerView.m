@@ -62,11 +62,10 @@
 - (UIButton *)pp_actionWithTitle:(NSString *)title symbol:(NSString *)symbol destructive:(BOOL)destructive selector:(SEL)selector {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-    UIColor *ink = destructive ? UIColor.ppError : UIColor.ppAccentText;
+    UIColor *ink = destructive ? UIColor.ppError : UIColor.ppTextPrimary;
     config.baseForegroundColor = ink;
-    config.background.backgroundColor = destructive ? UIColor.ppSurface : [UIColor.ppPrimary colorWithAlphaComponent:0.10];
-    config.background.strokeColor = destructive ? [ink colorWithAlphaComponent:0.35] : UIColor.clearColor;
-    config.background.strokeWidth = destructive ? 1 : 0;
+    config.background.backgroundColor = destructive ? UIColor.clearColor : UIColor.tertiarySystemFillColor;
+    config.background.strokeWidth = 0;
     config.background.cornerRadius = PPCornerSmall;
     config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceSM, PPSpaceSM, PPSpaceSM);
@@ -92,7 +91,7 @@
     _containerView = [UIView new];
     _containerView.translatesAutoresizingMaskIntoConstraints = NO;
     _containerView.backgroundColor = UIColor.ppSurface;
-    _containerView.layer.cornerRadius = PPCornerCard;
+    _containerView.layer.cornerRadius = 16;
     _containerView.layer.cornerCurve = kCACornerCurveContinuous;
     _containerView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
     _containerView.layer.borderColor = [UIColor.ppSurfaceBorder resolvedColorWithTraitCollection:self.traitCollection].CGColor;
@@ -114,7 +113,7 @@
         [_statusIcon.widthAnchor constraintEqualToConstant:22],
         [_statusIcon.heightAnchor constraintEqualToConstant:22]
     ]];
-    _titleLabel = [self pp_label:17 style:UIFontTextStyleHeadline bold:YES color:UIColor.ppTextPrimary];
+    _titleLabel = [self pp_label:18 style:UIFontTextStyleHeadline bold:YES color:UIColor.ppTextPrimary];
     _titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     _storeBadgeLabel = [self pp_label:12 style:UIFontTextStyleFootnote bold:NO color:UIColor.ppTextSecondary];
     UIStackView *identity = [self pp_stack:@[_titleLabel, _storeBadgeLabel] axis:UILayoutConstraintAxisVertical spacing:2];
@@ -129,12 +128,12 @@
     [_dismissButton.heightAnchor constraintEqualToConstant:PPTouchTargetMin].active = YES;
 
     UIStackView *header = [self pp_stack:@[_statusPlate, identity, _dismissButton] axis:UILayoutConstraintAxisHorizontal spacing:PPSpaceSM];
-    header.alignment = UIStackViewAlignmentTop;
-    _subtitleLabel = [self pp_label:14 style:UIFontTextStyleSubheadline bold:NO color:UIColor.ppTextPrimary];
+    header.alignment = UIStackViewAlignmentCenter;
+    _subtitleLabel = [self pp_label:15 style:UIFontTextStyleSubheadline bold:NO color:UIColor.ppTextPrimary];
     _adjustmentLabel = [self pp_label:12 style:UIFontTextStyleFootnote bold:NO color:UIColor.ppTextSecondary];
     _adjustmentLabel.hidden = YES;
-    _saveUnavailableButton = [self pp_actionWithTitle:kLang(@"cart_branch_orion_save") symbol:@"bookmark" destructive:NO selector:@selector(pp_saveUnavailableTapped)];
-    _saveUnavailableButton.accessibilityIdentifier = @"cart.branch.save";
+    _saveUnavailableButton = [self pp_actionWithTitle:kLang(@"cart_review_stock") symbol:@"list.bullet" destructive:NO selector:@selector(pp_saveUnavailableTapped)];
+    _saveUnavailableButton.accessibilityIdentifier = @"cart.branch.review";
     _removeUnavailableButton = [self pp_actionWithTitle:kLang(@"cart_branch_orion_remove") symbol:@"trash" destructive:YES selector:@selector(pp_removeUnavailableTapped)];
     _removeUnavailableButton.accessibilityIdentifier = @"cart.branch.remove";
     _actionStackView = [self pp_stack:@[_saveUnavailableButton, _removeUnavailableButton] axis:UILayoutConstraintAxisHorizontal spacing:PPSpaceSM];
@@ -144,7 +143,7 @@
     [_containerView addSubview:body];
     [NSLayoutConstraint activateConstraints:@[
         [_containerView.topAnchor constraintEqualToAnchor:self.topAnchor constant:PPSpaceXS],
-        [_containerView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:PPSpaceBase],
+        [_containerView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:20],
         [_containerView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-PPSpaceBase],
         [_containerView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-PPSpaceSM],
         [body.topAnchor constraintEqualToAnchor:_containerView.topAnchor constant:PPSpaceMD],
@@ -156,7 +155,7 @@
 }
 
 - (void)prepareForAvailableWidth:(CGFloat)width {
-    BOOL stack = width < 360 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    BOOL stack = width < 375 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
     _actionStackView.axis = stack ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     _actionStackView.distribution = stack ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
 }
@@ -179,9 +178,11 @@
 - (void)configureWithBranchName:(NSString *)branchName
                 outOfStockCount:(NSInteger)outOfStockCount
                    clampedCount:(NSInteger)clampedCount {
-    NSString *cleanName = branchName.length ? branchName : kLang(@"Default Branch");
+    NSString *cleanName = branchName.length ? branchName : kLang(@"cart_default_branch");
     _storeBadgeLabel.text = [NSString stringWithFormat:kLang(@"cart_branch_changed_title"), cleanName];
     BOOL blocked = outOfStockCount > 0;
+    // The persistent shopping heading already identifies the active branch.
+    _storeBadgeLabel.hidden = blocked;
     UIColor *status = blocked ? UIColor.ppError : (clampedCount > 0 ? UIColor.ppWarning : UIColor.ppSuccess);
     _statusIcon.image = [UIImage systemImageNamed:blocked ? @"exclamationmark.triangle.fill" : (clampedCount > 0 ? @"arrow.triangle.2.circlepath" : @"checkmark.circle.fill")];
     _statusIcon.tintColor = status;
@@ -197,7 +198,7 @@
     _adjustmentLabel.hidden = !blocked || clampedCount <= 0;
     _adjustmentLabel.text = _adjustmentLabel.hidden ? nil : [NSString stringWithFormat:kLang(@"cart_branch_clamped_notice"), (long)clampedCount];
     _actionStackView.hidden = !blocked;
-    _saveUnavailableButton.accessibilityHint = kLang(@"cart_branch_orion_save_hint");
+    _saveUnavailableButton.accessibilityHint = _subtitleLabel.text;
     _removeUnavailableButton.accessibilityHint = kLang(@"cart_branch_orion_remove_hint");
 }
 

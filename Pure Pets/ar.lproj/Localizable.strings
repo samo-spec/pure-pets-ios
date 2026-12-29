@@ -7986,3 +7986,15 @@
 "checkout_user_name_naps" = "بطاقة نابِس";
 "checkout_user_name_apple" = "Apple Pay";
 "checkout_user_saved_method" = "طريقة دفع محفوظة";
+"checkout_cart_continue" = "إتمام الشراء";
+"checkout_cart_fee_compact" = "التوصيل %@";
+"checkout_review_collapse" = "إخفاء تفاصيل السعر";
+"cart_review_stock_removed" = "تمت إزالة المنتجات غير المتوفرة";
+"cart_default_branch" = "الفرع الافتراضي";
+"checkout_delete_address_failure" = "تعذّر حذف العنوان";
+"checkout_verify_status" = "عرض حالة الطلب";
+"checkout_user_confirmed_fee" = "رسوم التوصيل لم تتغيّر. راجع الإجمالي الحالي قبل التأكيد مجددًا.";
+"checkout_user_check_total" = "مراجعة الإجمالي";
+"checkout_user_choose_another" = "اختيار طريقة أخرى";
+"checkout_review_fee_change" = "رسوم التوصيل السابقة %@. الرسوم الجديدة %@.";
+"cart_review_remaining_total" = "الإجمالي بعد الإزالة";

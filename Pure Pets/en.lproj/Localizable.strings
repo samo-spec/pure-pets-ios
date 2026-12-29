@@ -8001,3 +8001,15 @@
 "checkout_user_name_naps" = "NAPS Debit";
 "checkout_user_name_apple" = "Apple Pay";
 "checkout_user_saved_method" = "Saved payment method";
+"checkout_cart_continue" = "Checkout";
+"checkout_cart_fee_compact" = "Delivery %@";
+"checkout_review_collapse" = "Hide the price breakdown";
+"cart_review_stock_removed" = "Unavailable items removed";
+"cart_default_branch" = "Default branch";
+"checkout_delete_address_failure" = "Couldn’t delete the address";
+"checkout_verify_status" = "View order status";
+"checkout_user_confirmed_fee" = "The delivery fee is unchanged. Review the current total before confirming again.";
+"checkout_user_check_total" = "Review your total";
+"checkout_user_choose_another" = "Choose another method";
+"checkout_review_fee_change" = "Previous delivery fee %@. New delivery fee %@.";
+"cart_review_remaining_total" = "Total after removal";

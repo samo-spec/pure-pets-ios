@@ -1083,6 +1083,53 @@
     XCTAssertFalse(paymentVC.isViewLoaded);
 }
 
+- (void)testCheckoutReceiptAndActionUseTheSameAmountAcrossStateChanges {
+    PPContextAwareCheckoutView *dock = [PPContextAwareCheckoutView new];
+    dock.presentationMode = PPContextAwareCheckoutModePayment;
+    CartItem *item = [[CartItem alloc] initWithDictionary:@{
+        @"itemID": @"buy-now", @"name": @"Toy", @"price": @12.25, @"quantity": @2
+    }];
+    [dock updatePreviewItems:@[item]];
+    [dock updateTotalsWithItems:24.50 shipping:7.25 showTitle:NO];
+
+    UIControl *review = nil;
+    UIButton *action = nil;
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:dock];
+    while (queue.count) {
+        UIView *view = queue.lastObject;
+        [queue removeLastObject];
+        if ([view.accessibilityIdentifier isEqualToString:@"contextCheckout.reviewOrder"]) review = (UIControl *)view;
+        if ([view.accessibilityIdentifier isEqualToString:@"contextCheckout.primaryAction"]) action = (UIButton *)view;
+        [queue addObjectsFromArray:view.subviews];
+    }
+    XCTAssertNotNil(review);
+    XCTAssertNotNil(action);
+    [dock setCheckoutBTNTitle:@"Review address" image:nil];
+    XCTAssertEqualObjects(action.accessibilityLabel, @"Review address");
+    [dock setPaymentActionIncludesAmount:YES];
+    XCTAssertEqualObjects(review.accessibilityValue, [dock formattedCheckoutAmount:31.75]);
+    XCTAssertTrue([action.accessibilityLabel containsString:[dock formattedCheckoutAmount:31.75]]);
+    [dock updateTotalsWithItems:24.50 shipping:8.50 showTitle:NO];
+    XCTAssertEqualObjects(review.accessibilityValue, [dock formattedCheckoutAmount:33.00]);
+    XCTAssertTrue([action.accessibilityLabel containsString:[dock formattedCheckoutAmount:33.00]]);
+    XCTAssertFalse([action.accessibilityLabel containsString:[dock formattedCheckoutAmount:31.75]]);
+    [dock setPaymentActionIncludesAmount:NO];
+    [dock setCheckoutBTNTitle:@"Place order" image:nil];
+    XCTAssertEqualObjects(action.accessibilityLabel, @"Place order");
+
+    __block NSInteger submissions = 0;
+    dock.onTapCheckOut = ^{ submissions++; };
+    [dock setCheckoutLoading:YES];
+    XCTAssertFalse(review.enabled);
+    XCTAssertFalse(action.enabled);
+    [dock setCheckoutLoading:NO];
+    XCTAssertTrue(review.enabled);
+    XCTAssertTrue(action.enabled);
+    [action sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [action sendActionsForControlEvents:UIControlEventTouchUpInside];
+    XCTAssertEqual(submissions, 1);
+}
+
 - (void)testContextAwareCheckoutViewCartAndPaymentSizingAndModeSwitch {
     CartItem *item = [[CartItem alloc] initWithDictionary:@{
         @"id": @"item_1", @"itemID": @"item_1", @"name": @"Clipper",

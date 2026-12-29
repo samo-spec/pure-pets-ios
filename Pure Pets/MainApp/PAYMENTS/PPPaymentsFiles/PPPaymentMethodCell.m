@@ -131,11 +131,12 @@
     self.method = method;
     self.disclosure = !instrument;
     NSString *identifier = instrument.methodID.lowercaseString ?: @"";
-    BOOL cash = method.type == PaymentMethodTypeCash || [identifier isEqualToString:@"cash"];
+    BOOL cash = method.type == PaymentMethodTypeCash || [identifier isEqualToString:@"cash"] ||
+                [identifier isEqualToString:@"cod"] || [identifier isEqualToString:@"cash_on_delivery"];
     BOOL saved = instrument && ![instrument.instrumentID hasPrefix:@"builtin_"] &&
                               ![instrument.instrumentID hasPrefix:@"built_in_"];
     NSString *symbol = @"creditcard";
-    NSString *title = kLang(@"checkout_user_card");
+    NSString *title = kLang(list ? @"payment_method_name_card" : @"checkout_user_card");
     if (!instrument) {
         title = kLang(@"checkout_user_other");
         symbol = @"ellipsis";

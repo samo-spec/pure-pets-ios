@@ -216,7 +216,8 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
         self.streetLabel.textColor = AppPrimaryTextClr;
         self.detailsLabel.textColor = AppSecondaryTextClr;
         self.recipientLabel.textColor = AppSecondaryTextClr;
-        self.selectionMark.tintColor = self.addressChosen ? AppPrimaryClr : UIColor.secondaryLabelColor;
+        UIColor *accent = [UIColor colorNamed:@"AppPrimaryColor"] ?: AppPrimaryClr;
+        self.selectionMark.tintColor = self.addressChosen ? accent : UIColor.secondaryLabelColor;
         self.editButton.tintColor = AppPrimaryTextClr;
         return;
     }
@@ -535,7 +536,9 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     config.baseBackgroundColor = AppPrimaryClr;
     config.baseForegroundColor = primary ? UIColor.whiteColor : AppPrimaryClr;
     if (self.checkoutPresentation && primary) {
-        config.baseForegroundColor = UIColor.systemBackgroundColor;
+        UIColor *brand = [UIColor colorNamed:@"AppPrimaryColor"];
+        config.baseBackgroundColor = brand ?: AppPrimaryClr;
+        config.baseForegroundColor = brand ? UIColor.systemBackgroundColor : UIColor.whiteColor;
         config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     }
     config.background.cornerRadius = PPCornerMedium;

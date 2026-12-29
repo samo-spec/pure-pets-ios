@@ -709,7 +709,7 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
     searchController.searchResultsUpdater = self;
     searchController.obscuresBackgroundDuringPresentation = NO;
     searchController.hidesNavigationBarDuringPresentation = NO;
-    searchController.searchBar.placeholder = kLang(@"Search") ?: @"Search";
+    searchController.searchBar.placeholder = kLang(@"search");
     self.navigationItem.searchController = searchController;
     self.navigationItem.hidesSearchBarWhenScrolling = NO;
     self.definesPresentationContext = YES;
@@ -1190,8 +1190,9 @@ shouldChangeCharactersInRange:(NSRange)range
     UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
     config.title = kLang(@"checkout_save_address");
     config.titleLineBreakMode = NSLineBreakByWordWrapping;
-    config.baseBackgroundColor = AppPrimaryClr;
-    config.baseForegroundColor = UIColor.systemBackgroundColor;
+    UIColor *brand = [UIColor colorNamed:@"AppPrimaryColor"];
+    config.baseBackgroundColor = brand ?: AppPrimaryClr;
+    config.baseForegroundColor = brand ? UIColor.systemBackgroundColor : UIColor.whiteColor;
     config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     config.background.cornerRadius = PPCornerMedium;
     config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
@@ -1242,11 +1243,18 @@ shouldChangeCharactersInRange:(NSRange)range
         UIButton *save = [self pp_checkoutSaveControl];
         self.checkoutSaveButton = save;
         [self.view addSubview:save];
+        NSLayoutConstraint *keyboardEdge = [save.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor
+                                                                             constant:-PPSpaceSM];
+        // A compact-height keyboard can leave too little space for both the
+        // field and the action. Keep the field usable until the keyboard closes.
+        keyboardEdge.priority = UILayoutPriorityRequired - 1;
         [NSLayoutConstraint activateConstraints:@[
+            [scrollView.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin * 2],
+            [save.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-PPSpaceSM],
             [save.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:20],
             [save.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-20],
             [save.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG],
-            [save.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-PPSpaceSM]
+            keyboardEdge
         ]];
         formBottom = save.topAnchor;
         stackView.spacing = PPSpaceMD;
@@ -1363,7 +1371,7 @@ shouldChangeCharactersInRange:(NSRange)range
         config.titleLineBreakMode = NSLineBreakByWordWrapping;
         config.imagePadding = PPSpaceSM;
         config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceMD, PPSpaceSM, PPSpaceMD);
-        config.baseForegroundColor = AppPrimaryClr;
+        config.baseForegroundColor = [UIColor colorNamed:@"AppPrimaryColor"] ?: AppPrimaryClr;
         button.configuration = config;
     }
     minimumHeight.active = YES;
@@ -1661,6 +1669,9 @@ shouldChangeCharactersInRange:(NSRange)range
                 row.pickerButton.accessibilityHint = config.placeholder;
                 row.pickerButton.accessibilityTraits = UIAccessibilityTraitButton;
                 if (self.checkoutPresentation) {
+                    if ([config.identifier isEqualToString:PPAddressFormFieldLocation]) {
+                        row.pickerButton.accessibilityIdentifier = @"addressForm.chooseMap";
+                    }
                     row.textField.isAccessibilityElement = NO;
                     row.titleLabel.isAccessibilityElement = NO;
                 }
@@ -1756,6 +1767,12 @@ shouldChangeCharactersInRange:(NSRange)range
     UISwitch *defaultSwitch = [[UISwitch alloc] init];
     defaultSwitch.translatesAutoresizingMaskIntoConstraints = NO;
     defaultSwitch.onTintColor = AppPrimaryClr ?: UIColor.systemOrangeColor;
+    if (self.checkoutPresentation) {
+        card.layer.borderWidth = 0;
+        titleLabel.isAccessibilityElement = NO;
+        subtitleLabel.isAccessibilityElement = NO;
+        defaultSwitch.onTintColor = [UIColor colorNamed:@"AppPrimaryColor"] ?: AppPrimaryClr;
+    }
     defaultSwitch.accessibilityLabel = kLang(@"DefaultShippingAddress") ?: @"Default shipping address";
     defaultSwitch.accessibilityHint = kLang(@"DefaultShippingAddressSubtitle") ?: @"Use this address automatically when checkout opens.";
     [defaultSwitch addTarget:self action:@selector(pp_defaultSwitchChanged:) forControlEvents:UIControlEventValueChanged];
@@ -3584,7 +3601,7 @@ shouldChangeCharactersInRange:(NSRange)range
                 if (!self.view.window) return;
                 if (!success || error) {
                     [PPAlertHelper showErrorIn:self
-                                         title:kLang(@"DeleteFailed") ?: @"Delete failed"
+                                         title:kLang(@"checkout_delete_address_failure")
                                       subtitle:error.localizedDescription ?: (kLang(@"SomethingWentWrong") ?: @"Something went wrong")];
                     return;
                 }

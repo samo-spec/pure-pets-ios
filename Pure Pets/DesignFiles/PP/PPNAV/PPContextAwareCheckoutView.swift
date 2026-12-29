@@ -86,7 +86,7 @@ private enum PPContextCheckoutCopy {
     static var quantity: String { NSLocalizedString("checkout_context_quantity", comment: "") }
     static var fallbackItem: String { NSLocalizedString("checkout_context_fallback_item", comment: "") }
     static var expandHint: String { NSLocalizedString("checkout_review_open", comment: "") }
-    static var collapseHint: String { NSLocalizedString("checkout_context_collapse_hint", comment: "") }
+    static var collapseHint: String { NSLocalizedString("checkout_review_collapse", comment: "") }
 }
 
 private enum PPContextCheckoutCurrency {
@@ -553,7 +553,7 @@ private final class PPContextCheckoutActionButton: UIButton {
 
     func configure(title: String, image: UIImage?) {
         visibleTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? NSLocalizedString("Checkout", comment: "")
+            ? NSLocalizedString("checkout_cart_continue", comment: "")
             : title
         visibleImage = image
         accessibilityLabel = visibleTitle
@@ -633,6 +633,11 @@ public final class PPContextAwareCheckoutView: UIView {
     private var reviewExpanded = false
     private var visibilityGeneration = 0
     private weak var receipt: PPOrderReviewSheet?
+    private var lastAdaptiveLayoutWidth: CGFloat = -1
+    private var lastAdaptiveContentSizeCategory: UIContentSizeCategory?
+    private var lastAdaptiveCopy = ""
+    private var fullDeliveryText = ""
+    private var compactDeliveryText = ""
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -749,17 +754,7 @@ public final class PPContextAwareCheckoutView: UIView {
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        let width = receiptControl.bounds.width
-        guard width > 0 else { return }
-        let amountWidth = totalLabel.intrinsicContentSize.width
-        let captionWidth = captionLabel.intrinsicContentSize.width + 26
-        let stacked = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ||
-            amountWidth + captionWidth + 16 > width
-        let axis: NSLayoutConstraint.Axis = stacked ? .vertical : .horizontal
-        if totalStack.axis != axis { totalStack.axis = axis }
-        totalStack.alignment = stacked ? .fill : .center
-        totalStack.spacing = stacked ? 2 : 12
-        totalLabel.textAlignment = stacked ? ppContextAlignment() : (ppContextIsRTL() ? .left : .right)
+        updateAdaptiveDecisionLayout()
     }
 
     public override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -815,7 +810,7 @@ public final class PPContextAwareCheckoutView: UIView {
 
     private func updateAction() {
         let payment = presentationMode == .payment
-        let base = payment ? NSLocalizedString("payment_pay_now", comment: "") : NSLocalizedString("Checkout", comment: "")
+        let base = payment ? NSLocalizedString("payment_pay_now", comment: "") : NSLocalizedString("checkout_cart_continue", comment: "")
         var title = checkoutTitle.flatMap { $0.isEmpty ? nil : $0 } ?? base
         var image = checkoutImage
         actionButton.imageAtStart = payment
@@ -916,9 +911,15 @@ public final class PPContextAwareCheckoutView: UIView {
         accessibilityElementsHidden = emptyCart
         visibilityGeneration += 1
         let generation = visibilityGeneration
-        guard inlineBreakdown.isHidden == showItems, animated, window != nil,
+        guard inlineBreakdown.isHidden == showItems else { return }
+        let changes = {
+            self.inlineBreakdown.isHidden = !showItems
+            self.setNeedsLayout()
+            self.superview?.setNeedsLayout()
+        }
+        guard animated, window != nil, !bounds.isEmpty,
               UIView.areAnimationsEnabled, !UIAccessibility.isReduceMotionEnabled else {
-            inlineBreakdown.isHidden = !showItems
+            changes()
             return
         }
         let root = superview ?? self
@@ -926,7 +927,7 @@ public final class PPContextAwareCheckoutView: UIView {
         UIView.animate(withDuration: 0.22, delay: 0,
                        options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut],
                        animations: {
-                           self.inlineBreakdown.isHidden = !showItems
+                           changes()
                            root.layoutIfNeeded()
                        }, completion: { [weak self] _ in
                            guard let self, self.visibilityGeneration == generation else { return }
@@ -938,8 +939,11 @@ public final class PPContextAwareCheckoutView: UIView {
         let amount = formattedCheckoutAmount(subtotal)
         let delivery = String.localizedStringWithFormat(NSLocalizedString("checkout_cart_fee_included", comment: ""),
                                                         formattedCheckoutAmount(shippingFee))
-        deliveryLabel.text = delivery
+        fullDeliveryText = delivery
+        compactDeliveryText = String.localizedStringWithFormat(
+            NSLocalizedString("checkout_cart_fee_compact", comment: ""), formattedCheckoutAmount(shippingFee))
         totalLabel.text = amount
+        updateAdaptiveDecisionLayout()
         receiptControl.accessibilityLabel = PPContextCheckoutCopy.total
         receiptControl.accessibilityValue = presentationMode == .cart ? "\(amount), \(delivery)" : amount
         itemsPricingRow.configure(NSLocalizedString("checkout_review_items_subtotal", comment: ""), value: itemsTotal)
@@ -983,7 +987,8 @@ public final class PPContextAwareCheckoutView: UIView {
     }
 
     @objc private func didTapCheckout() {
-        guard !checkoutLoading, !checkoutTapGate, receipt == nil else { return }
+        guard !checkoutLoading, !checkoutTapGate, receipt == nil,
+              presentationMode == .payment || !checkoutItems.isEmpty else { return }
         checkoutTapGate = true
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         onTapCheckOut?()
@@ -1002,6 +1007,7 @@ public final class PPContextAwareCheckoutView: UIView {
         captionLabel.text = PPContextCheckoutCopy.total
         captionLabel.textAlignment = ppContextAlignment()
         deliveryLabel.textAlignment = ppContextAlignment()
+        lastAdaptiveCopy = ""
         updatePriceLabels()
     }
 
@@ -1030,4 +1036,36 @@ public final class PPContextAwareCheckoutView: UIView {
         center.addObserver(self, selector: #selector(reduceMotionDidChange), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
 
+    private func updateAdaptiveDecisionLayout() {
+        // Use the actual guide in split view. The host width is only a first-layout fallback.
+        let hostWidth = superview?.bounds.width ?? bounds.width
+        let safeWidth = safeAreaLayoutGuide.layoutFrame.width
+        let width = min(640, (safeWidth > 1 ? safeWidth : hostWidth) - 2 * PPContextCheckoutMetrics.horizontalInset)
+        guard width.isFinite, width > 1 else { return }
+        let category = traitCollection.preferredContentSizeCategory
+        let fee = deliveryLabel.isHidden ? "" : fullDeliveryText
+        let copy = [captionLabel.text ?? "", totalLabel.text ?? "", fee].joined(separator: "|")
+        guard abs(width - lastAdaptiveLayoutWidth) > 0.5 ||
+                category != lastAdaptiveContentSizeCategory || copy != lastAdaptiveCopy else { return }
+        lastAdaptiveLayoutWidth = width
+        lastAdaptiveContentSizeCategory = category
+        lastAdaptiveCopy = copy
+
+        // Measure once, unconstrained. A wrapped amount must never change its own axis.
+        func measure(_ label: UILabel, text: String? = nil) -> CGFloat {
+            let font = label.font ?? UIFont.preferredFont(forTextStyle: .body)
+            return ceil(((text ?? label.text ?? "") as NSString).size(withAttributes: [.font: font]).width)
+        }
+        let room = width - measure(totalLabel) - 14
+        let useCompactFee = !fee.isEmpty && !category.isAccessibilityCategory &&
+            measure(deliveryLabel, text: fee) > room && measure(deliveryLabel, text: compactDeliveryText) <= room
+        let caption = useCompactFee ? compactDeliveryText : fullDeliveryText
+        if deliveryLabel.text != caption { deliveryLabel.text = caption }
+        let captionWidth = max(measure(captionLabel) + 26, fee.isEmpty ? 0 : measure(deliveryLabel))
+        let shouldStack = category.isAccessibilityCategory || captionWidth > room
+        totalStack.axis = shouldStack ? .vertical : .horizontal
+        totalStack.alignment = shouldStack ? .fill : .center
+        totalStack.spacing = shouldStack ? 2 : 12
+        totalLabel.textAlignment = shouldStack ? ppContextAlignment() : (ppContextIsRTL() ? .left : .right)
+    }
 }

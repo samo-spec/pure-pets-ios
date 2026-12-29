@@ -389,7 +389,6 @@ enum AppRemoteImagePipeline {
             .originalCache(PPImageIdentity.diskOnlyOriginalCache),
             .cacheOriginalImage,
             .backgroundDecode,
-            .loadDiskFileSynchronously(false),
             .retryStrategy(
                 DelayRetryStrategy(
                     maxRetryCount: max(0, retryCount),

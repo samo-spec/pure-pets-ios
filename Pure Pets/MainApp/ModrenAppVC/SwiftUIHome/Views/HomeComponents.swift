@@ -810,15 +810,6 @@ struct HomeCompanionIdentity: View {
                     HStack(spacing: heroWidth <= 355 ? PPSpace.sm : PPSpace.md) {
                         profileButton(pet)
                         switchMenu(pet)
-                        if companionHeroStyle == .shopWindow && heroWidth > 292 {
-                            Spacer(minLength: 0)
-                            Image(systemName: "pawprint.fill")
-                                .font(.system(size: 25))
-                                .foregroundStyle(Color.ppAccentText.opacity(0.32))
-                                .rotationEffect(.degrees(-22))
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
                     }
                 } else {
                     HStack(
@@ -6913,18 +6904,11 @@ public enum PPHomePureLensFlags {
 @available(iOS 16.0, *)
 struct HomePureLensSection: View {
     let motionReady: Bool
-    let motionAlreadyPlayed: Bool
-    let onMotionSettled: () -> Void
     let action: () -> Void
 
     var body: some View {
-        PureLensCardV2(
-            motionReady: motionReady,
-            motionAlreadyPlayed: motionAlreadyPlayed,
-            onMotionSettled: onMotionSettled,
-            action: action
-        )
-        .tint(HomeLensPalette.accent)
+        PureLensCardV2(motionReady: motionReady, action: action)
+            .tint(HomeLensPalette.accent)
     }
 }
 
@@ -7166,8 +7150,6 @@ struct PureLensCardV1: View {
 @available(iOS 16.0, *)
 struct PureLensCardV2: View {
     let motionReady: Bool
-    let motionAlreadyPlayed: Bool
-    let onMotionSettled: () -> Void
     let action: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -7175,15 +7157,13 @@ struct PureLensCardV2: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.homeVerticalScrollActive) private var scrollActive
     @Environment(\.isEnabled) private var isEnabled
     @ScaledMetric(relativeTo: .body) private var minimumPortraitWidth: CGFloat = 272
 
-    // Home is UIKit-hosted; initialize from UIApplication state so mounting during
-    // launch cover fade or transient window transitions never deadlocks at false.
-    @State private var applicationActive = UIApplication.shared.applicationState != .background
-    @State private var isInViewport = true
+    // Match the companion hero's UIKit lifecycle in this hosted Home screen.
+    @State private var applicationActive = false
+    @State private var isInViewport = false
     @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var isOpening = false
     @State private var isButtonPressed = false
@@ -7204,7 +7184,7 @@ struct PureLensCardV2: View {
     /// Interactive motion (press spring, 1:1 scrub, tap-to-open, initial lock) stays
     /// alive even in Low Power Mode; only the repeating ambient loop pauses on LPM.
     private var motionAllowed: Bool {
-        isEnabled && applicationActive && scenePhase != .background &&
+        isEnabled && applicationActive &&
         !reduceMotion && !voiceOverEnabled && !switchControlEnabled &&
         !typeSize.isAccessibilitySize
     }
@@ -7227,7 +7207,7 @@ struct PureLensCardV2: View {
         let openCamera = Language.get("home_pure_lens_action", alter: nil) ?? ""
         let spokenAction = Language.get("home_pure_lens_a11y", alter: nil) ?? ""
 
-        let button = Button {
+        Button {
             // A horizontal scrub can finish inside the button. Only a tap presents the camera.
             guard !wasDragging, horizontalDrag == nil, !isOpening else { return }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -7273,13 +7253,6 @@ struct PureLensCardV2: View {
                 }
             }
         }
-        .task(id: liveOpticsActive) {
-            if liveOpticsActive {
-                await playFocus()
-            } else {
-                settleWithoutAnimation()
-            }
-        }
         .task(id: isOpening) {
             // The presenter owns the real transition. Restore the card if presentation is declined.
             guard isOpening else { return }
@@ -7287,31 +7260,17 @@ struct PureLensCardV2: View {
             guard !Task.isCancelled else { return }
             withAnimation(motionAllowed ? .easeOut(duration: 0.18) : nil) { isOpening = false }
         }
+        .modifier(HomeMotionVisibility(isInViewport: $isInViewport))
         .onAppear {
-            applicationActive = UIApplication.shared.applicationState != .background
+            applicationActive = UIApplication.shared.applicationState == .active
             lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-            if !motionAllowed {
-                settleWithoutAnimation()
-            }
-        }
-        .onChange(of: scrollActive) { active in
-            if active {
-                settleWithoutAnimation()
-            }
-        }
-        .onChange(of: reduceMotion) { enabled in
-            if enabled {
-                settleWithoutAnimation()
-            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             applicationActive = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            if UIApplication.shared.applicationState == .background {
-                applicationActive = false
-                settleWithoutAnimation()
-            }
+            applicationActive = false
+            settleWithoutAnimation()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             applicationActive = false
@@ -7320,7 +7279,15 @@ struct PureLensCardV2: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
+        .task(id: liveOpticsActive) {
+            guard liveOpticsActive else {
+                settleWithoutAnimation()
+                return
+            }
+            await playFocus()
+        }
         .onDisappear {
+            applicationActive = false
             isOpening = false
             wasDragging = false
             isButtonPressed = false
@@ -7332,39 +7299,13 @@ struct PureLensCardV2: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityInputLabels([openCamera, title, spokenAction])
         .accessibilityIdentifier("home.pureLens.open")
-
-        // Always read global frame so SwiftUI invalidates geometry as the ScrollView translates,
-        // and combine with native iOS 18 scroll visibility when available.
-        let screen = UIScreen.main.bounds
-        let tracked = button.onGeometryChange(for: Bool.self) { proxy in
-            let bounds = CGRect(origin: .zero, size: proxy.size)
-            let globalFrame = proxy.frame(in: .global)
-            guard !bounds.isEmpty else { return false }
-            let globalVisible = globalFrame.intersection(screen).height >= bounds.height * 0.25
-            if #available(iOS 17.0, *), let viewport = proxy.bounds(of: .scrollView), !viewport.isEmpty {
-                let scrollVisible = bounds.intersection(viewport).height >= bounds.height * 0.25
-                return scrollVisible || globalVisible
-            }
-            return globalVisible
-        } action: { isInViewport = $0 }
-
-        if #available(iOS 18.0, *) {
-            tracked.onScrollVisibilityChange(threshold: 0.25) { visible in
-                isInViewport = visible
-                if !visible {
-                    settleWithoutAnimation()
-                }
-            }
-        } else {
-            tracked
-        }
     }
 
     @MainActor
     private func playFocus() async {
-        // Brief breath after presentation or scroll settle so feed transactions are unlocked.
-        guard await waitForFocus(0.10) else { return }
-        var reportFirstFocus = !motionAlreadyPlayed
+        // Let the row settle in the same task as focus. A scroll, press or
+        // interruption cancels this wait and the next idle interval restarts it.
+        guard await waitForFocus(0.28) else { return }
 
         if !hasAcquiredFocus {
             // Phase 1: Rangefinder wake & sweep onto falcon's right eye with split-prism shear.
@@ -7382,11 +7323,6 @@ struct PureLensCardV2: View {
             // Phase 3: Snap split-image halves into optical coincidence + lock pulse bloom.
             withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
                 pose = .lockedConfirm
-                hasAcquiredFocus = true
-            }
-            if reportFirstFocus {
-                reportFirstFocus = false
-                onMotionSettled()
             }
             guard await waitForFocus(0.42) else { return }
 
@@ -7394,9 +7330,11 @@ struct PureLensCardV2: View {
             withAnimation(.easeOut(duration: 0.38)) {
                 pose = .rest
             }
-            guard await waitForFocus(1.30) else { return }
-        } else {
-            guard await waitForFocus(0.18) else { return }
+            // Acquiring focus ends the task in Low Power Mode. Let the
+            // confirmation and its return to rest finish before that happens.
+            guard await waitForFocus(0.38) else { return }
+            hasAcquiredFocus = true
+            guard await waitForFocus(0.92) else { return }
         }
 
         // Phase 5: Living ambient optical micro-tracking while visible, idle, and not in LPM.
@@ -7411,10 +7349,6 @@ struct PureLensCardV2: View {
 
             withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
                 pose = .microLock
-            }
-            if reportFirstFocus {
-                reportFirstFocus = false
-                onMotionSettled()
             }
             guard await waitForFocus(0.38) else { return }
 
@@ -7436,10 +7370,44 @@ struct PureLensCardV2: View {
     }
 
     private func settleWithoutAnimation() {
+        guard pose != .rest else { return }
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             pose = .rest
+        }
+    }
+}
+
+/// Use exactly one visibility signal on each OS. Geometry is a fallback,
+/// never a second writer competing with the native scroll threshold.
+@available(iOS 15.0, *)
+private struct HomeMotionVisibility: ViewModifier {
+    @Binding var isInViewport: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollVisibilityChange(threshold: 0.25) { visible in
+                isInViewport = visible
+            }
+        } else if #available(iOS 16.0, *) {
+            let screen = UIScreen.main.bounds
+            content.onGeometryChange(for: Bool.self) { proxy in
+                let bounds = CGRect(origin: .zero, size: proxy.size)
+                guard !bounds.isEmpty else { return false }
+                if #available(iOS 17.0, *), let viewport = proxy.bounds(of: .scrollView), !viewport.isEmpty {
+                    return bounds.intersection(viewport).height >= bounds.height * 0.25
+                }
+                let globalFrame = proxy.frame(in: .global)
+                return globalFrame.intersection(screen).height >= bounds.height * 0.25
+            } action: { visible in
+                isInViewport = visible
+            }
+        } else {
+            content
+                .onAppear { isInViewport = true }
+                .onDisappear { isInViewport = false }
         }
     }
 }
@@ -7512,7 +7480,7 @@ private struct HomeLensOpticalPose: Equatable {
 private enum HomeLensPalette {
     static let accent = Color.ppPrimary
     static let focusMarker = Color(red: 1, green: 0.57, blue: 0.65)
-    static let darkSurface = Color(red: 0.118, green: 0.086, blue: 0.106)
+    static let darkSurface = Color.ppSurfaceElevated
     static let darkShutter = Color(red: 1, green: 0.686, blue: 0.757)
     static let darkInk = Color(red: 0.329, green: 0.078, blue: 0.149)
     static let darkLabel = Color(red: 1, green: 0.624, blue: 0.718)
@@ -7548,7 +7516,7 @@ private struct HomeLensCardLabel: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)
         let pressed = isPressed && motionAllowed && contactX == nil
         let bandHeight = min(240, cardWidth * 101 / 388)
 
@@ -7582,13 +7550,11 @@ private struct HomeLensCardLabel: View {
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipShape(shape)
-        .background {
-            shape.fill(surface)
-                .shadow(color: .black.opacity(scheme == .dark ? 0.19 : 0.045), radius: 9, y: 4)
-        }
+        .background { shape.fill(surface) }
         .overlay {
-            shape.strokeBorder(isPressed ? shutter : Color.primary.opacity(highContrast ? 1 : 0.04),
-                               lineWidth: isPressed ? 2 : (highContrast ? 1.5 : 0.5))
+            let edge = HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast)
+            shape.strokeBorder(isPressed ? shutter : (highContrast ? Color.primary : edge),
+                               lineWidth: isPressed ? 2 : HomeVisualTokens.cardBorderWidth(contrast: contrast))
                 .allowsHitTesting(false)
         }
         .contentShape(shape)
@@ -7647,10 +7613,6 @@ private struct HomeLensCardLabel: View {
         let lockScale: CGFloat = motionAllowed ? (1 + 0.045 * pose.lockPulse) : 1
         return VStack(spacing: 6 * scale) {
             ZStack {
-                Circle()
-                    .stroke(shutter.opacity(Double(pose.lockPulse) * 0.45), lineWidth: 2 * scale)
-                    .frame(width: diameter + 10 * scale * pose.lockPulse,
-                           height: diameter + 10 * scale * pose.lockPulse)
                 Image(systemName: "camera")
                     .font(.system(size: 30 * scale, weight: .semibold))
                     .foregroundStyle(shutterInk)
@@ -7658,6 +7620,13 @@ private struct HomeLensCardLabel: View {
                     .background(shutter, in: Circle())
                     .background(Circle().fill(surface).padding(-6 * scale))
                     .scaleEffect(isPressed && motionAllowed && contactX == nil ? 0.955 : lockScale)
+                // Draw inside the six-point rim, above its opaque background.
+                // Transform the ring without moving the caption or resizing the row.
+                Circle()
+                    .stroke(shutter.opacity(Double(pose.lockPulse) * 0.60), lineWidth: 1.5 * scale)
+                    .frame(width: diameter, height: diameter)
+                    .scaleEffect(1 + 10 * scale * pose.lockPulse / diameter)
+                    .allowsHitTesting(false)
             }
             cameraTitle
                 .foregroundStyle(highContrast ? Color.primary : (scheme == .dark ? HomeLensPalette.darkLabel : Color.ppAccentText))
@@ -9949,13 +9918,8 @@ struct HomeShopWindowAwning: View {
 @available(iOS 15.0, *)
 struct HomeShopWindowArch: View {
     let motionAllowed: Bool
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var settled = false
 
     var body: some View {
-        let entering = motionAllowed && !reduceMotion && !settled
-        let glint = Color(hex: 0xD89952)
         ZStack {
             Canvas { context, size in
                 let side = min(size.width, size.height)
@@ -9969,26 +9933,83 @@ struct HomeShopWindowArch: View {
                 context.stroke(stitch, with: .color(Color(hex: 0xB26C47).opacity(0.32)),
                                style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 3]))
             }
-            Image(systemName: "sparkles")
-                .font(.system(size: 21)).foregroundStyle(glint)
-                .scaleEffect(entering ? 0.15 : 1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(.trailing, 12).padding(.top, 23)
-            Image(systemName: "sparkles")
-                .font(.system(size: 14)).foregroundStyle(Color(hex: scheme == .dark ? 0xFF99B4 : 0xBC204A))
-                .scaleEffect(entering ? 0.15 : 1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.leading, 11).padding(.top, 32)
+            HomeShopWindowSparkles(motionAllowed: motionAllowed)
         }
-        .onAppear { arriveIfReady() }
-        .onChange(of: motionAllowed) { _ in arriveIfReady() }
-        .transaction { if !motionAllowed || reduceMotion { $0.animation = nil } }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+}
 
-    private func arriveIfReady() {
-        guard motionAllowed, !reduceMotion, !settled else { return }
-        withAnimation(.spring(response: 0.43, dampingFraction: 0.62).delay(0.1)) { settled = true }
+/// Only these two symbols change. The arch and the pet portrait stay still.
+@available(iOS 15.0, *)
+private struct HomeShopWindowSparkles: View {
+    let motionAllowed: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var isInViewport = false
+    @State private var lit: Side?
+
+    private enum Side { case leading, trailing }
+
+    private var canTwinkle: Bool {
+        motionAllowed && isInViewport && !reduceMotion && !lowPowerMode
+    }
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "sparkles")
+                .font(.system(size: 21))
+                .foregroundStyle(Color(hex: scheme == .dark ? 0xFFCE90 : 0xD89952))
+                .scaleEffect(lit == .trailing ? 1.16 : 1)
+                .rotationEffect(.degrees(lit == .trailing ? 8 : 0))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.trailing, 12).padding(.top, 23)
+            Image(systemName: "sparkles")
+                .font(.system(size: 14))
+                .foregroundStyle(Color(hex: scheme == .dark ? 0xFFACC2 : 0xBC204A))
+                .scaleEffect(lit == .leading ? 1.20 : 1)
+                .rotationEffect(.degrees(lit == .leading ? -9 : 0))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.leading, 11).padding(.top, 32)
+        }
+        .modifier(HomeMotionVisibility(isInViewport: $isInViewport))
+        .onAppear { lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+        .task(id: canTwinkle) {
+            guard canTwinkle else {
+                reset()
+                return
+            }
+            await twinkle()
+        }
+        .onDisappear(perform: reset)
+    }
+
+    @MainActor
+    private func twinkle() async {
+        do {
+            try await Task.sleep(nanoseconds: 280_000_000)
+            while !Task.isCancelled && canTwinkle {
+                withAnimation(.easeOut(duration: 0.26)) { lit = .trailing }
+                try await Task.sleep(nanoseconds: 310_000_000)
+                withAnimation(.easeInOut(duration: 0.32)) { lit = .leading }
+                try await Task.sleep(nanoseconds: 360_000_000)
+                withAnimation(.easeOut(duration: 0.34)) { lit = nil }
+                try await Task.sleep(nanoseconds: 3_600_000_000)
+            }
+        } catch {
+            // A changed task ID or disappearance owns the return to rest.
+            return
+        }
+    }
+
+    private func reset() {
+        guard lit != nil else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { lit = nil }
     }
 }

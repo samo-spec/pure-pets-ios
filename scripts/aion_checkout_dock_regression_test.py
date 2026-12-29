@@ -43,5 +43,63 @@ class CheckoutDockTests(unittest.TestCase):
         self.assertIn("visibilityGeneration", DOCK)
         self.assertIn("expanded ? PPContextCheckoutCopy.collapseHint", DOCK)
 
+    def test_receipt_carries_the_callers_checkout_not_the_global_basket(self):
+        sheet = DOCK.split("private final class PPOrderReviewSheet", 1)[1].split("// MARK: - Action button", 1)[0]
+        self.assertNotIn("CartManager", sheet)
+        self.assertIn("self.explicitCheckoutItems ?: CartManager.sharedManager.cartItems", PAYMENT)
+        self.assertIn("updatePreviewItems:checkoutItems", PAYMENT)
+        self.assertIn("receipt?.update(items: checkoutItems, subtotal: itemsTotal, delivery: shippingFee)", DOCK)
+        self.assertIn("value: itemsTotal + shippingFee", sheet)
+        self.assertIn("abs(lineSum - Double(itemsTotal))", sheet)
+        self.assertNotIn("onTapCheckOut", sheet)
+
+    def test_only_online_payment_ready_to_submit_shows_a_charge(self):
+        helper = (ROOT / "MainApp/PAYMENTS/PPPaymentsFiles/PPSelectPaymentVC+Helper.m").read_text()
+        self.assertIn("!isCash && paymentMethodID.length > 0 && !requiredAction.length", helper)
+        self.assertIn("if payment && includesPaymentAmount", DOCK)
+        self.assertIn("receiptControl.isEnabled = !loading", DOCK)
+        self.assertIn("!checkoutLoading, !checkoutTapGate, receipt == nil", DOCK)
+        self.assertIn("if (self.isAwaitingCheckoutCancellation) return", PAYMENT)
+        self.assertIn("if (self.awaitingFeeVerification) return", PAYMENT)
+
+    def test_fee_changes_require_new_review_without_auto_resubmission(self):
+        refresh = PAYMENT.split("- (void)pp_refreshChangedDeliveryFee\n{", 1)[1].split("\n}", 1)[0]
+        self.assertIn("generation != self.checkoutPreflightGeneration", refresh)
+        self.assertIn("pp_feeComparisonFrom:self.confirmedQuote to:updated", refresh)
+        self.assertIn("pp_reviewOrder", refresh)
+        self.assertNotIn("startCheckoutWithAddress:", refresh)
+        self.assertNotIn("pp_startCheckoutWithPaymentMethodId:", refresh)
+        self.assertNotIn("finishPayments", refresh)
+
+    def test_bank_verification_goes_to_the_existing_order_without_a_retry(self):
+        branch = PAYMENT.split("result == PPCheckoutResultPendingVerification)", 1)[1].split(
+            "result == PPCheckoutResultCancellationPending)", 1)[0]
+        self.assertIn("pp_pendingOrderSummary:order", branch)
+        self.assertIn("pp_openOrderDetailsForOrder:order", branch)
+        self.assertIn("PPOrderDetailsEntryPresentationStateVerificationPending", branch)
+        for action in ("pp_startCheckoutWithPaymentMethodId:", "retry_payment", "finishPayments"):
+            self.assertNotIn(action, branch)
+
+    def test_retry_validates_the_original_selection_and_repeats_preflight(self):
+        failure = PAYMENT.split("isRetryable && !needsCartReview", 1)[1].split("else if (needsCartReview)", 1)[0]
+        self.assertIn("confirmedSelection isEqualToDictionary:", failure)
+        self.assertIn("confirmedQuote.finalTotal", failure)
+        self.assertIn("[retryStrong finishPayments]", failure)
+        self.assertNotIn("pp_startCheckoutWithPaymentMethodId:", failure)
+        self.assertIn("pp_showMethodList", failure)
+        actions = PAYMENT.split("- (NSString *)pp_checkoutRequiredActionTitle\n{", 1)[1].split("\n}", 1)[0]
+        self.assertIn("![self pp_checkoutItems].count", actions)
+
+    def test_stock_review_prices_only_remaining_lines_and_rechecks_before_writes(self):
+        sheet = CART.split("- (void)pp_presentUnavailableItemsAlertForItems:(NSArray<CartItem *> *)items\n{", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (available == 0) continue;", sheet)
+        self.assertIn("pp_checkoutShippingFeeForItems:remaining", sheet)
+        self.assertIn("summaryForItems:remaining shippingFee:fee", sheet)
+        self.assertIn("remainingNeedsReview ? estimate.subtotal : estimate.finalTotal", sheet)
+        self.assertEqual(sheet.count("pp_reviewIsCurrent:signature"), 2)
+        signature = CART.split("- (NSArray *)pp_stockReviewSignature\n{", 1)[1].split("\n}", 1)[0]
+        for token in ("deliveryFee", "currentBranchId", "variantCombinationKey", "quantity", "availableQuantityForItem"):
+            self.assertIn(token, signature)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

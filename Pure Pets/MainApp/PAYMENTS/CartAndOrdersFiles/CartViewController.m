@@ -1111,7 +1111,9 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
 @property (nonatomic, strong) UIStackView *heading;
 @property (nonatomic, strong) UIStackView *actions;
 @property (nonatomic, copy) void (^configureLine)(PPCartTableCell *, CartItem *);
+@property (nonatomic, assign) BOOL reviewingStock;
 @property (nonatomic, assign) CGFloat measuredWidth;
+- (instancetype)initWithTitle:(NSString *)title detail:(NSString *)detail;
 - (void)showIn:(UIViewController *)owner expanded:(BOOL)expanded;
 - (void)closeWithAction:(dispatch_block_t)action;
 - (void)addAction:(NSString *)title destructive:(BOOL)destructive handler:(dispatch_block_t)handler;
@@ -1149,9 +1151,9 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
         style:UIBarButtonItemStyleDone target:self action:@selector(doneTapped)];
 }
 
-- (void)viewDidLayoutSubviews
+- (void)viewWillLayoutSubviews
 {
-    [super viewDidLayoutSubviews];
+    [super viewWillLayoutSubviews];
     PPCartSizeTableAccessory(self.tableView, self.heading, YES);
     if (self.actions.arrangedSubviews.count) PPCartSizeTableAccessory(self.tableView, self.actions, NO);
     CGFloat width = CGRectGetWidth(self.tableView.bounds);
@@ -1195,8 +1197,16 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
 - (void)addAction:(NSString *)title destructive:(BOOL)destructive handler:(dispatch_block_t)handler
 {
     UIButtonConfiguration *style = [UIButtonConfiguration plainButtonConfiguration];
-    style.baseForegroundColor = destructive ? UIColor.ppError : PPSavedCartAccent();
-    style.background.backgroundColor = destructive ? UIColor.clearColor : [PPSavedCartAccent() colorWithAlphaComponent:0.10];
+    if (self.reviewingStock && !destructive) {
+        UIColor *signature = [UIColor colorNamed:@"AppPrimaryColor"];
+        style.background.backgroundColor = signature ?: AppPrimaryClr;
+        style.baseForegroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+            return signature && traits.userInterfaceStyle == UIUserInterfaceStyleDark ? UIColor.blackColor : UIColor.whiteColor;
+        }];
+    } else {
+        style.baseForegroundColor = destructive ? UIColor.ppError : PPSavedCartAccent();
+        style.background.backgroundColor = destructive ? UIColor.clearColor : [PPSavedCartAccent() colorWithAlphaComponent:0.10];
+    }
     style.background.cornerRadius = 16;
     style.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     style.image = [UIImage systemImageNamed:destructive ? @"trash" : @"bookmark"];
@@ -1206,9 +1216,11 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     style.attributedTitle = [[NSAttributedString alloc] initWithString:title
         attributes:@{NSFontAttributeName:PPCartScaledFont(@"Beiruti-Bold", 18, UIFontWeightSemibold, UIFontTextStyleHeadline)}];
     __weak typeof(self) weakSelf = self;
-    UIButton *button = [UIButton buttonWithConfiguration:style primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.configuration = style;
+    [button addAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
         [weakSelf closeWithAction:handler];
-    }]];
+    }] forControlEvents:UIControlEventTouchUpInside];
     button.accessibilityLabel = title;
     button.titleLabel.numberOfLines = 0;
     button.titleLabel.adjustsFontForContentSizeCategory = YES;
@@ -1260,6 +1272,10 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
 @property (nonatomic, assign) BOOL showingStockBlock;
 - (void)pp_refreshSavedSheet;
 - (NSArray<CartItem *> *)pp_unavailableLines;
+- (CartItem *)pp_firstLineOverAvailableQuantity;
+- (void)pp_openLineEditor:(CartItem *)item;
+- (void)pp_refreshLineEditor;
+- (void)pp_refreshShoppingHeading:(PPCartSummary *)summary;
 @property (nonatomic, strong) UIView *undoContainerView;
 @property (nonatomic, strong) UILabel *undoLabel;
 @property (nonatomic, strong) UIButton *undoButton;
@@ -1500,7 +1516,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
         self.summaryView.showDetails = YES;
         [self.summaryView updatePreviewItems:CartManager.sharedManager.cartItems];
         self.summaryView.showsItemsPreview = NO;
-        [self.summaryView setCheckoutBTNTitle:([self pp_unavailableLines].count ? kLang(@"cart_review_stock") : kLang(@"Checkout"))
+        [self.summaryView setCheckoutBTNTitle:([self pp_unavailableLines].count || [self pp_firstLineOverAvailableQuantity] ? kLang(@"cart_review_stock") : kLang(@"checkout_cart_continue"))
                                         image:[UIImage pp_symbolNamed:Language.isRTL ? @"arrow.left" : @"arrow.right"
                                                             pointSize:18
                                                                weight:UIImageSymbolWeightSemibold
@@ -1817,50 +1833,16 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     self.cartTableView.backgroundView.backgroundColor = UIColor.clearColor;
 }
 
-- (void)pp_styleHeaderSupportButton:(UIButton *)button
+- (void)pp_styleCartActionButton:(UIButton *)button
 {
-    if (!button) return;
-
-    UIImage *supportImage = [UIImage pp_symbolNamed:@"headphones.dots"
-                                          pointSize:14
-                                             weight:UIImageSymbolWeightSemibold
-                                              scale:UIImageSymbolScaleMedium
-                                            palette:@[AppPrimaryTextClr ?: UIColor.labelColor,
-                                                      AppPrimaryTextClr ?: UIColor.labelColor]
-                                       makeTemplate:YES];
-
-    if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        config.image = supportImage;
-        config.imagePlacement = NSDirectionalRectEdgeLeading;
-        config.imagePadding = 6.0;
-        config.contentInsets = NSDirectionalEdgeInsetsMake(10.0, 14.0, 10.0, 14.0);
-        config.baseForegroundColor = AppPrimaryTextClr ?: UIColor.labelColor;
-        config.background.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
-        config.background.strokeColor = [UIColor colorWithWhite:1.0 alpha:0.10];
-        config.background.strokeWidth = 0.8;
-        config.attributedTitle = [[NSAttributedString alloc] initWithString:kLang(@"Support")
-                                                                  attributes:@{
-            NSFontAttributeName: [GM boldFontWithSize:13],
-            NSForegroundColorAttributeName: AppPrimaryTextClr ?: UIColor.labelColor
-        }];
-        button.configuration = config;
-    } else {
-        [button setTitle:kLang(@"Support") forState:UIControlStateNormal];
-        [button setImage:supportImage forState:UIControlStateNormal];
-        [button setTitleColor:AppPrimaryTextClr ?: UIColor.labelColor forState:UIControlStateNormal];
-        button.tintColor = AppPrimaryTextClr ?: UIColor.labelColor;
-        button.titleLabel.font = [GM boldFontWithSize:13];
-        button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
-        button.layer.cornerRadius = 19.0;
-        button.layer.borderWidth = 0.8;
-        [button pp_setBorderColor:[UIColor colorWithWhite:1.0 alpha:0.10]];
-        button.contentEdgeInsets = UIEdgeInsetsMake(10.0, 14.0, 10.0, 14.0);
-    }
-
-    button.accessibilityLabel = NSLocalizedString(@"a11y_btn_cart_support", @"Contact support");
-    button.accessibilityHint = NSLocalizedString(@"a11y_btn_cart_support_hint", @"Double-tap to contact customer support");
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(10, 16, 10, 16);
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    config.imagePadding = PPSpaceSM;
+    button.configuration = config;
+    button.titleLabel.numberOfLines = 0;
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
 }
 
 - (void)pp_setUndoButtonTitle:(NSString *)title
@@ -1870,7 +1852,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
         UIButtonConfiguration *config = self.undoButton.configuration;
         config.attributedTitle = [[NSAttributedString alloc] initWithString:resolvedTitle
                                                                   attributes:@{
-            NSFontAttributeName: [GM boldFontWithSize:14],
+            NSFontAttributeName: PPCartScaledFont(@"Beiruti-Bold", 16, UIFontWeightBold, UIFontTextStyleSubheadline),
             NSForegroundColorAttributeName: UIColor.whiteColor
         }];
         self.undoButton.configuration = config;
@@ -1974,7 +1956,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     subtitleLabel.textAlignment = NSTextAlignmentCenter;
 
     UIButton *actionButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self pp_styleHeaderSupportButton:actionButton];
+    [self pp_styleCartActionButton:actionButton];
     if (@available(iOS 15.0, *)) {
         UIButtonConfiguration *config = actionButton.configuration;
         config.image = [UIImage pp_symbolNamed:Language.isRTL ? @"arrow.left" : @"arrow.right"
@@ -1990,7 +1972,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
         config.imagePlacement = NSDirectionalRectEdgeTrailing;
         config.attributedTitle = [[NSAttributedString alloc] initWithString:kLang(@"continue_shopping")
                                                                   attributes:@{
-            NSFontAttributeName: [GM boldFontWithSize:15],
+            NSFontAttributeName: PPCartScaledFont(@"Beiruti-Bold", 17, UIFontWeightBold, UIFontTextStyleHeadline),
             NSForegroundColorAttributeName: AppForgroundColr ?: UIColor.whiteColor
         }];
         actionButton.configuration = config;
@@ -2054,15 +2036,16 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     [self.summaryView updateTotalsWithItems:summary.subtotal shipping:summary.shippingFee showTitle:NO];
     [self.summaryView updatePreviewItems:CartManager.sharedManager.cartItems];
 
-    BOOL requiresReview = [self pp_unavailableLines].count > 0;
-    if (!requiresReview && self.showingStockBlock) {
+    BOOL unavailable = [self pp_unavailableLines].count > 0;
+    BOOL requiresReview = unavailable || [self pp_firstLineOverAvailableQuantity] != nil;
+    if (!unavailable && self.showingStockBlock) {
         [self.branchBannerView removeFromSuperview];
         self.branchBannerView = nil;
         self.showingStockBlock = NO;
     }
     [self pp_refreshShoppingHeading:summary];
     [self pp_refreshLineEditor];
-    [self.summaryView setCheckoutBTNTitle:(requiresReview ? kLang(@"cart_review_stock") : kLang(@"Checkout"))
+    [self.summaryView setCheckoutBTNTitle:(requiresReview ? kLang(@"cart_review_stock") : kLang(@"checkout_cart_continue"))
                                     image:[UIImage pp_symbolNamed:Language.isRTL ? @"arrow.left" : @"arrow.right"
                                                         pointSize:18
                                                            weight:UIImageSymbolWeightSemibold
@@ -2231,7 +2214,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
 
     UIButton *undoButton = [UIButton buttonWithType:UIButtonTypeSystem];
     undoButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self pp_styleHeaderSupportButton:undoButton];
+    [self pp_styleCartActionButton:undoButton];
     if (@available(iOS 15.0, *)) {
         UIButtonConfiguration *config = undoButton.configuration;
         config.baseForegroundColor = UIColor.whiteColor;
@@ -2463,6 +2446,16 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
             return;
         }
 
+        // A live stock refresh may land before branch revalidation clamps a line.
+        // Keep the customer on the exact affected variant; the manager still
+        // owns quantity changes, persistence and rollback.
+        CartItem *overLimit = [self pp_firstLineOverAvailableQuantity];
+        if (overLimit) {
+            [self.summaryView setCheckoutLoading:NO];
+            [self pp_openLineEditor:overLimit];
+            return;
+        }
+
         [self.summaryView clearCheckoutSurfaceState];
         [self.summaryView setCheckoutLoading:YES];
         [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventPaymentAction];
@@ -2571,7 +2564,8 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
         self.cartHeading = PPCartStack(@[intro], UILayoutConstraintAxisVertical, PPSpaceXS);
     }
     self.branchText.text = branch;
-    self.storeLine.hidden = !branch.length;
+    if (!branch.length) [self.storeLine removeFromSuperview];
+    else if (!self.storeLine.superview) [self.shoppingMetadata insertArrangedSubview:self.storeLine atIndex:0];
     self.countText.text = [NSString stringWithFormat:kLang(@"cart_items_count"), (long)summary.totalQuantity];
     self.shoppingMetadata.hidden = summary.uniqueItems == 0;
     [self pp_sizeBranchBannerForWidth:CGRectGetWidth(self.cartTableView.bounds)];
@@ -2592,6 +2586,15 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     PPCartSizeTableAccessory(self.cartTableView, self.cartHeading, YES);
 }
 
+- (CartItem *)pp_firstLineOverAvailableQuantity
+{
+    for (CartItem *item in CartManager.sharedManager.cartItems) {
+        NSInteger available = [CartManager.sharedManager availableQuantityForItem:item];
+        if (available != NSNotFound && available > 0 && item.quantity > available) return item;
+    }
+    return nil;
+}
+
 - (NSArray<CartItem *> *)pp_unavailableLines
 {
     NSMutableArray *lines = [NSMutableArray array];
@@ -2605,11 +2608,12 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
 // quantity or resolve a branch while its review/confirmation is on screen.
 - (NSArray *)pp_stockReviewSignature
 {
-    NSMutableArray *signature = [NSMutableArray arrayWithObject:PPStoreBranchManager.sharedManager.currentBranchId ?: @""];
+    NSMutableArray *signature = [NSMutableArray arrayWithObjects:
+        PPStoreBranchManager.sharedManager.currentBranchId ?: @"", @(CartManager.sharedManager.deliveryFee), nil];
     for (CartItem *line in CartManager.sharedManager.cartItems) {
-        [signature addObject:@[line.itemID ?: @"", line.variantId ?: @"", line.variantCombinationKey ?: @"",
+        [signature addObject:@[line.itemID ?: @"", line.providerID ?: @"", line.variantId ?: @"", line.variantCombinationKey ?: @"",
             line.sellableUnitId ?: @"", @(line.quantity), @(line.lineSubtotal),
-            @([CartManager.sharedManager availableQuantityForItem:line] == 0)]];
+            @([CartManager.sharedManager availableQuantityForItem:line])]];
     }
     return signature;
 }
@@ -2676,7 +2680,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     [self pp_notifyCartBadgeAndCollections];
     [self pp_applyEmptyStateIfNeeded];
     if (remaining.count == 0) {
-        [PPHUD showSuccess:kLang(@"ItemDeleted") ?: @"Removed"];
+        [PPHUD showSuccess:kLang(@"cart_review_stock_removed")];
     } else {
         [PPAlertHelper showWarningIn:self title:kLang(@"cart_branch_unavailable_checkout_blocked_title")
             subtitle:kLang(@"cart_branch_orion_remaining")];
@@ -2750,19 +2754,41 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     NSMutableArray *snapshots = [NSMutableArray array];
     NSMutableArray *remaining = [NSMutableArray array];
     for (CartItem *item in items) [snapshots addObject:[self pp_cloneCartItem:item]];
+    BOOL remainingNeedsReview = NO;
     for (CartItem *item in CartManager.sharedManager.cartItems) {
-        if ([CartManager.sharedManager availableQuantityForItem:item] != 0) [remaining addObject:item];
+        NSInteger available = [CartManager.sharedManager availableQuantityForItem:item];
+        if (available == 0) continue;
+        if (available == NSNotFound || item.quantity > available) remainingNeedsReview = YES;
+        [remaining addObject:item];
     }
+    sheet.reviewingStock = YES;
     sheet.products = snapshots;
     sheet.configureLine = ^(PPCartTableCell *cell, CartItem *snapshot) {
         [cell configureWithItem:snapshot];
         [cell updateCartStateWithAvailableQuantity:0 syncPending:NO locked:NO quantityChangesEnabled:NO];
         [cell prepareForCartSheetWithReadOnlyQuantity:YES];
     };
-    PPCartSummary *estimate = [PPCartCalculator summaryForItems:remaining shippingFee:0];
-    UILabel *subtotal = PPCartText(kLang(@"cart_review_subtotal"), 16, UIFontTextStyleSubheadline, NO);
-    UILabel *amount = PPCartText([PPChatsFunc formattedCurrency:estimate.subtotal], 24, UIFontTextStyleTitle2, YES);
-    [sheet.actions addArrangedSubview:PPCartStack(@[subtotal, amount], UILayoutConstraintAxisVertical, 0)];
+    // Quote only the remaining basket, using the same fee rule as checkout.
+    double fee = [CartManager.sharedManager pp_checkoutShippingFeeForItems:remaining];
+    PPCartSummary *estimate = [PPCartCalculator summaryForItems:remaining shippingFee:fee];
+    NSString *caption = kLang(remainingNeedsReview ? @"cart_review_subtotal" : @"cart_review_remaining_total");
+    double price = remainingNeedsReview ? estimate.subtotal : estimate.finalTotal;
+    UILabel *title = PPCartText(caption, 17, UIFontTextStyleBody, NO);
+    UILabel *amount = PPCartText([self.summaryView formattedCheckoutAmount:price], 23, UIFontTextStyleTitle2, YES);
+    BOOL stacked = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ||
+        title.intrinsicContentSize.width + amount.intrinsicContentSize.width + 60 > MIN(500.0, CGRectGetWidth(self.view.bounds));
+    UIStackView *total = PPCartStack(@[title, amount], stacked ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal, stacked ? 0 : PPSpaceSM);
+    if (!stacked) {
+        total.alignment = UIStackViewAlignmentFirstBaseline;
+        amount.textAlignment = Language.isRTL ? NSTextAlignmentLeft : NSTextAlignmentRight;
+        [amount setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+    }
+    [sheet.actions addArrangedSubview:total];
+    if (remaining.count && !remainingNeedsReview) {
+        NSString *detailText = [NSString stringWithFormat:kLang(@"checkout_cart_fee_included"),
+            [self.summaryView formattedCheckoutAmount:estimate.shippingFee]];
+        [sheet.actions addArrangedSubview:PPCartText(detailText, 15, UIFontTextStyleFootnote, NO)];
+    }
     __weak typeof(self) weakSelf = self;
     [sheet addAction:kLang(@"cart_branch_orion_save") destructive:NO handler:^{
         if ([weakSelf pp_reviewIsCurrent:signature]) [weakSelf pp_saveUnavailableItemsToSavedForLater];
@@ -2773,10 +2799,22 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     [sheet showIn:self expanded:items.count > 1];
 }
 
+- (NSInteger)pp_editorRowMatchingItem:(CartItem *)identity
+{
+    NSInteger row = [self pp_cartRowForItem:identity];
+    if (row == NSNotFound) return NSNotFound;
+    CartItem *current = CartManager.sharedManager.cartItems[row];
+    BOOL matches = [(current.variantCombinationKey ?: @"") isEqualToString:identity.variantCombinationKey ?: @""] &&
+        [(current.variantId ?: @"") isEqualToString:identity.variantId ?: @""] &&
+        [(current.sellableUnitId ?: @"") isEqualToString:identity.sellableUnitId ?: @""] &&
+        [(current.providerID ?: @"") isEqualToString:identity.providerID ?: @""];
+    return matches ? row : NSNotFound;
+}
+
 - (void)pp_openLineEditor:(CartItem *)item
 {
     if (self.presentedViewController || self.isPerformingTableMutation || [self pp_isSavedForLaterMoveInProgress]) return;
-    NSInteger row = [self pp_cartRowForItem:item];
+    NSInteger row = [self pp_editorRowMatchingItem:item];
     if (row == NSNotFound) return;
     CartItem *identity = [self pp_cloneCartItem:CartManager.sharedManager.cartItems[row]];
     PPCartChoiceSheet *sheet = [[PPCartChoiceSheet alloc] initWithTitle:kLang(@"cart_line_options") detail:nil];
@@ -2789,13 +2827,13 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     [sheet addAction:kLang(@"cart_cell_save_for_later") destructive:NO handler:^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        NSInteger liveRow = [self pp_cartRowForItem:identity];
+        NSInteger liveRow = [self pp_editorRowMatchingItem:identity];
         if (liveRow != NSNotFound) [self pp_moveCartItemToSavedForLater:CartManager.sharedManager.cartItems[liveRow]];
     }];
     [sheet addAction:kLang(@"cart_line_remove") destructive:YES handler:^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        NSInteger liveRow = [self pp_cartRowForItem:identity];
+        NSInteger liveRow = [self pp_editorRowMatchingItem:identity];
         if (liveRow != NSNotFound) [self pp_removeItemAtIndexPath:[NSIndexPath indexPathForRow:liveRow inSection:0]];
     }];
     self.lineEditor = sheet;
@@ -2806,7 +2844,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
 {
     PPCartChoiceSheet *sheet = self.lineEditor;
     if (!sheet || sheet.navigationController.isBeingDismissed) return;
-    NSInteger row = [self pp_cartRowForItem:sheet.products.firstObject];
+    NSInteger row = [self pp_editorRowMatchingItem:sheet.products.firstObject];
     if (row == NSNotFound) {
         [sheet closeWithAction:nil];
         return;
@@ -3603,7 +3641,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
         if (!strongSelf) return;
 
         if ([action isEqualToString:@"plus"] || [action isEqualToString:@"minus"]) {
-            NSInteger row = [strongSelf pp_cartRowForItem:actionItem];
+            NSInteger row = [strongSelf pp_editorRowMatchingItem:actionItem];
             if (row == NSNotFound || strongSelf.isPerformingTableMutation ||
                 [strongSelf pp_isSavedForLaterMoveInProgress]) return;
             CartManager *manager = CartManager.sharedManager;

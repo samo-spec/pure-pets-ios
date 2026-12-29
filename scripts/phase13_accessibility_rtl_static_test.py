@@ -78,7 +78,10 @@ def main():
     # 6. PPCartTableCell.m VoiceOver accessibilityLabel
     cart_cell_m = os.path.join(IOS_ROOT, "MainApp", "PAYMENTS", "CartAndOrdersFiles", "PPCartTableCell.m")
     if not check_file_contains(cart_cell_m, [
-        r"self\.variantOptionsLabel\.accessibilityLabel\s*=\s*\[NSString\s*stringWithFormat:@\"%@:\s*%@\",\s*kLang\(@\"accessory_view_options_title\"\),\s*item\.optionsSummary\];",
+        r"NSString \*options = \[self pp_optionsTextForItem:item\];",
+        r"self\.variantOptionsLabel\.text\s*=\s*options;",
+        r"self\.variantOptionsLabel\.accessibilityLabel\s*=\s*\[NSString\s*stringWithFormat:@\"%@:\s*%@\",\s*kLang\(@\"accessory_view_options_title\"\),\s*options\];",
+        r"self\.variantOptionsLabel\.accessibilityLabel\s*=\s*nil;",
     ], "PPCartTableCell.m VoiceOver accessibility label"):
         failures += 1
 

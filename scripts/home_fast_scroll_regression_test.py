@@ -59,6 +59,40 @@ class FastScroll(unittest.TestCase):
         self.assertIn("if !enabled", modifier)
         self.assertIn("transaction.disablesAnimations = true", modifier)
 
+    def test_scroll_interruption_clears_view_and_store(self):
+        lifecycle = view.split("UIApplication.willResignActiveNotification", 1)[1].split("// MARK: Content", 1)[0]
+        self.assertIn("resetScrollActivity()", lifecycle.split(".onDisappear", 1)[0])
+        self.assertIn("resetScrollActivity()", lifecycle.split(".onDisappear", 1)[1])
+        reset = view.split("private func resetScrollActivity()", 1)[1].split("private func", 1)[0]
+        for token in ("scrollIdleTask?.cancel()", "scrollIdleTask = nil", "verticalScrollActive = false",
+                      "store.setVerticalScrollActive(false)"):
+            self.assertIn(token, reset)
+
+    def test_legacy_probe_reasserts_interrupted_pan_only_on_begin(self):
+        probe = view.split("private struct HomeScrollActivityProbe:", 1)[1].split("private struct HomeSelectedCarousel", 1)[0]
+        self.assertIn("if gesture.state == .began || !active", probe)
+        self.assertIn("publish(true, newGesture: gesture.state == .began)", probe)
+        self.assertIn("guard active != value || newGesture else", probe)
+        self.assertIn("self.active == value", probe)
+
+    def test_scroll_reuses_only_matching_home_rows(self):
+        rows = view.split("private func renderRows(", 1)[1].split("private func renderRow(", 1)[0]
+        self.assertLess(rows.index("return cached.rows"), rows.index("publishedModulesInOrder"))
+        for token in ("resolvedPlan.zones", "config.sections", "languageCode", "isUserLoggedIn",
+                      "config.pureLensVisible", "config.useLivingCompanion"):
+            self.assertIn(token, rows.split("return cached.rows", 1)[0])
+        self.assertIn("rows.remove(at: hero + 1)", rows)
+        self.assertLess(rows.index("rows.remove(at: hero + 1)"), rows.index("rowCache.entry ="))
+
+    def test_hero_sparkles_resume_only_when_eligible(self):
+        glints = components.split("private struct HomeShopWindowSparkles:", 1)[1].split("\n}", 1)[0]
+        for token in ("motionAllowed", "isInViewport", "!lowPowerMode", "!reduceMotion",
+                      ".task(id: canTwinkle)", "Task.sleep", "Task.isCancelled", "onDisappear"):
+            self.assertIn(token, glints)
+        for token in ("repeatForever", "Timer.", "TimelineView", "settled = true"):
+            self.assertNotIn(token, glints)
+        self.assertIn("HomeShopWindowArch(motionAllowed: statusMotionAllowed)", view)
+
     def test_hero_stops_decorative_motion_during_scroll(self):
         hero=(home/"Views/HomeHeroV2View.swift").read_text()
         zones=(home/"Views/PPHomeZoneComponents.swift").read_text()

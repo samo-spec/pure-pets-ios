@@ -93,7 +93,7 @@ class HomePureLensContract(unittest.TestCase):
         for phase_pose in ("pose = .scanRightEye", "pose = .scanLeftEye", "pose = .lockedConfirm"):
             self.assertIn(phase_pose, focus)
         loop = focus.split("while !Task.isCancelled && liveOpticsActive && !lowPowerMode", 1)[1]
-        self.assertIn("var reportFirstFocus = !motionAlreadyPlayed", focus)
+        self.assertIn("if !hasAcquiredFocus", focus)
         self.assertIn("pose = .microTrack(polarity: directionPolarity)", loop)
         self.assertIn("pose = .microLock", loop)
         self.assertLess(loop.index("pose = .microTrack(polarity: directionPolarity)"), loop.index("pose = .microLock"))
@@ -102,6 +102,28 @@ class HomePureLensContract(unittest.TestCase):
         self.assertNotIn("impactOccurred", focus)
         self.assertIn("settleWithoutAnimation()", self.card)
         self.assertIn("try await Task.sleep", self.card)
+
+    def test_one_visibility_source_per_os_and_no_forced_offscreen_start(self):
+        self.assertIn("@State private var isInViewport = false", self.card)
+        visibility = self.card.split("private struct HomeMotionVisibility:", 1)[1].split("\n}", 1)[0]
+        modern, fallback = visibility.split("} else if #available(iOS 16.0", 1)
+        self.assertIn("content.onScrollVisibilityChange", modern)
+        self.assertNotIn("onGeometryChange", modern)
+        self.assertIn("onGeometryChange", fallback)
+        self.assertNotIn("onScrollVisibilityChange", fallback)
+        self.assertNotIn("scrollVisible || globalVisible", fallback)
+        pause = self.card.split("UIApplication.willResignActiveNotification", 1)[1].split(".onReceive", 1)[0]
+        self.assertIn("applicationActive = false", pause)
+        self.assertNotIn("== .background", pause)
+
+    def test_focus_confirmation_completes_before_low_power_pause(self):
+        focus = self.card.split("private func playFocus()", 1)[1].split("private func waitForFocus", 1)[0]
+        self.assertLess(focus.index("pose = .lockedConfirm"), focus.index("pose = .rest"))
+        self.assertLess(focus.index("pose = .rest"), focus.index("hasAcquiredFocus = true"))
+        shutter = self.card.split("private var cameraAction: some View", 1)[1].split("private var shutterInk", 1)[0]
+        self.assertIn(".frame(width: diameter, height: diameter)", shutter)
+        self.assertIn(".scaleEffect(", shutter)
+        self.assertNotIn(".frame(width: diameter +", shutter)
 
     def test_motion_is_bounded_and_accessible(self):
         for token in ("!reduceMotion", "!voiceOverEnabled", "!switchControlEnabled",
@@ -119,18 +141,27 @@ class HomePureLensContract(unittest.TestCase):
                       "UIApplication.willResignActiveNotification",
                       "UIApplication.didEnterBackgroundNotification",
                       ".task(id: liveOpticsActive)", "!Task.isCancelled",
-                      "transaction.disablesAnimations = true", "motionAlreadyPlayed",
+                      "transaction.disablesAnimations = true", "isEnabled && applicationActive",
                       "return !Task.isCancelled && liveOpticsActive"):
             self.assertIn(token, self.card)
-        # Never gate UIKit-hosted UIHostingController motion on scenePhase == .active
-        self.assertNotIn("scenePhase == .active", self.card)
-        self.assertNotIn("scenePhase != .active", self.card)
+        self.assertNotIn("scenePhase", self.card)
         for clock in ("TimelineView(", "repeatForever(", "Timer.", "CADisplayLink"):
             self.assertNotIn(clock, self.card)
-        gate = self.home.split("private struct HomePureLensMotionGate:", 1)[1].split("private enum HomeSectionEntranceMotion", 1)[0]
-        self.assertIn("guard !isReady, isPresentationReady", gate)
-        self.assertIn("guard !scrollActive else", gate)
-        self.assertNotIn("homeEntranceAlreadyPresented", gate)
+
+    def test_visible_lens_owns_its_cancellable_start(self):
+        row = self.home.split("case .pureLensFeature:", 1)[1].split("// MARK: Zone 2", 1)[0]
+        self.assertIn("motionReady: isInitialPresentationReady && presentedOrder == nil", row)
+        self.assertNotIn("HomePureLensMotionGate", self.home)
+        self.assertNotIn("pureLensContentMotionReady", self.home)
+        self.assertIn("applicationActive = UIApplication.shared.applicationState == .active", self.card)
+        self.assertIn("HomeMotionVisibility(isInViewport: $isInViewport)", self.card)
+        task = self.card.split(".task(id: liveOpticsActive)", 1)[1].split(".onDisappear", 1)[0]
+        self.assertIn("guard liveOpticsActive else", task)
+        self.assertIn("settleWithoutAnimation()", task)
+        self.assertIn("await playFocus()", task)
+        focus = self.card.split("private func playFocus()", 1)[1].split("private func waitForFocus", 1)[0]
+        self.assertLess(focus.index("guard await waitForFocus("), focus.index("pose = .scanRightEye"))
+        self.assertNotIn("onMotionSettled", focus)
 
 
 if __name__ == "__main__":

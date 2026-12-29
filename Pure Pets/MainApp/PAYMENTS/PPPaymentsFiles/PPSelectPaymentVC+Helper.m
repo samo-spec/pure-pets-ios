@@ -5,6 +5,7 @@
 //  Created by Mohammed Ahmed on 02/11/2025.
 //
 
+#import <Pure_Pets-Swift.h>
 #import "PPSelectPaymentVC+Helper.h"
 #import "UserPaymentInstrumentManager.h"
 #import "CartManager.h"
@@ -12,7 +13,6 @@
 #import "PPPaymentMethodCell.h"
 #import "PPCommerceFeedbackManager.h"
 #import "PPAlertHelper.h"
-#import <Pure_Pets-Swift.h>
 @import FirebaseAuth;
 
 #define PPORDERLog(fmt, ...) NSLog((@"PPBackend > SELECT_PAYMENT : " fmt), ##__VA_ARGS__)
@@ -81,6 +81,8 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
     self.list.accessibilityIdentifier = @"checkout.allMethods";
     self.list.semanticContentAttribute = self.view.semanticContentAttribute;
     [self.list registerClass:PPPaymentMethodCell.class forCellWithReuseIdentifier:@"PaymentMethodCell"];
+    [self.list registerClass:UICollectionReusableView.class forSupplementaryViewOfKind:UICollectionElementKindSectionFooter
+          withReuseIdentifier:@"CheckoutMethodNote"];
     self.list.delegate = self.owner;
     self.list.dataSource = self.owner;
     [self.view addSubview:self.list];
@@ -263,7 +265,7 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
             continue;
         }
 
-        // Add-new tile has no instrument binding.
+        // The disclosure opens all methods without changing the current selection.
         if (!visibleCell.instrument.instrumentID.length) {
             [visibleCell updateSelectionState:NO animated:NO];
             continue;
@@ -318,9 +320,36 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
     [self.summaryView setCheckoutBTNTitle:title image:icon];
 }
 
+- (UILabel *)pp_methodNote {
+    UILabel *label = [UILabel new];
+    label.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCallout] scaledFontForFont:[GM MidFontWithSize:PPFontCallout]];
+    label.numberOfLines = 0;
+    label.adjustsFontForContentSizeCategory = YES;
+    label.text = kLang(@"checkout_user_wallet");
+    label.textColor = AppSecondaryTextClr;
+    label.textAlignment = NSTextAlignmentCenter;
+    return label;
+}
+
 - (UICollectionReusableView *)collectionView:(UICollectionView *)collectionView
            viewForSupplementaryElementOfKind:(NSString *)kind
                                  atIndexPath:(NSIndexPath *)indexPath {
+    if (collectionView != self.paymentCollection) {
+        UICollectionReusableView *note = [collectionView dequeueReusableSupplementaryViewOfKind:kind
+            withReuseIdentifier:@"CheckoutMethodNote" forIndexPath:indexPath];
+        if (!note.subviews.count) {
+            UILabel *label = [self pp_methodNote];
+            label.translatesAutoresizingMaskIntoConstraints = NO;
+            [note addSubview:label];
+            [NSLayoutConstraint activateConstraints:@[
+                [label.topAnchor constraintEqualToAnchor:note.topAnchor],
+                [label.centerXAnchor constraintEqualToAnchor:note.centerXAnchor],
+                [label.widthAnchor constraintLessThanOrEqualToAnchor:note.widthAnchor constant:-2 * PPScreenMargin],
+                [label.widthAnchor constraintLessThanOrEqualToConstant:680]
+            ]];
+        }
+        return note;
+    }
     NSString *identifier = [kind isEqualToString:UICollectionElementKindSectionHeader]
         ? @"PPPaymentSectionHeaderView" : @"FooterView";
     UICollectionReusableView *view = [collectionView dequeueReusableSupplementaryViewOfKind:kind
@@ -333,7 +362,16 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
 - (CGSize)collectionView:(UICollectionView *)collectionView
                   layout:(UICollectionViewLayout *)collectionViewLayout
 referenceSizeForFooterInSection:(NSInteger)section {
-    if (collectionView != self.paymentCollection) return CGSizeZero;
+    if (collectionView != self.paymentCollection) {
+        for (UserPaymentInstrument *item in [self pp_displayedInstruments]) {
+            if ([PPPaymentSelectionNormalizedMethodID(item.methodID) isEqualToString:@"cash"]) continue;
+            CGFloat available = CGRectGetWidth(collectionView.bounds);
+            CGFloat textWidth = MAX(1, MIN(680, available - 2 * PPScreenMargin));
+            CGFloat noteHeight = [[self pp_methodNote] sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height;
+            return CGSizeMake(available, ceil(noteHeight) + PPSpaceBase);
+        }
+        return CGSizeZero;
+    }
     (void)collectionViewLayout;
     (void)section;
     CGFloat width = CGRectGetWidth(collectionView.bounds);
@@ -399,7 +437,18 @@ referenceSizeForHeaderInSection:(NSInteger)section {
                                             hasDisclosure:(BOOL *)hasDisclosure {
     NSArray<UserPaymentInstrument *> *eligible = [self pp_displayedInstruments];
     if (hasDisclosure) *hasDisclosure = NO;
-    if (collection != self.paymentCollection) return eligible;
+    if (collection != self.paymentCollection) {
+        // Match the two leading shortcuts without changing default-resolution order.
+        NSMutableArray *sorted = [NSMutableArray arrayWithCapacity:eligible.count];
+        for (UserPaymentInstrument *item in eligible) {
+            if ([item.instrumentID isEqualToString:kPPBuiltInCashInstrumentID]) {
+                [sorted insertObject:item atIndex:[eligible.firstObject.instrumentID isEqualToString:kPPBuiltInQIBInstrumentID] ? 1 : 0];
+            } else {
+                [sorted addObject:item];
+            }
+        }
+        return sorted;
+    }
     NSMutableArray *primary = [NSMutableArray array];
     UserPaymentInstrument *current = nil;
     for (UserPaymentInstrument *instrument in eligible) {
@@ -600,7 +649,8 @@ referenceSizeForHeaderInSection:(NSInteger)section {
                 for (UserPaymentInstrument *model in weakSelf.userInstruments) {
                     model.isDefault = [model.instrumentID isEqualToString:instrument.instrumentID];
                 }
-                [weakSelf pp_updateVisibleSelectionForInstrumentID:instrument.instrumentID animated:NO];
+                [weakSelf.paymentCollection reloadData];
+                [weakSelf pp_refreshMethodList];
                 [weakSelf pp_refreshCheckoutCallToAction];
                 [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventPaymentSuccess];
             } else {

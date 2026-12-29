@@ -44,6 +44,22 @@ private struct HomeRenderRow: Identifiable {
     var usesIndependentContentMotion: Bool { false }
 }
 
+/// Per Home instance. Memoize only the row descriptors, never views, actions
+/// or customer data. A cache hit must not publish a second SwiftUI update.
+private final class HomeRenderRowCache {
+    struct Entry {
+        let zones: [PPHomeZone]
+        let sectionIDs: [Int]
+        let languageCode: String
+        let signedIn: Bool
+        let showsLens: Bool
+        let usesCompanion: Bool
+        let rows: [HomeRenderRow]
+    }
+
+    var entry: Entry?
+}
+
 @available(iOS 15.0, *)
 private struct HomeLivingGatewayStage: View {
     let pages: [HomeHeroPage]
@@ -225,10 +241,9 @@ struct HomeView: View {
 
     @State private var verticalScrollActive = false
     @State private var scrollIdleTask: Task<Void, Never>?
+    @State private var rowCache = HomeRenderRowCache()
     @State private var loadedEntranceVisible = false
     @State private var loadedEntranceStopped = false
-    @State private var pureLensContentMotionReady = false
-    @State private var pureLensSignalStoryPlayed = false
     @State private var presentedOrder: HomeOrderModel?
 
     private let topAnchor = "pp-home-top"
@@ -367,13 +382,12 @@ struct HomeView: View {
             if ready { startLoadedEntranceIfNeeded() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            // An interrupted pan may never deliver its final idle phase.
+            resetScrollActivity()
             settleLoadedEntrance()
         }
         .onDisappear {
-            scrollIdleTask?.cancel()
-            scrollIdleTask = nil
-            store.setVerticalScrollActive(false)
-            verticalScrollActive = false
+            resetScrollActivity()
             settleLoadedEntrance()
         }
     }
@@ -427,18 +441,13 @@ struct HomeView: View {
 
         return ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
             let previousRow = index > 0 ? rows[index - 1] : nil
-            renderRow(
-                row,
-                plan: resolvedPlan,
-                sectionIndex: index
-            )
+            renderRow(row, plan: resolvedPlan)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(
                     .top,
                     topPadding(for: row, after: previousRow)
                 )
                 .padding(.bottom, verticalPadding(for: row))
-                .background(rowBackground(for: row))
                 .homeResolvedSectionEntrance(
                     isVisible: loadedEntranceVisible,
                     sectionIndex: index,
@@ -462,6 +471,17 @@ struct HomeView: View {
     private func renderRows(
         for resolvedPlan: PPHomePresentationPlan
     ) -> [HomeRenderRow] {
+        let state = store.state
+        if let cached = rowCache.entry,
+           cached.zones == resolvedPlan.zones,
+           cached.signedIn == state.isUserLoggedIn,
+           cached.showsLens == state.config.pureLensVisible,
+           cached.usesCompanion == state.config.useLivingCompanion,
+           cached.languageCode == state.languageCode,
+           state.config.sections.elementsEqual(cached.sectionIDs, by: { $0.id == $1 }) {
+            return cached.rows
+        }
+
         var rows = resolvedPlan.publishedModulesInOrder(store.state.config.orderedSectionIDs).filter { module in
             if module.kind == .pureLensFeature {
                 if #available(iOS 16.0, *) { return pureLensAction != nil }
@@ -483,14 +503,19 @@ struct HomeView: View {
             rows[hero].guestRailTitle = catalogTitle(rail)
             rows.remove(at: hero + 1)
         }
+        rowCache.entry = .init(
+            zones: resolvedPlan.zones, sectionIDs: state.config.orderedSectionIDs,
+            languageCode: state.languageCode, signedIn: state.isUserLoggedIn,
+            showsLens: state.config.pureLensVisible, usesCompanion: state.config.useLivingCompanion,
+            rows: rows
+        )
         return rows
     }
 
     @ViewBuilder
     private func renderRow(
         _ row: HomeRenderRow,
-        plan resolvedPlan: PPHomePresentationPlan,
-        sectionIndex: Int
+        plan resolvedPlan: PPHomePresentationPlan
     ) -> some View {
         switch row.content {
         case let .module(module):
@@ -512,12 +537,13 @@ struct HomeView: View {
                         EmptyView() // These modules already provide their own heading or action.
                     } else {
                         Text(catalogTitle(module))
-                            .font(HomeFont.medium(15))
-                            .foregroundStyle(Color.homeTextSecondary)
+                            .font(HomeFont.semiBold(17))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                             .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
                     }
-                    moduleView(module, plan: resolvedPlan, sectionIndex: sectionIndex)
+                    moduleView(module, plan: resolvedPlan)
                 }
             }
         case .exploreMore:
@@ -562,8 +588,7 @@ struct HomeView: View {
     @ViewBuilder
     private func moduleView(
         _ module: PPHomeModule,
-        plan resolvedPlan: PPHomePresentationPlan,
-        sectionIndex: Int
+        plan resolvedPlan: PPHomePresentationPlan
     ) -> some View {
         switch module.kind {
         case .discoveryPrompt:
@@ -728,19 +753,10 @@ struct HomeView: View {
         case .pureLensFeature:
             if #available(iOS 16.0, *), let pureLensAction {
                 HomePureLensSection(
-                    motionReady: pureLensContentMotionReady,
-                    motionAlreadyPlayed: pureLensSignalStoryPlayed,
-                    onMotionSettled: {
-                        pureLensSignalStoryPlayed = true
-                    },
+                    motionReady: isInitialPresentationReady && presentedOrder == nil,
                     action: pureLensAction
                 )
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
-                .modifier(HomePureLensMotionGate(
-                    isPresentationReady: isInitialPresentationReady,
-                    sectionIndex: sectionIndex,
-                    isReady: $pureLensContentMotionReady
-                ))
             }
         }
     }
@@ -1378,13 +1394,6 @@ struct HomeView: View {
         .accessibilityHidden(true)
     }
 
-    /// One rhythm break for the whole page. The care gateway features a NextGen V6
-    /// organic transition band that flows seamlessly into the discovery marketplace.
-    @ViewBuilder
-    private func rowBackground(for row: HomeRenderRow) -> some View {
-        Color.clear
-    }
-
     private func reloadAccent(for row: HomeRenderRow) -> Color {
         guard case let .module(module) = row.content else { return .homeBrand }
         switch module.kind {
@@ -1421,10 +1430,8 @@ struct HomeView: View {
         }
     }
 
-    /// Preserve every row's existing bottom breathing room while making the
-    /// visible break before each standalone heading token-defined. The
-    /// adjustment is derived from the preceding row, so Console-driven section
-    /// ordering cannot change the header rhythm.
+    /// Keep related cards together. Reserve a larger break before a new
+    /// group and leave extra room for accessibility text sizes.
     private func topPadding(
         for row: HomeRenderRow,
         after previousRow: HomeRenderRow?
@@ -1432,7 +1439,13 @@ struct HomeView: View {
         guard let previousRow else {
             return 0
         }
-        let desiredGap: CGFloat = row.zone == previousRow.zone ? PPSpace.xl : PPSpace.xxl
+        let sameZone = row.zone == previousRow.zone
+        let desiredGap: CGFloat
+        if dynamicTypeSize.isAccessibilitySize {
+            desiredGap = sameZone ? PPSpace.xl : HomeVisualTokens.sectionVerticalSpacing
+        } else {
+            desiredGap = sameZone ? PPSpace.lg : PPSpace.xl
+        }
         return max(0, desiredGap - verticalPadding(for: previousRow))
     }
 
@@ -1507,8 +1520,16 @@ struct HomeView: View {
         max(0, store.state.bottomContentClearance) + PPSpace.base
     }
 
+    private func resetScrollActivity() {
+        scrollIdleTask?.cancel()
+        scrollIdleTask = nil
+        verticalScrollActive = false
+        store.setVerticalScrollActive(false)
+    }
+
     private func handleScrollActivity(_ active: Bool) {
         if active {
+            guard UIApplication.shared.applicationState == .active else { return }
             scrollIdleTask?.cancel()
             scrollIdleTask = nil
             guard !verticalScrollActive else { return }
@@ -2144,88 +2165,6 @@ private struct HomeVerticalSectionReveal: ViewModifier {
     }
 }
 
-/// A mounted Lens row already has content. Wait for the launch cover and scrolling,
-/// independent of whether Home played its one-time entrance animation.
-private struct HomePureLensMotionGate: ViewModifier {
-    let isPresentationReady: Bool
-    let sectionIndex: Int
-    @Binding var isReady: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.homeVerticalScrollActive) private var scrollActive
-
-    private struct GateTrigger: Equatable {
-        let isPresentationReady: Bool
-        let reduceMotion: Bool
-        let scrollActive: Bool
-    }
-
-    func body(content: Content) -> some View {
-        content.task(id: GateTrigger(
-            isPresentationReady: isPresentationReady,
-            reduceMotion: reduceMotion,
-            scrollActive: scrollActive
-        )) {
-            await releaseAfterHomeMotionSettles()
-        }
-    }
-
-    @MainActor
-    private func releaseAfterHomeMotionSettles() async {
-        guard !isReady, isPresentationReady else { return }
-
-        if reduceMotion {
-            isReady = true
-            return
-        }
-
-        guard !scrollActive else { return }
-
-        let nanoseconds = sectionIndex < 3
-            ? HomeSectionEntranceMotion.settleDelayNanoseconds(
-                sectionIndex: sectionIndex
-            )
-            : HomeVerticalSectionMotion.settleDelayNanoseconds
-
-        do {
-            try await Task.sleep(nanoseconds: nanoseconds)
-        } catch {
-            return
-        }
-
-        guard !Task.isCancelled, !scrollActive else { return }
-        isReady = true
-    }
-}
-
-private enum HomeSectionEntranceMotion {
-    static let maximumStaggerIndex = 0
-    static let staggerStep: Double = 0
-    static let response: Double = 0.24
-    static let settlementBuffer: Double = 0.04
-
-    static func staggerDelay(sectionIndex: Int) -> Double {
-        Double(min(sectionIndex, maximumStaggerIndex)) * staggerStep
-    }
-
-    static func settleDelayNanoseconds(sectionIndex: Int) -> UInt64 {
-        let seconds = staggerDelay(sectionIndex: sectionIndex)
-            + response
-            + settlementBuffer
-        return UInt64(seconds * 1_000_000_000)
-    }
-}
-
-private enum HomeVerticalSectionMotion {
-    static let response: Double = 0.20
-    /// Mirrors the short opacity settle before Pure Lens starts its own work.
-    static let settlementBuffer: Double = 0.06
-
-    static var settleDelayNanoseconds: UInt64 {
-        UInt64((response + settlementBuffer) * 1_000_000_000)
-    }
-}
-
 /// A one-shot data-arrival signal that never transforms or fades shelf content.
 /// Rapid revisions coalesce before presentation, and cancellation always leaves
 /// the section itself in its stable rendered pose.
@@ -2662,7 +2601,9 @@ private struct HomeScrollActivityProbe: UIViewRepresentable {
                 if gesture.state == .began || !active {
                     settleWork?.cancel()
                     settleWork = nil
-                    publish(true)
+                    // A pan interrupted by suspension can miss its end event.
+                    // Reassert a new gesture once, never on each movement.
+                    publish(true, newGesture: gesture.state == .began)
                 }
             case .ended, .cancelled, .failed:
                 scheduleSettle()
@@ -2685,8 +2626,8 @@ private struct HomeScrollActivityProbe: UIViewRepresentable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: work)
         }
 
-        private func publish(_ value: Bool) {
-            guard active != value else { return }
+        private func publish(_ value: Bool, newGesture: Bool = false) {
+            guard active != value || newGesture else { return }
             active = value
             // Avoid mutating SwiftUI state during representable layout/teardown.
             DispatchQueue.main.async { [weak self] in
@@ -3121,6 +3062,11 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
 
+        return headingWithLocation(identityBlock, stackOnLegacy: titleText.count > 23)
+            .accessibilityIdentifier("home.hero.gentleGreeting")
+    }
+
+    private func headingWithLocation<Heading: View>(_ identityBlock: Heading, stackOnLegacy: Bool) -> some View {
         let inline = HStack(alignment: .center, spacing: PPSpace.sm) {
             identityBlock
             Spacer(minLength: 0)
@@ -3140,7 +3086,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                     inline
                     stacked
                 }
-            } else if viewportWidth < 360 || greetingLocationTitle.count > 15 || titleText.count > 23 {
+            } else if viewportWidth < 360 || greetingLocationTitle.count > 15 || stackOnLegacy {
                 stacked
             } else {
                 inline
@@ -3148,7 +3094,6 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("home.hero.gentleGreeting")
     }
 
     private func greetingLocationControl(stacked: Bool) -> some View {
@@ -3207,10 +3152,12 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     // MARK: - Shop Window
 
     @ViewBuilder private var companionHeading: some View {
-        if hasPet {
-            identity()
-        } else {
+        if !hasPet {
             gentleGreeting
+        } else if style == .shopWindow {
+            headingWithLocation(identity(), stackOnLegacy: heroWidth < 350 || (discoveryPetName?.count ?? 0) > 10)
+        } else {
+            identity()
         }
     }
 

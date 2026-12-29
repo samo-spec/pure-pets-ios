@@ -109,10 +109,13 @@ def main():
     if not check_file_contains(cell_m, [
         r"UIStackView \*variantOptionsRow = \[\[UIStackView alloc\] initWithArrangedSubviews:",
         r"self\.variantOptionsRow = variantOptionsRow;",
-        r"self\.variantOptionsLabel\.text\s*=\s*item\.optionsSummary;",
+        r"NSString \*options = \[self pp_optionsTextForItem:item\];",
+        r"self\.variantOptionsLabel\.text\s*=\s*options;",
+        r"item\.selectedOptionsSnapshot",
+        r'item\.optionsSummary\s*\?:\s*@""',
         r"self\.variantOptionsRow\.hidden\s*=\s*NO;",
         r"self\.variantOptionsRow\.hidden\s*=\s*YES;"
-    ], "PPCartTableCell.m capsule pill badge & reuse reset"):
+    ], "PPCartTableCell.m localized variant, legacy summary and reuse reset"):
         failures += 1
 
     # 5. Check PPOrderDetailsMissionControlBridge.m

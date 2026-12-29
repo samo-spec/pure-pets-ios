@@ -495,7 +495,7 @@ static NSString *PPDeliveryLine(NSArray<NSString *> *values, NSString *separator
         self.containerView.layer.borderWidth = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh ? 1 : 0;
         [self.containerView pp_setBorderColor:UIColor.separatorColor];
         self.iconPlateView.backgroundColor = UIColor.tertiarySystemFillColor;
-        self.iconView.tintColor = PPAddressPickerBrandColor();
+        self.iconView.tintColor = [UIColor colorNamed:@"AppPrimaryColor"] ?: PPAddressPickerBrandColor();
         self.statusDotView.hidden = YES;
         self.hintLabel.textColor = PPAddressPickerSecondaryTextColor();
         self.addressLabel.textColor = PPAddressPickerPrimaryTextColor();
