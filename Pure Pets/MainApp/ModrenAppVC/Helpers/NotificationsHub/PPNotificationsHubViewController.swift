@@ -53,7 +53,7 @@ enum PPNotificationsHubTab: Int, CaseIterable {
 
 @MainActor
 final class PPNotificationsHubModel: ObservableObject {
-    @Published var selectedTab: PPNotificationsHubTab = .chats
+    @Published var selectedTab: PPNotificationsHubTab = .notifications
     @Published var bottomClearance: CGFloat = PPHubMetrics.listBaseBottomInset
     /// Bumped on language change so every `PPHubText(...)` call re-resolves.
     @Published private(set) var languageRevision: Int = 0
@@ -124,7 +124,11 @@ final class PPNotificationsHubModel: ObservableObject {
     func select(_ tab: PPNotificationsHubTab) {
         selectedTab = tab
         if tab == .notifications {
-            inboxStore.reloadNotifications()
+            if inboxStore.hasActivated {
+                inboxStore.reloadNotifications()
+            } else {
+                inboxStore.activate()
+            }
         }
     }
 

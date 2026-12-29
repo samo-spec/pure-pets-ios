@@ -73,15 +73,31 @@ class HomePureLensContract(unittest.TestCase):
 
     def test_split_focus_uses_one_crop_and_a_logical_shutter(self):
         for cue in ("if showsPortrait", "HomeLensSplitFocus(", "HomeLensFocusBrackets()",
-                    "HomeLensEyeReticle()", r".environment(\.layoutDirection, .leftToRight)",
+                    "HomeLensSplitHighlight(", r".environment(\.layoutDirection, .leftToRight)",
                     "photo.offset(x: delta)", "photo.offset(x: -delta)", "ticks(unit: unit)",
                     "contactX", "shutterInk"):
             self.assertIn(cue, self.card)
-        split_stage = self.card.split("private struct HomeLensSplitFocus: View {", 1)[1].split("private struct HomeLensEyeReticle:", 1)[0]
+        split_stage = self.card.split("private struct HomeLensSplitFocus: View {", 1)[1].split("private struct HomeLensSplitHighlight:", 1)[0]
         self.assertNotIn("GeometryReader", split_stage)
         self.assertNotIn("View, Animatable", self.card)
         self.assertEqual(self.card.count('Image(decorative: "homeLensFalcon")'), 1)
         self.assertNotIn(".lineLimit(1)", self.card)
+        for cue in ("7 * focusPulse", "1 + 0.035 * focusPulse", "1 + 0.16 * focusPulse",
+                    "UnitPoint(x: 0.5, y: 122.0 / 428.0)",
+                    "height: 21 * unit).offset(y: axis - 18 * unit)",
+                    "height: 20 * unit).offset(y: axis + 3 * unit)"):
+            self.assertIn(cue, split_stage)
+        self.assertIn("min(1, abs(displacement) / 4)", self.card)
+        for obsolete in ("HomeLensEyeReticle", "beamOpacity", "lockPulse", "scanRightEye"):
+            self.assertNotIn(obsolete, self.card)
+
+    def test_horizontal_scrub_does_not_depend_on_the_scroll_tracking_phase(self):
+        gesture = self.card.split(".updating($horizontalDrag)", 1)[1].split(".onChange", 1)[0]
+        self.assertNotIn("!scrollActive", gesture)
+        self.assertIn("abs(drag.width) > max(12, abs(drag.height) * 1.25)", gesture)
+        self.assertIn("4.25 * travel", self.card)
+        self.assertIn("width / 2 + 7 * travel * unit", self.card)
+        self.assertIn("wasDragging = true", self.card)
 
     def test_idle_refocus_repeats_without_activating_the_camera(self):
         tap = self.card.split("Button {", 1)[1].split("} label:", 1)[0]
@@ -90,15 +106,14 @@ class HomePureLensContract(unittest.TestCase):
         self.assertNotIn("Task.sleep", tap)
         self.assertIn("!wasDragging", tap)
         focus = self.card.split("private func playFocus()", 1)[1].split("private func waitForFocus", 1)[0]
-        for phase_pose in ("pose = .scanRightEye", "pose = .scanLeftEye", "pose = .lockedConfirm"):
-            self.assertIn(phase_pose, focus)
-        loop = focus.split("while !Task.isCancelled && liveOpticsActive && !lowPowerMode", 1)[1]
-        self.assertIn("if !hasAcquiredFocus", focus)
-        self.assertIn("pose = .microTrack(polarity: directionPolarity)", loop)
-        self.assertIn("pose = .microLock", loop)
-        self.assertLess(loop.index("pose = .microTrack(polarity: directionPolarity)"), loop.index("pose = .microLock"))
-        self.assertLess(loop.index("pose = .microLock"), loop.index("pose = .rest"))
-        self.assertLess(loop.index("pose = .rest"), loop.index("await waitForFocus(1.55)"))
+        intro, loop = focus.split("while !Task.isCancelled && liveOpticsActive", 1)
+        self.assertIn("guard await waitForFocus(0.14)", intro)
+        phases = ("duration: 0.38", "focusPulse = 1", "await waitForFocus(0.38)",
+                  "response: 0.56, dampingFraction: 0.84", "focusPulse = 0",
+                  "await waitForFocus(0.62)", "await waitForFocus(2.0)")
+        offsets = [loop.index(phase) for phase in phases]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertEqual(loop.count("await waitForFocus("), 3)
         self.assertNotIn("impactOccurred", focus)
         self.assertIn("settleWithoutAnimation()", self.card)
         self.assertIn("try await Task.sleep", self.card)
@@ -116,10 +131,11 @@ class HomePureLensContract(unittest.TestCase):
         self.assertIn("applicationActive = false", pause)
         self.assertNotIn("== .background", pause)
 
-    def test_focus_confirmation_completes_before_low_power_pause(self):
+    def test_focus_returns_to_rest_before_low_power_pause(self):
         focus = self.card.split("private func playFocus()", 1)[1].split("private func waitForFocus", 1)[0]
-        self.assertLess(focus.index("pose = .lockedConfirm"), focus.index("pose = .rest"))
-        self.assertLess(focus.index("pose = .rest"), focus.index("hasAcquiredFocus = true"))
+        self.assertLess(focus.index("focusPulse = 0"), focus.index("await waitForFocus(0.62)"))
+        self.assertLess(focus.index("await waitForFocus(0.62)"), focus.index("hasAcquiredFocus = true"))
+        self.assertIn("guard !lowPowerMode, await waitForFocus(2.0)", focus)
         shutter = self.card.split("private var cameraAction: some View", 1)[1].split("private var shutterInk", 1)[0]
         self.assertIn(".frame(width: diameter, height: diameter)", shutter)
         self.assertIn(".scaleEffect(", shutter)
@@ -160,7 +176,7 @@ class HomePureLensContract(unittest.TestCase):
         self.assertIn("settleWithoutAnimation()", task)
         self.assertIn("await playFocus()", task)
         focus = self.card.split("private func playFocus()", 1)[1].split("private func waitForFocus", 1)[0]
-        self.assertLess(focus.index("guard await waitForFocus("), focus.index("pose = .scanRightEye"))
+        self.assertLess(focus.index("guard await waitForFocus("), focus.index("focusPulse = 1"))
         self.assertNotIn("onMotionSettled", focus)
 
 

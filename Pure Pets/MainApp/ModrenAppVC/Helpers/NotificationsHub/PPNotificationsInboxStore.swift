@@ -49,7 +49,7 @@ final class PPNotificationsInboxStore: ObservableObject {
     private var pendingRevealFallbackTask: Task<Void, Never>?
     private var recentlyRevealedClearTasks: [String: Task<Void, Never>] = [:]
     private var refreshContinuations: [CheckedContinuation<Void, Never>] = []
-    private var hasActivated = false
+    private(set) var hasActivated = false
 
     private var PPHubLocale: Locale {
         Locale(identifier: Language.isRTL() ? "ar" : "en")

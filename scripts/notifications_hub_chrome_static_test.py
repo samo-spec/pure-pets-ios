@@ -8,6 +8,7 @@ tabs = (hub_dir / "PPHubTopTabsView.swift").read_text()
 chats = (root / "Pure Pets/MainApp/NewChats/UserChatsViewController.m").read_text()
 
 assert "private func communicationHeader(width:" in hub and "boundedHeader(in:" in hub
+assert "@Published var selectedTab: PPNotificationsHubTab = .notifications" in hub
 assert "LinearGradient" not in tabs and ".shadow(" not in tabs.partition("private func selection(")[0]
 assert "@ScaledMetric" in tabs and "if stacked" in tabs and "VStack" in tabs
 assert "dynamicTypeSize.isAccessibilitySize" in hub

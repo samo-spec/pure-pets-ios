@@ -3726,6 +3726,26 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         return style == .dohaWalk || !signedIn ? .allCategoriesPortrait : nil
     }
 
+    private func allCategoriesShopArtwork(side: CGFloat) -> some View {
+        // Stagger the two portraits so the cat's ears clear the dog's eyes.
+        func pet(_ art: HomeHeroPetArt, width: CGFloat) -> some View {
+            Image(decorative: art.fallbackAsset)
+                .resizable()
+                .scaledToFit()
+                .frame(width: width)
+                .scaleEffect(x: direction == .rightToLeft ? 1 : -1, y: 1)
+        }
+
+        return pet(.dog, width: side * 0.94)
+            .frame(width: side, height: side, alignment: .bottomLeading)
+            .overlay(alignment: .bottomTrailing) {
+                pet(.cat, width: side * 0.72)
+                    .padding(.trailing, -PPSpace.xs)
+            }
+            .offset(y: PPSpace.xs)
+            .clipped()
+    }
+
     @ViewBuilder
     private var primaryAction: some View {
         let action = plan.primary
@@ -4046,6 +4066,8 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                             .padding(.bottom, PPSpace.md)
                     } else if let art = petArt {
                         portrait(art, width: width)
+                    } else if style == .shopWindow && discoveryCategoryID == nil {
+                        allCategoriesShopArtwork(side: width)
                     } else {
                         PPProviderSpotlightArtwork(asset: nil)
                             .frame(width: width, height: width * 0.72)
