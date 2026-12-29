@@ -18,7 +18,6 @@
 #import "CountryModel.h"
 #import "PPS.h"
 #import "CartManager.h"
-#import "PPBackgroundView.h"
 #import <Pure_Pets-Swift.h>
 #import "PPOrderSupportComposerViewController.h"
 #import "PPAlertHelper.h"
@@ -144,8 +143,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 @property (nonatomic, strong) UIButton *searchToggleButton;
 @property (nonatomic, strong) UIButton *heroSupportButton;
 @property (nonatomic, assign) BOOL searchExpanded;
-@property (nonatomic, strong) PPBackgroundView *ambientGlassBackground;
-@property (nonatomic, strong) PPWorldGlassBackgroundHostingController *worldGlassBackgroundController;
 @property (nonatomic, strong) UILabel *heroEyebrowLabel;
 @property (nonatomic, strong) UILabel *heroTitleLabel;
 @property (nonatomic, strong) UILabel *heroSubtitleLabel;
@@ -199,7 +196,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 @property (nonatomic, strong) NSNumberFormatter *orderAmountFormatter;
 @property (nonatomic, copy, nullable) dispatch_block_t loadingTimeoutBlock;
 @property (nonatomic, copy, nullable) NSString *lastFetchErrorMessage;
-@property (nonatomic, copy, nullable) NSString *renderedAccentFilterKey;
 @property (nonatomic, assign) BOOL orderHistorySnapshotFromCache;
 
 @end
@@ -226,7 +222,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
-    self.worldGlassBackgroundController.isFaded = YES;
     [self pp_applyNavigationPresentationForCurrentContextAnimated:animated];
     [self pp_publishOrderHistorySnapshot];
 }
@@ -235,8 +230,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 {
     [super viewWillDisappear:animated];
     [self pp_restoreNavigationBarPresentationIfNeededAnimated:animated];
-    self.worldGlassBackgroundController.isFaded = YES;
-    [self.ambientGlassBackground stopAnimations];
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -246,9 +239,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         return;
     }
     [self pp_runHeroEntranceIfNeeded];
-    if (!UIAccessibilityIsReduceMotionEnabled()) {
-        [self.ambientGlassBackground startAnimations];
-    }
 }
 
 - (void)viewDidLayoutSubviews
@@ -266,7 +256,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         self.authStateListenerHandle = nil;
     }
     [self stopOrdersRealtimeListener];
-    [self.ambientGlassBackground stopAnimations];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
@@ -274,11 +263,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     [super traitCollectionDidChange:previousTraitCollection];
     if (self.orderHistorySurfaceController) {
         return;
-    }
-    [self.ambientGlassBackground stopAnimations];
-    [self.ambientGlassBackground reapplyPalette];
-    if (self.view.window && !UIAccessibilityIsReduceMotionEnabled()) {
-        [self.ambientGlassBackground startAnimations];
     }
     [self pp_applyHeroSurfaceWithAccent:[self pp_currentHeroAccentColor]];
 }
@@ -288,10 +272,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     if (self.orderHistorySurfaceController) {
         return;
     }
-    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-    self.ambientGlassBackground.PPHeroApexUseShimmer = !reduceMotion;
-    [self.ambientGlassBackground stopAnimations];
-    if (reduceMotion) {
+    if (UIAccessibilityIsReduceMotionEnabled()) {
         NSArray<UIView *> *heroViews = @[
             self.heroCard,
             self.heroEyebrowLabel,
@@ -322,8 +303,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
                 [(OrderCell *)visibleCell playEntranceWithOrdinal:0 animated:NO];
             }
         }
-    } else if (self.view.window) {
-        [self.ambientGlassBackground startAnimations];
     }
 }
 
@@ -354,7 +333,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     self.orderAmountFormatter.minimumFractionDigits = 2;
     self.orderAmountFormatter.maximumFractionDigits = 2;
     self.orderAmountFormatter.usesGroupingSeparator = YES;
-    self.view.backgroundColor = AppBackgroundClr;
+    self.view.backgroundColor = UIColor.ppElevatedSurface;
     [self emptyViewConfiger];
 }
 
@@ -457,8 +436,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         [self pp_installOrderHistorySurface];
         return;
     }
-
-    [self setupBackdrop];
 
     UITableViewStyle tableStyle = UITableViewStyleGrouped;
     if (@available(iOS 13.0, *)) {
@@ -573,7 +550,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     if (self.orderHistorySurfaceController) {
         return;
     }
-    self.ambientGlassBackground.frame = self.view.bounds;
     self.tableView.frame = self.view.bounds;
     [self layoutHeroHeader];
     [self pp_applyPremiumBottomContentInset];
@@ -599,63 +575,26 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     self.tableView.scrollIndicatorInsets = indicatorInset;
 }
 
-- (void)setupBackdrop
-{
-    if (@available(iOS 15.0, *)) {
-        self.worldGlassBackgroundController =
-            [[PPWorldGlassBackgroundHostingController alloc] initWithIsFaded:NO];
-        [self.worldGlassBackgroundController attachTo:self];
-        return;
-    }
-
-    PPBackgroundView *background = [[PPBackgroundView alloc] initWithFrame:self.view.bounds];
-    background.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    background.userInteractionEnabled = NO;
-    background.accentStyle = PPHeroGlassAccentStyleFullScreenPage;
-    background.PPHeroApexUseUnderFingerMotion = NO;
-    background.PPHeroApexUseShimmer = !UIAccessibilityIsReduceMotionEnabled();
-    [self.view addSubview:background];
-    self.ambientGlassBackground = background;
-}
-
 - (void)setupHeroHeader
 {
-    // Passthrough container initialization to prevent empty spaces from blocking touches
+    // Keep the inset linen-colored and the fabric stationary during the content entrance.
     self.headerContainer = [[PPPassThroughHeaderContainer alloc] initWithFrame:CGRectZero];
-    self.headerContainer.backgroundColor = UIColor.clearColor;
+    self.headerContainer.backgroundColor = PPStitchedHero.linen;
+    self.heroFillView = [PPStitchedHero compactFabricView];
+    self.heroFillView.backgroundColor = UIColor.ppElevatedSurface;
+    self.heroFillView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [self.headerContainer addSubview:self.heroFillView];
 
-    // Hero Card Shadow Container
     self.heroCard = [[UIView alloc] initWithFrame:CGRectZero];
     self.heroCard.backgroundColor = UIColor.clearColor;
     self.heroCard.isAccessibilityElement = NO;
-    self.heroCard.layer.cornerRadius = PPCornerCard + 2.0;
-    self.heroCard.layer.masksToBounds = NO;
-    [self.heroCard pp_setShadowColor:[UIColor.blackColor colorWithAlphaComponent:0.22]];
-    self.heroCard.layer.shadowOpacity = 0.04;
-    self.heroCard.layer.shadowRadius = 14.0;
-    self.heroCard.layer.shadowOffset = CGSizeMake(0.0, 7.0);
-    if (@available(iOS 13.0, *)) {
-        self.heroCard.layer.cornerCurve = kCACornerCurveContinuous;
-    }
     [self.headerContainer addSubview:self.heroCard];
 
-    // Card Surface View (Continuous corners)
     self.heroSurfaceView = [[UIView alloc] initWithFrame:CGRectZero];
-    self.heroSurfaceView.layer.cornerRadius = PPCornerCard + 2.0;
     self.heroSurfaceView.layer.masksToBounds = YES;
     self.heroSurfaceView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    if (@available(iOS 13.0, *)) {
-        self.heroSurfaceView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
     [self.heroCard addSubview:self.heroSurfaceView];
 
-    // One calm ledger surface. Brand color is reserved for state and actions.
-    self.heroFillView = [[UIView alloc] initWithFrame:CGRectZero];
-    self.heroFillView.userInteractionEnabled = NO;
-    self.heroFillView.clipsToBounds = YES;
-    [self.heroSurfaceView addSubview:self.heroFillView];
-
-    // Search Toggle Button (replaces trail icon)
     self.searchToggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.searchToggleButton.layer.cornerRadius = 22.0;
     self.searchToggleButton.clipsToBounds = YES;
@@ -676,10 +615,17 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     }
     [self pp_updateSearchTogglePresentation];
 
-    self.heroSupportButton = [PPButtonHelper pp_buttonWithTitleForBar:nil
-                                                            imageName:@"headphones.dots"
-                                                               target:self
-                                                               action:@selector(contactSupportTapped)];
+    // Keep the bar button appearance without its fixed 40-point navigation constraints.
+    self.heroSupportButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImage *supportIcon = [UIImage systemImageNamed:@"headphones.dots"] ?: [UIImage systemImageNamed:@"headphones"];
+    [self.heroSupportButton setImage:supportIcon forState:UIControlStateNormal];
+    UIImageSymbolConfiguration *supportSymbol = [UIImageSymbolConfiguration configurationWithPointSize:20.0
+                                                                                                 weight:UIImageSymbolWeightRegular];
+    [self.heroSupportButton setPreferredSymbolConfiguration:supportSymbol forImageInState:UIControlStateNormal];
+    self.heroSupportButton.tintColor = AppPrimaryClr;
+    self.heroSupportButton.backgroundColor = AppBackgroundClrShiner;
+    PPApplyContinuousCorners(self.heroSupportButton, PPCornerSmall);
+    [self.heroSupportButton addTarget:self action:@selector(contactSupportTapped) forControlEvents:UIControlEventTouchUpInside];
     self.heroSupportButton.accessibilityLabel = kLang(@"Support");
     self.heroSupportButton.accessibilityTraits = UIAccessibilityTraitButton;
     [self.heroSurfaceView addSubview:self.heroSupportButton];
@@ -715,7 +661,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
     // A single journey strip replaces the previous nested dashboard card.
     self.summaryPanel = [[UIView alloc] initWithFrame:CGRectZero];
-    self.summaryPanel.backgroundColor = AppBackgroundClr;
+    self.summaryPanel.backgroundColor = UIColor.ppElevatedSurface;
     self.summaryPanel.layer.cornerRadius = PPCorner16;
     self.summaryPanel.layer.masksToBounds = YES;
     self.summaryPanel.isAccessibilityElement = YES;
@@ -784,7 +730,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 - (void)layoutHeroHeader
 {
     CGFloat width = CGRectGetWidth(self.view.bounds);
-    CGFloat safeTop = MAX(self.view.safeAreaInsets.top, PPStatusBarHeight) + PPSpaceSM;
+    CGFloat safeTop = MAX(self.view.safeAreaInsets.top, PPStatusBarHeight);
     BOOL isRTL = ([Language languageVal] == 1);
     BOOL showsHeroSupport = [self pp_isPresentedAsRootTab];
     UIContentSizeCategory contentSizeCategory = self.traitCollection.preferredContentSizeCategory;
@@ -793,15 +739,15 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         || [contentSizeCategory isEqualToString:UIContentSizeCategoryExtraExtraExtraLarge];
     self.heroTitleLabel.numberOfLines = usesAccessibilityLayout ? 0 : 2;
     self.heroSubtitleLabel.numberOfLines = usesAccessibilityLayout ? 0 : 2;
-    CGFloat horizontalMargin = PPSpaceBase;
-    CGFloat cardWidth = MIN(MAX(0.0, width - (horizontalMargin * 2.0)), 720.0);
+    CGFloat horizontalMargin = MAX(self.view.safeAreaInsets.left, self.view.safeAreaInsets.right);
+    CGFloat cardWidth = MIN(MAX(0.0, width - (horizontalMargin * 2.0)), PPStitchedHero.contentWidth);
     CGFloat cardX = floor((width - cardWidth) * 0.5);
     CGFloat padding = PPSpaceLG;
     CGFloat contentWidth = MAX(0.0, cardWidth - (padding * 2.0));
 
-    self.headerContainer.frame = CGRectMake(0.0, 0.0, width, 1.0);
-
-    CGFloat actionWidth = 44.0 + (showsHeroSupport ? 52.0 : 0.0);
+    CGFloat actionSide = PPTouchTargetMin;
+    CGFloat actionStep = actionSide + PPSpaceSM;
+    CGFloat actionWidth = actionSide + (showsHeroSupport ? actionStep : 0.0);
     CGFloat textX = padding;
     CGFloat textWidth = MAX(0.0, contentWidth - actionWidth - PPSpaceMD);
     if (isRTL) {
@@ -812,14 +758,12 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         textWidth = contentWidth;
     }
 
-    CGFloat toggleX = isRTL ? padding : cardWidth - padding - 44.0;
-    self.searchToggleButton.frame = CGRectMake(toggleX, PPSpaceBase, 44.0, 44.0);
+    CGFloat toggleX = isRTL ? padding : cardWidth - padding - actionSide;
+    self.searchToggleButton.frame = CGRectMake(toggleX, PPSpaceBase, actionSide, actionSide);
 
     self.heroSupportButton.hidden = !showsHeroSupport;
-    self.heroSupportButton.frame = CGRectMake(isRTL ? padding + 52.0 : toggleX - 52.0,
-                                              PPSpaceBase,
-                                              44.0,
-                                              44.0);
+    self.heroSupportButton.frame = CGRectMake(isRTL ? padding + actionStep : toggleX - actionStep,
+                                              PPSpaceBase, actionSide, actionSide);
 
     CGFloat eyebrowWidth = usesAccessibilityLayout
         ? MAX(0.0, contentWidth - actionWidth - PPSpaceMD)
@@ -1040,11 +984,11 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
     CGFloat finalHeroHeight;
     if (self.searchExpanded) {
-        finalHeroHeight = CGRectGetMaxY(self.filterSummaryLabel.frame) + PPSpaceBase;
+        finalHeroHeight = CGRectGetMaxY(self.filterSummaryLabel.frame) + PPStitchedHero.bottomPadding;
         self.searchView.alpha = 1.0;
         self.filterSummaryLabel.alpha = 1.0;
     } else {
-        finalHeroHeight = CGRectGetMaxY(self.summaryPanel.frame) + PPSpaceBase;
+        finalHeroHeight = CGRectGetMaxY(self.summaryPanel.frame) + PPStitchedHero.bottomPadding;
         self.searchView.alpha = 0.0;
         self.filterSummaryLabel.alpha = 0.0;
     }
@@ -1052,16 +996,10 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
     self.heroCard.frame = CGRectMake(cardX, safeTop, cardWidth, finalHeroHeight);
     self.heroSurfaceView.frame = self.heroCard.bounds;
-    self.heroFillView.frame = self.heroSurfaceView.bounds;
-
-    self.headerContainer.frame = CGRectMake(0.0,
-                                            0.0,
-                                            width,
-                                            CGRectGetMaxY(self.heroCard.frame) + PPSpaceSM);
+    self.heroFillView.frame = CGRectMake(0.0, safeTop, width, finalHeroHeight);
+    self.headerContainer.frame = CGRectMake(0.0, 0.0, width, safeTop + finalHeroHeight);
     self.fixedHeaderHeight = CGRectGetHeight(self.headerContainer.bounds);
 
-    self.heroCard.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.heroCard.bounds
-                                                                cornerRadius:self.heroCard.layer.cornerRadius].CGPath;
     [self.view bringSubviewToFront:self.headerContainer];
 }
 
@@ -1072,6 +1010,10 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     NSTextAlignment trailingAlignment = isRTL ? NSTextAlignmentLeft : NSTextAlignmentRight;
 
     self.heroSurfaceView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    if (self.heroFillView.semanticContentAttribute != self.heroSurfaceView.semanticContentAttribute) {
+        self.heroFillView.semanticContentAttribute = self.heroSurfaceView.semanticContentAttribute;
+        [self.heroFillView setNeedsDisplay];
+    }
     self.heroEyebrowLabel.textAlignment = leadingAlignment;
     self.heroTitleLabel.textAlignment = leadingAlignment;
     self.heroSubtitleLabel.textAlignment = leadingAlignment;
@@ -1158,16 +1100,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
     }
 
-    UIColor *surfaceColor = AppCardColor ?: UIColor.systemBackgroundColor;
-    self.heroFillView.backgroundColor = surfaceColor;
-    self.summaryPanel.backgroundColor = [AppBackgroundClr colorWithAlphaComponent:isDark ? 0.72 : 0.82];
-    self.heroCard.layer.cornerRadius = PPCornerCard + 2.0;
-    self.heroCard.layer.borderWidth = 0.0;
-    self.heroCard.layer.masksToBounds = NO;
-    self.heroCard.layer.shadowOpacity = isDark ? 0.13 : 0.035;
-    self.heroCard.layer.shadowRadius = isDark ? 14.0 : 12.0;
-    self.heroCard.layer.shadowOffset = CGSizeMake(0.0, isDark ? 7.0 : 5.0);
-
     self.searchToggleButton.backgroundColor = [resolvedAccent colorWithAlphaComponent:isDark ? 0.18 : 0.105];
     [self.searchToggleButton pp_setBorderColor:[resolvedAccent colorWithAlphaComponent:isDark ? 0.22 : 0.18]];
     self.searchToggleButton.tintColor = resolvedAccent;
@@ -1178,18 +1110,8 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         self.searchToggleButton.configuration = configuration;
     }
 
-    self.heroSurfaceView.layer.borderWidth = 0.0;
-
-    self.summaryPanel.layer.borderWidth = 0.0;
     self.searchView.strokeColor = [resolvedAccent colorWithAlphaComponent:isDark ? 0.22 : 0.14];
-    self.searchView.backgroundColor = [surfaceColor colorWithAlphaComponent:1.0];
-
-    NSString *accentKey = self.selectedStatusFilterKey ?: kOrderHistoryFilterAll;
-    if (![self.renderedAccentFilterKey isEqualToString:accentKey]) {
-        self.renderedAccentFilterKey = accentKey;
-        self.ambientGlassBackground.accentColorOverride = resolvedAccent;
-        [self.ambientGlassBackground reapplyPalette];
-    }
+    self.searchView.backgroundColor = UIColor.ppElevatedSurface;
 
     self.summaryDividerView.backgroundColor = [UIColor.separatorColor colorWithAlphaComponent:isDark ? 0.34 : 0.45];
     self.initialLoader.color = resolvedAccent;
@@ -1199,18 +1121,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 - (void)pp_updateSearchTogglePresentation
 {
     NSString *symbolName = self.searchExpanded ? @"xmark" : @"magnifyingglass";
-    UIImage *image = nil;
-    if (@available(iOS 13.0, *)) {
-        image = [UIImage systemImageNamed:symbolName];
-    }
-
-    if (@available(iOS 26.0, *)) {
-        UIButtonConfiguration *configuration = self.searchToggleButton.configuration;
-        configuration.image = image;
-        self.searchToggleButton.configuration = configuration;
-    } else {
-        [self.searchToggleButton setImage:image forState:UIControlStateNormal];
-    }
+    [self.searchToggleButton setImage:[UIImage systemImageNamed:symbolName] forState:UIControlStateNormal];
 
     self.searchToggleButton.accessibilityLabel = self.searchExpanded
         ? kLang(@"order_history_search_close")

@@ -24,7 +24,7 @@ import FirebaseFirestore
                            blue: CGFloat(hex & 255) / 255, alpha: 1)
         }
     }
-    static let canvas = adaptive(0xFAF5EE, 0x1D1916)
+    static let canvas = UIColor.ppElevatedSurface
     static let card = adaptive(0xFFFFFF, 0x302622)
     static let honey = adaptive(0xFFE7B7, 0x563527)
     static let thread = adaptive(0x80501B, 0xFFCF9C)
@@ -35,7 +35,6 @@ import FirebaseFirestore
 // MARK: - Metrics
 
 enum PPHubMetrics {
-    static let titleInset: CGFloat = 19
     static let trackInset: CGFloat = 14
     static let symbolSize: CGFloat = 19
     static let selectionDuration: Double = 0.22

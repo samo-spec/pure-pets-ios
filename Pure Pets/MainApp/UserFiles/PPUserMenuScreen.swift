@@ -15,6 +15,8 @@ import UserNotifications
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 public enum PPUserMenuFont {
+    static let blackFace = "Beiruti-Black"
+
     public static func bold(size: CGFloat, relativeTo textStyle: Font.TextStyle = .body) -> Font {
         .custom("Beiruti-Bold", size: size, relativeTo: textStyle)
     }
@@ -25,7 +27,7 @@ public enum PPUserMenuFont {
         .custom("Beiruti-Regular", size: size, relativeTo: textStyle)
     }
     public static func black(size: CGFloat, relativeTo textStyle: Font.TextStyle = .body) -> Font {
-        .custom("Beiruti-Black", size: size, relativeTo: textStyle)
+        .custom(blackFace, size: size, relativeTo: textStyle)
     }
 }
 
@@ -275,6 +277,12 @@ private struct PPMenuActionTrayCellPressStyle: ButtonStyle {
 // MARK: - 5. SHARED COMPONENTS
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+private struct PPMenuAvatarFallback: View {
+    var body: some View {
+        Image(decorative: "UserAvatarBerry").resizable().scaledToFill()
+    }
+}
+
 /// Account portrait with a status ring and the offline Berry fallback.
 struct PPUserAvatarView: View {
     let url: URL?
@@ -307,12 +315,12 @@ struct PPUserAvatarView: View {
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
                         default:
-                            fallback
+                            PPMenuAvatarFallback()
                         }
                     }
                     .id(url)
                 } else {
-                    fallback
+                    PPMenuAvatarFallback()
                 }
             }
             .frame(width: size, height: size)
@@ -324,14 +332,6 @@ struct PPUserAvatarView: View {
                 .frame(width: max(10, size * 0.16), height: max(10, size * 0.16))
                 .overlay(Circle().stroke(Color.ppSurfaceElevated, lineWidth: 2))
                 .offset(x: size * 0.35, y: size * 0.35)
-        }
-    }
-
-    @ViewBuilder private var fallback: some View {
-        if isLoggedIn {
-            Image("UserAvatarBerry").resizable().scaledToFill()
-        } else {
-            Image(systemName: "person.crop.circle").resizable().scaledToFit().foregroundStyle(Color.ppTextSecondary)
         }
     }
 }
@@ -675,8 +675,71 @@ struct PPActivityMenuRow: View {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// MARK: - 6. DEDICATED IPHONE ARCHITECTURE (THUMB-ZONE)
+// MARK: - Stitched headers shared by the menu, order history and inbox
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+@objc(PPStitchedHero)
+final class PPStitchedHero: NSObject {
+    @objc static let contentWidth: CGFloat = 680
+    @objc static let titleSize: CGFloat = 26
+    @objc static let actionSide: CGFloat = 46
+    @objc static let topPadding: CGFloat = 6
+    @objc static let bottomPadding: CGFloat = 34
+    static var titleFont: Font { PPUserMenuFont.black(size: titleSize, relativeTo: .title2) }
+
+    @objc(titleFontWithSize:)
+    static func titleUIFont(size: CGFloat) -> UIFont {
+        UIFont(name: PPUserMenuFont.blackFace, size: size) ?? .systemFont(ofSize: size, weight: .black)
+    }
+
+    @MainActor @objc static var linen: UIColor { PPAccountStitchView.linen }
+    @MainActor @objc static var seamBottomInset: CGFloat { PPAccountStitchView.seamBottomInset }
+    @MainActor @objc static func compactFabricView() -> UIView { PPAccountStitchView(.compactFabric) }
+
+    @MainActor @objc(compactTransitionViewWithSheetColor:threadColor:)
+    static func compactTransitionView(sheetColor: UIColor, threadColor: UIColor) -> UIView {
+        PPAccountStitchView(.compactTransition(sheet: sheetColor, thread: threadColor))
+    }
+}
+
+extension View {
+    func ppCompactStitchedHero() -> some View {
+        ppStitchedHeroContent()
+            .background(PPMenuStitchArtwork(artwork: .compactFabric))
+    }
+
+    fileprivate func ppStitchedHeroContent() -> some View {
+        foregroundStyle(Color.ppTextPrimary)
+            .padding(.top, PPStitchedHero.topPadding)
+            .padding(.horizontal, PPSpace.lg)
+            .padding(.bottom, PPStitchedHero.bottomPadding)
+            .frame(maxWidth: PPStitchedHero.contentWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
+    }
+
+    func ppStitchedHeroAction(weight: Font.Weight = .medium) -> some View {
+        font(.system(size: 21, weight: weight))
+            .foregroundStyle(Color.ppTextPrimary)
+            .frame(width: PPStitchedHero.actionSide, height: PPStitchedHero.actionSide)
+            .background(Color.ppElevatedSurface, in: Circle())
+            .overlay(Circle().strokeBorder(Color.ppSeparator, lineWidth: 0.5))
+            .contentShape(Rectangle())
+    }
+}
+
+// Paint only the inset, outside the scroll viewport. The fabric hem stays on the header.
+struct PPStitchedStatusBar: View {
+    var body: some View {
+        GeometryReader { geometry in
+            let topInset = geometry.safeAreaInsets.top
+            Color(uiColor: PPStitchedHero.linen)
+                .frame(height: topInset)
+                .offset(y: -topInset)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
 
 private struct PPMenuStitchArtwork: UIViewRepresentable {
     let artwork: PPAccountStitchView.Artwork
@@ -687,37 +750,33 @@ private struct PPMenuStitchArtwork: UIViewRepresentable {
 
     func updateUIView(_ view: PPAccountStitchView, context: Context) {
         view.artwork = artwork
-        view.semanticContentAttribute = context.environment.layoutDirection == .rightToLeft
+        let direction: UISemanticContentAttribute = context.environment.layoutDirection == .rightToLeft
             ? .forceRightToLeft : .forceLeftToRight
+        if view.semanticContentAttribute != direction {
+            view.semanticContentAttribute = direction
+            view.setNeedsDisplay()
+        }
     }
 }
 
+// MARK: - Menu identity
+
 private struct PPStitchPortrait: View {
     @ObservedObject var state: PPUserMenuState
-
-    @ViewBuilder private var fallback: some View {
-        if state.isLoggedIn {
-            Image("UserAvatarBerry").resizable().scaledToFill()
-        } else {
-            Image(systemName: "person.crop.circle")
-                .font(.system(size: 46))
-                .foregroundStyle(Color.ppMenuPetsAccent)
-        }
-    }
 
     var body: some View {
         Group {
             if state.isLoggedIn, let url = state.avatarURL {
                 AppRemoteImage(url: url, displaySize: CGSize(width: 90, height: 90),
                                contentMode: .fill, showsRetryAction: false) {
-                    fallback
+                    PPMenuAvatarFallback()
                 } failurePlaceholder: {
-                    fallback
+                    PPMenuAvatarFallback()
                 }
                 .id(url)
                 .id(state.portraitRevision)
             } else {
-                fallback
+                PPMenuAvatarFallback()
             }
         }
         .frame(width: 90, height: 90)
@@ -789,7 +848,7 @@ private struct PPUserMenuIdentityHeader: View {
             VStack(alignment: .leading, spacing: PPSpace.base) {
                 HStack(spacing: PPSpace.sm) {
                     Text(loc("stitch_my_profile"))
-                        .font(PPUserMenuFont.black(size: 26, relativeTo: .title2))
+                        .font(PPStitchedHero.titleFont)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     if state.isLoading { ProgressView() }
@@ -801,10 +860,7 @@ private struct PPUserMenuIdentityHeader: View {
                     HStack(spacing: PPSpace.base) { account }
                 }
             }
-            .foregroundStyle(Color.ppTextPrimary)
-            .padding(.top, 6)
-            .padding(.horizontal, PPSpace.lg)
-            .padding(.bottom, 34)
+            .ppStitchedHeroContent()
             .background(PPMenuStitchArtwork(artwork: .fabric))
 
             heroActionTray
@@ -835,10 +891,7 @@ private struct PPUserMenuIdentityHeader: View {
             onAction(state.isLoggedIn ? .notificationsInbox : .login)
         } label: {
             Image(systemName: "bell")
-                .font(.system(size: 21, weight: .medium))
-                .frame(width: 46, height: 46)
-                .background(Color.ppElevatedSurface, in: Circle())
-                .overlay(Circle().strokeBorder(Color.ppSeparator, lineWidth: 0.5))
+                .ppStitchedHeroAction()
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
                         Text(count > 99 ? "99+" : "\(count)")
@@ -1186,20 +1239,10 @@ struct PPUserMenuPhoneView: View {
                 .padding(.horizontal, PPSpace.lg)
             }
             .padding(.bottom, 120)
-            .frame(maxWidth: 680)
+            .frame(maxWidth: PPStitchedHero.contentWidth)
             .frame(maxWidth: .infinity)
         }
-        .background {
-            // Draw the linen above the scroll viewport, behind the status bar.
-            GeometryReader { geometry in
-                let topInset = geometry.safeAreaInsets.top
-                Color(uiColor: PPAccountStitchView.linen)
-                    .frame(height: topInset)
-                    .offset(y: -topInset)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
+        .background(PPStitchedStatusBar())
         .background(Color.ppElevatedSurface.ignoresSafeArea())
     }
 

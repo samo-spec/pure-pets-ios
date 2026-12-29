@@ -756,13 +756,14 @@ private struct PPSellerProfileScreen: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Namespace private var identityTransition
     @State private var compactIdentity = false
     @State private var navigationFrame: CGRect = .zero
-    @State private var expandedStory = false
-    @State private var storyHeights: [Bool: CGFloat] = [:]
     @State private var catalogProjection = PPSellerProfileCatalogProjection()
+    @State private var shopfrontPanel: PPSellerShopfrontPanel?
+    @State private var afterPanelDismissal: (() -> Void)?
     @State private var searchText = ""
     @FocusState private var searchFocused: Bool
 
@@ -770,51 +771,61 @@ private struct PPSellerProfileScreen: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // Category identifiers scope inventory and copy. Every seller entry uses the same shopfront.
+    private var shop: PPSellerShopfrontPalette { .init(dark: colorScheme == .dark) }
+    private var searchingShop: Bool {
+        !store.catalog.records.isEmpty && (searchFocused || !query.isEmpty)
+    }
+
     var body: some View {
         GeometryReader { viewport in
-            ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: PPSpace.xl) {
-                    storefrontIdentity
-                    productsSection(width: min(viewport.size.width, 1080))
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    storefrontContent(in: viewport.size)
+                        .id("storefront.content")
                 }
-                .padding(.horizontal, PPSpace.base)
-                .padding(.top, PPSpace.lg)
-                .padding(.bottom, max(PPSpace.xxxl, store.bottomClearance + PPSpace.xl))
-                .frame(maxWidth: 1080)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .background {
-                    PPMarketplaceScrollActivityProbe(onChange: store.setStorefrontScrollActive)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                .coordinateSpace(name: "providerStorefrontScroll")
+                .modifier(PPSellerKeyboardDismissal())
+                .onChange(of: searchingShop) { searching in
+                    if !searching { compactIdentity = false }
+                    proxy.scrollTo("storefront.content", anchor: .top)
                 }
-            }
-            .coordinateSpace(name: "providerStorefrontScroll")
-            .modifier(PPSellerKeyboardDismissal())
-            .onPreferenceChange(PPSellerIdentityScrolledKey.self) { isScrolled in
-                // A lazy hero may leave the hierarchy far below the fold.
-                // Only an actual measurement can change the pinned identity.
-                guard let isScrolled, compactIdentity != isScrolled else { return }
-                withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88)) {
-                    compactIdentity = isScrolled
+                .onPreferenceChange(PPSellerIdentityScrolledKey.self) { isScrolled in
+                    // A lazy hero may leave the hierarchy far below the fold.
+                    // Only an actual measurement can change the pinned identity.
+                    guard let isScrolled, compactIdentity != isScrolled else { return }
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88)) {
+                        compactIdentity = isScrolled
+                    }
                 }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                topNavigationBar
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    topNavigationBar
+                }
             }
         }
         .onPreferenceChange(PPSellerNavigationFrameKey.self) { frame in
             guard !frame.isEmpty, navigationFrame != frame else { return }
             navigationFrame = frame
         }
-        .background(Color.ppBackground.ignoresSafeArea())
+        .background(shop.shelf.ignoresSafeArea())
         .sheet(isPresented: $store.showsRatingSheet) {
             PPSellerProfileRatingSheet(store: store)
                 .environment(\.locale, locale)
                 .environment(\.layoutDirection, layoutDirection)
         }
+        .sheet(item: $shopfrontPanel, onDismiss: {
+            let action = afterPanelDismissal
+            afterPanelDismissal = nil
+            action?()
+        }) { panel in
+            shopfrontDetails(panel)
+                .environment(\.locale, locale)
+                .environment(\.layoutDirection, layoutDirection)
+        }
         .onChange(of: store.catalogContextIdentity) { _ in
+            afterPanelDismissal = nil
+            shopfrontPanel = nil
             searchText = ""
-            expandedStory = false
             compactIdentity = false
             searchFocused = false
         }
@@ -828,47 +839,62 @@ private struct PPSellerProfileScreen: View {
         .accessibilityIdentifier("sellerProfileSwiftUIScreen")
     }
 
+    private func storefrontContent(in size: CGSize) -> some View {
+        let width = min(size.width, 1080)
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            if !searchingShop {
+                shopfrontIdentity(width: width)
+                    .frame(maxWidth: .infinity)
+                    .background(shop.hero.padding(.top, -size.height))
+            }
+            productsSection(width: width)
+        }
+        .padding(.bottom, max(PPSpace.xxxl, store.bottomClearance + PPSpace.xl))
+        .frame(maxWidth: .infinity, alignment: .center)
+        .background {
+            PPMarketplaceScrollActivityProbe(onChange: store.setStorefrontScrollActive)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
     // The identity moves into the navigation line when it leaves the viewport.
     // Native scrolling, interactive back and the shared floating cart retain ownership.
     private var topNavigationBar: some View {
         HStack(spacing: PPSpace.sm) {
             Button {
-                searchFocused = false
-                onBack()
+                if searchingShop {
+                    clearSearch()
+                } else {
+                    searchFocused = false
+                    onBack()
+                }
             } label: {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: 17, weight: .bold))
                     .frame(width: 44, height: 44)
-                    .ppNavigationControlSurface()
+                    .background { navigationControlBackground }
                     .contentShape(Rectangle())
             }
             .buttonStyle(PPSellerProfileScaleButtonStyle())
-            .accessibilityLabel(PPProviderStorefrontL10n.text("Back"))
+            .accessibilityLabel(PPProviderStorefrontL10n.text(searchingShop ? "storefront_clear_search" : "Back"))
             .accessibilityIdentifier("storefront.back")
 
-            PPSellerProfileSmartTitle(
-                store: store,
-                isCompact: compactIdentity,
-                namespace: identityTransition,
-                dynamicTypeSize: dynamicTypeSize,
-                onMessage: {
-                    searchFocused = false
-                    onMessage()
-                }
-            )
+            shopfrontNavigationTitle
 
             PPSellerProfileCartButton(cartState: store.cartState) {
                 searchFocused = false
                 PPAccessoryViewerLegacyBridge.playSelectionFeedback()
                 onCart()
             }
+            .background { navigationControlBackground }
         }
-        .foregroundStyle(Color.ppTextPrimary)
-        .padding(.horizontal, PPSpace.md)
+        .foregroundStyle(shop.title)
+        .padding(.horizontal, PPSpace.lg)
         .padding(.vertical, PPSpace.xs)
         .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
-        .background(Color.ppBackground.ignoresSafeArea(edges: .top))
+        .background(shop.hero.ignoresSafeArea(edges: .top))
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(
@@ -879,203 +905,108 @@ private struct PPSellerProfileScreen: View {
         }
         .overlay(alignment: .bottom) {
             Rectangle()
-                .fill(Color(uiColor: .separator).opacity(compactIdentity ? (contrast == .increased ? 1 : 0.35) : 0))
+                .fill(Color(uiColor: .separator).opacity(compactIdentity || searchingShop ? (contrast == .increased ? 1 : 0.35) : 0))
                 .frame(height: 0.5)
                 .allowsHitTesting(false)
         }
     }
 
-    private var storefrontIdentity: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: PPSpace.md) {
-                    sellerPortrait
-                    identityCopy
-                }
-            } else {
-                HStack(alignment: .top, spacing: PPSpace.base) {
-                    sellerPortrait
-                    identityCopy
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+    private var navigationControlBackground: some View {
+        Circle().fill(shop.navigation)
+            .overlay(Circle().strokeBorder(shop.caption.opacity(contrast == .increased ? 1 : 0)))
+    }
 
-            if !store.sellerAbout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(isolated(store.sellerAbout))
-                        .font(.custom("Beiruti-Regular", size: 16, relativeTo: .body))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(expandedStory || dynamicTypeSize.isAccessibilitySize ? nil : 3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .overlay(alignment: .topLeading) {
-                            // Measure the real font and width rather than
-                            // guessing truncation from a character count.
-                            ZStack(alignment: .topLeading) {
-                                storyMeasurement(expanded: false)
-                                storyMeasurement(expanded: true)
-                            }
-                            .hidden()
-                            .allowsHitTesting(false)
+    private var shopfrontNavigationTitle: some View {
+        let compact = compactIdentity || searchingShop
+        let title = store.isPharmacyStorefront ? store.categoryTitle : PPProviderStorefrontL10n.text("storefront_shop_title")
+        return HStack(spacing: PPSpace.sm) {
+            Button {
+                searchFocused = false
+                shopfrontPanel = .about
+            } label: {
+                if compact {
+                    HStack(spacing: 5) {
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            AppRemoteImage(
+                                urlString: store.sellerAvatarURL,
+                                displaySize: CGSize(width: 32, height: 32),
+                                contentMode: .fill,
+                                showsRetryAction: false,
+                                placeholder: { PPPeekabooAvatar(name: store.sellerDisplayName) },
+                                failurePlaceholder: { portraitFallback }
+                            )
+                            .frame(width: 32, height: 32)
+                            .clipShape(Circle())
+                            .id("storefront-provider-avatar-\(store.sellerID)")
                             .accessibilityHidden(true)
                         }
-                    if !dynamicTypeSize.isAccessibilitySize,
-                       (storyHeights[true] ?? 0) > (storyHeights[false] ?? 0) + 1 {
-                        Button {
-                            withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.9)) {
-                                expandedStory.toggle()
-                            }
-                        } label: {
-                            Label(PPProviderStorefrontL10n.text(expandedStory ? "storefront_story_less" : "storefront_story_more"),
-                                  systemImage: expandedStory ? "minus" : "plus")
-                                .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
-                                .frame(minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
+                        Text(isolated(store.sellerDisplayName))
+                            .font(shopFont(17, style: .headline, weight: .bold))
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .matchedGeometryEffect(id: "storefront-provider-name-\(store.sellerID)",
+                                                   in: identityTransition, properties: .position)
+                        if store.sellerIsVerified {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundStyle(Color.ppSuccess)
+                                .accessibilityLabel(PPProviderStorefrontL10n.text("storefront_verified_provider"))
                         }
-                        .buttonStyle(PPSellerProfileScaleButtonStyle())
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .accessibilityValue(PPProviderStorefrontL10n.text(expandedStory ? "storefront_expanded" : "storefront_collapsed"))
                     }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .accessibilityIdentifier("storefront.smartTitle")
+                } else {
+                    Text(title)
+                        .font(shopFont(19, style: .headline, weight: .bold))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .multilineTextAlignment(.center)
+                        .matchedGeometryEffect(id: "storefront-provider-name-\(store.sellerID)",
+                                               in: identityTransition, properties: .position)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .accessibilityIdentifier("storefront.navigationTitle")
                 }
-                .onPreferenceChange(PPSellerStoryHeightsKey.self) { heights in
-                    guard heights != storyHeights else { return }
-                    storyHeights = heights
-                }
-            } else {
-                Text(PPProviderStorefrontL10n.text(store.isPharmacyStorefront ? "storefront_intro_pharmacy" : "storefront_intro_marketplace"))
-                    .font(.custom("Beiruti-Regular", size: 16, relativeTo: .body))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            .buttonStyle(PPSellerProfileScaleButtonStyle())
+            .accessibilityHint(PPProviderStorefrontL10n.text("storefront_story_more"))
 
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    messageAction
-                    ratingAction
+            if compact {
+                Button {
+                    searchFocused = false
+                    onMessage()
+                } label: {
+                    Image(systemName: "ellipsis.bubble")
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .background { navigationControlBackground }
+                        .contentShape(Circle())
                 }
-            } else {
-                HStack(spacing: PPSpace.md) {
-                    messageAction
-                    ratingAction
-                }
+                .buttonStyle(PPSellerProfileScaleButtonStyle())
+                .disabled(store.seller == nil)
+                .accessibilityLabel(PPProviderStorefrontL10n.text("storefront_message_action"))
+                .accessibilityIdentifier("storefront.smartTitle.message")
+                .transition(.opacity)
             }
         }
-        .multilineTextAlignment(.leading)
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: compact)
+    }
+
+    private var portraitImage: some View {
+        AppRemoteImage(
+            urlString: store.sellerAvatarURL,
+            displaySize: CGSize(width: 76, height: 76),
+            contentMode: .fill,
+            showsRetryAction: false,
+            placeholder: { PPPeekabooAvatar(name: store.sellerDisplayName) },
+            failurePlaceholder: { portraitFallback }
+        )
+        .frame(width: 76, height: 76)
+        .background(Color.ppSecondarySurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("storefront.identity")
-    }
-
-    private var identityCopy: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            if store.sellerIsVerified {
-                Label(PPProviderStorefrontL10n.text("storefront_verified_provider"), systemImage: "checkmark.seal.fill")
-                    .font(.custom("Beiruti-Medium", size: 13, relativeTo: .subheadline))
-                    .foregroundStyle(Color.ppSuccess)
-                    .accessibilityElement(children: .combine)
-            } else {
-                Text(PPProviderStorefrontL10n.text("storefront_on_pure_pets"))
-                    .font(.custom("Beiruti-Medium", size: 13, relativeTo: .subheadline))
-                    .foregroundStyle(Color.ppTextSecondary)
-            }
-
-            Text(isolated(store.sellerDisplayName))
-                .font(.custom("Beiruti-Bold", size: 30, relativeTo: .largeTitle))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .matchedGeometryEffect(
-                    id: "storefront-provider-name-\(store.sellerID)",
-                    in: identityTransition,
-                    isSource: !compactIdentity
-                )
-
-            if store.sellerIsActive && store.isProviderStorefront {
-                Label(PPProviderStorefrontL10n.text("provider_company_status_active"), systemImage: "circle.fill")
-                    .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextSecondary)
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: store.reviewCount > 0 ? "star.fill" : "star")
-                    .font(.system(size: 12, weight: .regular))
-                    .accessibilityHidden(true)
-                if store.reviewCount > 0, store.ratingValue > 0 {
-                    Text(isolated(store.ratingValue.formatted(.number.precision(.fractionLength(1)).locale(locale))))
-                        .font(.custom("Beiruti-Bold", size: 15, relativeTo: .subheadline))
-                    Text(PPProviderStorefrontL10n.format("storefront_reviews_format", isolated(number(store.reviewCount))))
-                        .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
-                } else {
-                    Text(PPProviderStorefrontL10n.text("provider_rating_no_reviews"))
-                        .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
-                }
-            }
-            .foregroundStyle(Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(store.reviewCount > 0 && store.ratingValue > 0
-                ? PPProviderStorefrontL10n.format("provider_rating_accessibility_format", store.ratingValue, store.reviewCount)
-                : PPProviderStorefrontL10n.text("provider_rating_no_reviews"))
-        }
-    }
-
-    private func storyMeasurement(expanded: Bool) -> some View {
-        Text(isolated(store.sellerAbout))
-            .font(.custom("Beiruti-Regular", size: 16, relativeTo: .body))
-            .lineLimit(expanded ? nil : 3)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                GeometryReader { geometry in
-                    Color.clear.preference(key: PPSellerStoryHeightsKey.self, value: [expanded: geometry.size.height])
-                }
-            }
-    }
-
-    private var sellerPortrait: some View {
-        // Measure the untransformed scroll-layout frame outside the matched
-        // avatar. The smart-title animation must never feed its own geometry
-        // back into the scroll threshold while it is in flight.
-        GeometryReader { geometry in
-            ZStack {
-                AppRemoteImage(
-                    urlString: store.sellerAvatarURL,
-                    displaySize: CGSize(width: 76, height: 76),
-                    contentMode: .fill,
-                    showsRetryAction: false,
-                    placeholder: { PPPeekabooAvatar(name: store.sellerDisplayName) },
-                    failurePlaceholder: { portraitFallback }
-                )
-                .frame(width: 76, height: 76)
-                .background(Color.ppSecondarySurface)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
-                }
-                .matchedGeometryEffect(
-                    id: "storefront-provider-avatar-\(store.sellerID)",
-                    in: identityTransition,
-                    isSource: !compactIdentity
-                )
-
-                Color.clear
-                    .preference(
-                        key: PPSellerIdentityScrolledKey.self,
-                        value: store.isProviderStorefront &&
-                            !navigationFrame.isEmpty &&
-                            geometry.frame(in: .global).midY <= navigationFrame.maxY
-                    )
-                    .allowsHitTesting(false)
-            }
-        }
-        .frame(width: 76, height: 76)
-        .accessibilityHidden(true)
     }
 
     private var portraitFallback: some View {
@@ -1087,124 +1018,67 @@ private struct PPSellerProfileScreen: View {
         }
     }
 
-    private var messageAction: some View {
-        Button {
-            searchFocused = false
-            onMessage()
-        } label: {
-            Label(PPProviderStorefrontL10n.text("storefront_message_action"), systemImage: "bubble.left.and.bubble.right")
-                .font(.custom("Beiruti-Medium", size: 16, relativeTo: .headline))
-                .fixedSize(horizontal: false, vertical: true)
+    private func productsSection(width: CGFloat) -> some View {
+        LazyVStack(alignment: .leading, spacing: 18) {
+            shopfrontShelf
+            catalogBody(width: width)
                 .padding(.horizontal, PPSpace.base)
-                .padding(.vertical, PPSpace.sm)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundStyle(Color.white)
-                .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .frame(maxWidth: 1080, alignment: .leading)
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(PPSellerProfileScaleButtonStyle())
-        .disabled(store.seller == nil)
-        .opacity(store.seller == nil ? 0.5 : 1)
-        .accessibilityIdentifier("storefront.message")
     }
 
     @ViewBuilder
-    private var ratingAction: some View {
-        if store.shouldShowRateAction {
-            Button {
-                searchFocused = false
-                PPAccessoryViewerLegacyBridge.playSelectionFeedback()
-                onRate()
-            } label: {
-                HStack(spacing: PPSpace.sm) {
-                    if store.isCheckingRatingEligibility || store.isSubmittingProviderReview {
-                        ProgressView().tint(Color.ppTextSecondary)
-                    } else {
-                        Image(systemName: store.rateActionSymbol)
-                            .font(.system(size: 14, weight: .regular))
-                    }
-                    Text(store.rateActionTitle)
-                        .font(.custom("Beiruti-Medium", size: 15, relativeTo: .subheadline))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, PPSpace.md)
-                .padding(.vertical, PPSpace.sm)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundStyle(Color.ppTextPrimary)
-                .modifier(PPStorefrontControlSurface())
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PPSellerProfileScaleButtonStyle())
-            .disabled(store.rateActionDisabled)
-            .accessibilityHint(PPProviderStorefrontL10n.text("storefront_rating_hint"))
-            .accessibilityIdentifier("storefront.rate")
+    private func catalogBody(width: CGFloat) -> some View {
+        catalogContent(width: width)
+        if store.itemsPhase == .loaded && store.isRefreshingItems {
+            ProgressView()
+                .tint(Color.ppTextSecondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityLabel(PPProviderStorefrontL10n.text("storefront_loading"))
+                .transition(.opacity)
+        } else if store.catalogRefreshFailed {
+            PPSellerProfileItemsState(
+                symbol: "wifi.exclamationmark",
+                title: PPProviderStorefrontL10n.text("provider_storefront_error_message"),
+                actionTitle: PPProviderStorefrontL10n.text("provider_retry"),
+                action: store.retryItems
+            )
+            .transition(.opacity)
         }
     }
 
-    private func productsSection(width: CGFloat) -> some View {
-        LazyVStack(alignment: .leading, spacing: PPSpace.base) {
-            HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
-                Text(store.itemsTitle)
-                    .font(.custom("Beiruti-Bold", size: 23, relativeTo: .title2))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if !store.catalog.records.isEmpty {
-                    Text(isolated(number(store.catalog.records.count)))
-                        .font(.custom("Beiruti-Regular", size: 22, relativeTo: .title2))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .monospacedDigit()
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .modifier(PPStorefrontControlSurface())
-                        .accessibilityLabel(PPProviderStorefrontL10n.format("storefront_product_count_format", isolated(number(store.catalog.records.count))))
-                }
-            }
-
-            if !store.catalog.records.isEmpty {
-                catalogSearch
-            }
-            catalogContent(width: width)
-            if store.itemsPhase == .loaded && store.isRefreshingItems {
-                ProgressView()
-                    .tint(Color.ppTextSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .accessibilityLabel(PPProviderStorefrontL10n.text("storefront_loading"))
-                    .transition(.opacity)
-            } else if store.catalogRefreshFailed {
-                PPSellerProfileItemsState(
-                    symbol: "wifi.exclamationmark",
-                    title: PPProviderStorefrontL10n.text("provider_storefront_error_message"),
-                    actionTitle: PPProviderStorefrontL10n.text("provider_retry"),
-                    action: store.retryItems
-                )
-                .transition(.opacity)
-            }
-        }
+    private func clearSearch() {
+        searchFocused = false
+        searchText = ""
     }
 
     private var catalogSearch: some View {
         HStack(spacing: PPSpace.sm) {
             HStack(spacing: PPSpace.sm) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(Color.ppTextSecondary)
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(shop.secondary)
                     .accessibilityHidden(true)
-                TextField(PPProviderStorefrontL10n.text("storefront_search_placeholder"), text: $searchText)
-                    .font(.custom("Beiruti-Regular", size: 16, relativeTo: .body))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .submitLabel(.search)
-                    .focused($searchFocused)
-                    .onSubmit { searchFocused = false }
-                    .accessibilityLabel(PPProviderStorefrontL10n.text("storefront_search_placeholder"))
-                    .accessibilityIdentifier("storefront.catalogSearch")
+                TextField(
+                    PPProviderStorefrontL10n.text("storefront_search_placeholder"),
+                    text: $searchText,
+                    prompt: Text(searchPrompt).foregroundColor(shop.secondary)
+                )
+                .font(shopFont(17, style: .subheadline))
+                .foregroundStyle(Color.ppTextPrimary)
+                .multilineTextAlignment(.leading)
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onSubmit { searchFocused = false }
+                .accessibilityLabel(searchLabel)
+                .accessibilityIdentifier("storefront.catalogSearch")
                 if !searchText.isEmpty {
-                    Button { searchText = "" } label: {
+                    Button {
+                        clearSearch()
+                    } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Color.ppTextSecondary)
+                            .foregroundStyle(shop.secondary)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -1214,16 +1088,16 @@ private struct PPSellerProfileScreen: View {
             }
             .padding(.leading, PPSpace.md)
             .padding(.trailing, searchText.isEmpty ? PPSpace.md : 0)
-            .frame(minHeight: 52)
-            .modifier(PPStorefrontControlSurface(emphasized: searchFocused))
-            if searchFocused {
-                Button(PPProviderStorefrontL10n.text("Cancel")) {
-                    searchFocused = false
-                    searchText = ""
+            .frame(minHeight: 49)
+            .modifier(PPSellerSearchSurface(palette: shop, focused: searchFocused))
+            if searchFocused && !dynamicTypeSize.isAccessibilitySize {
+                Button(action: clearSearch) {
+                    Text(PPProviderStorefrontL10n.text("Cancel"))
+                        .font(.custom("Beiruti-Medium", size: 15, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .subheadline))
-                .foregroundStyle(Color.ppTextPrimary)
-                .frame(minWidth: 44, minHeight: 44)
                 .buttonStyle(.plain)
             }
         }
@@ -1257,14 +1131,11 @@ private struct PPSellerProfileScreen: View {
                     symbol: "magnifyingglass",
                     title: PPProviderStorefrontL10n.text("storefront_search_empty"),
                     actionTitle: PPProviderStorefrontL10n.text("storefront_clear_search"),
-                    action: { searchText = ""; searchFocused = false }
+                    action: clearSearch
                 )
             } else {
                 if !query.isEmpty {
-                    Text(PPProviderStorefrontL10n.format("storefront_search_results_format", isolated(number(records.count))))
-                        .font(.custom("Beiruti-Regular", size: 13, relativeTo: .caption))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .accessibilityIdentifier("storefront.searchResults")
+                    shopfrontMatches(records.count)
                 }
                 let columnCount = pinterestColumnCount(for: width)
                 let spacing = PPMarketplaceContentGeometry.mosaicCellSpacing
@@ -1312,8 +1183,424 @@ private struct PPSellerProfileScreen: View {
 
     private func number(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
     private func isolated(_ value: String) -> String { "\u{2068}\(value)\u{2069}" }
+}
 
+private enum PPSellerShopfrontPanel: String, Identifiable {
+    case about, ratings
+    var id: String { rawValue }
+}
 
+private struct PPSellerShopfrontPalette {
+    let dark: Bool
+
+    var hero: Color { Color(hex: dark ? 0x382323 : 0xFFF0DF) }
+    var title: Color { Color(hex: dark ? 0xFFF6F7 : 0x4A1F29) }
+    var caption: Color { Color(hex: dark ? 0xE3D2D7 : 0x705048) }
+    var star: Color { Color(hex: dark ? 0xFFD17C : 0xB76608) }
+    var navigation: Color { Color.white.opacity(dark ? 0.09 : 0.85) }
+    var shelf: Color { Color(hex: dark ? 0x191417 : 0xF8F8FA) }
+    var secondary: Color { Color(hex: dark ? 0xD8C6CE : 0x66585F) }
+    var field: Color { Color(hex: dark ? 0x30272C : 0xFFFFFF) }
+    var border: Color { Color(hex: dark ? 0x4C3A43 : 0xE7DFE1) }
+    var accent: Color { Color(hex: dark ? 0xFF8CA9 : 0xA72547) }
+    var message: Color { Color(hex: 0xBC2349) }
+}
+
+private struct PPSellerSearchSurface: ViewModifier {
+    let palette: PPSellerShopfrontPalette
+    let focused: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let stroke = contrast == .increased ? palette.secondary : palette.border
+        content
+            .background(palette.field, in: shape)
+            .overlay {
+                shape.strokeBorder(focused ? palette.accent : stroke, lineWidth: focused || contrast == .increased ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private extension PPSellerProfileScreen {
+    // MARK: - Featured seller
+
+    private func shopFont(_ size: CGFloat, style: Font.TextStyle, weight: Font.Weight = .regular) -> Font {
+        if layoutDirection == .leftToRight {
+            return .system(style).weight(weight == .black ? .bold : weight)
+        }
+        let family = weight == .black ? "Beiruti-Black" : (weight == .bold ? "Beiruti-Bold" : "Beiruti-Regular")
+        return .custom(family, size: size, relativeTo: style)
+    }
+
+    private func shopfrontIdentity(width: CGFloat) -> some View {
+        let available = max(0, width - 2 * PPSpace.lg)
+        let textMinimum: CGFloat = dynamicTypeSize > .large ? 214 : 166
+        let illustrationWidth = min(240, available * 0.47, available - textMinimum)
+        return VStack(spacing: PPSpace.sm) {
+            HStack(alignment: .center, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Button { shopfrontPanel = .about } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(isolated(store.sellerDisplayName))
+                                .font(shopFont(35, style: .title, weight: .black))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.isHeader)
+                            if store.sellerIsVerified {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.headline)
+                                    .foregroundStyle(Color.ppSuccess)
+                                    .accessibilityLabel(PPProviderStorefrontL10n.text("storefront_verified_provider"))
+                            }
+                        }
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PPSellerProfileScaleButtonStyle())
+                    .accessibilityHint(PPProviderStorefrontL10n.text("storefront_story_more"))
+                    .accessibilityIdentifier("storefront.sellerName")
+                    shopfrontScoreButton
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !dynamicTypeSize.isAccessibilitySize && illustrationWidth >= 100 {
+                    Image("PPSellerShopfront")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: illustrationWidth)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(shop.title)
+
+            // Measure the untransformed scroll-layout frame of the actions.
+            // Keep the pinned contact shortcut hidden while the real action is visible.
+            shopfrontActions(available: available)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(
+                            key: PPSellerIdentityScrolledKey.self,
+                            value: !navigationFrame.isEmpty && geometry.frame(in: .global).midY <= navigationFrame.maxY
+                        )
+                    }
+                }
+        }
+        .padding(.horizontal, PPSpace.lg)
+        .padding(.top, 5)
+        .padding(.bottom, PPSpace.lg)
+        .frame(maxWidth: 1080)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("storefront.identity")
+    }
+
+    @ViewBuilder
+    private func shopfrontActions(available: CGFloat) -> some View {
+        if !store.shouldShowRateAction {
+            shopfrontMessage
+        } else if dynamicTypeSize >= .xxLarge || available < 300 {
+            VStack(spacing: PPSpace.sm) {
+                shopfrontMessage
+                shopfrontRateAction
+            }
+        } else {
+            HStack(spacing: PPSpace.md) {
+                shopfrontMessage
+                shopfrontRateAction
+                    .frame(width: (available - PPSpace.md) / 2.24)
+            }
+        }
+    }
+
+    private var shopfrontMessage: some View {
+        Button {
+            if shopfrontPanel != nil {
+                // UIKit owns the chat route. Let the native sheet finish dismissing first.
+                afterPanelDismissal = onMessage
+                shopfrontPanel = nil
+            } else {
+                onMessage()
+            }
+        } label: {
+            HStack(spacing: PPSpace.sm) {
+                Image(systemName: "ellipsis.bubble").accessibilityHidden(true)
+                Text(PPProviderStorefrontL10n.text("storefront_message_action"))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(shopFont(17, style: .subheadline, weight: .bold))
+            .foregroundStyle(Color.white)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, PPSpace.sm)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(shop.message, in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPSellerProfileScaleButtonStyle())
+        .disabled(store.seller == nil)
+        .opacity(store.seller == nil ? 0.5 : 1)
+        .accessibilityIdentifier("storefront.message")
+    }
+
+    private var shopfrontScoreButton: some View {
+        Button { shopfrontPanel = .ratings } label: {
+            HStack(spacing: 6) {
+                shopfrontScore
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(shop.caption)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPSellerProfileScaleButtonStyle())
+        .accessibilityIdentifier("storefront.ratingSummary")
+    }
+
+    private var shopfrontScore: some View {
+        let rated = store.reviewCount > 0 && store.ratingValue > 0
+        let average = isolated(store.ratingValue.formatted(.number.precision(.fractionLength(1)).locale(locale)))
+        let summary = rated ? shopfrontCount(store.reviewCount, key: "storefront_shop_ratings")
+            : PPProviderStorefrontL10n.text("storefront_shop_no_ratings")
+        return HStack(spacing: 6) {
+            Image(systemName: rated ? "star.fill" : "star")
+                .font(.subheadline)
+                .foregroundStyle(shop.star)
+                .accessibilityHidden(true)
+            if rated {
+                Text(average)
+                    .font(shopFont(17, style: .subheadline, weight: .bold))
+                    .foregroundStyle(shop.title)
+                    .monospacedDigit()
+                    .fixedSize()
+                Text(verbatim: "·").accessibilityHidden(true)
+            }
+            Text(summary)
+        }
+        .font(shopFont(16, style: .subheadline))
+        .foregroundStyle(shop.caption)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(rated ? PPProviderStorefrontL10n.format("storefront_shop_score_format", average, summary) : summary)
+    }
+
+    // The product prompt and review count share the same Arabic number forms.
+    private func shopfrontCount(_ count: Int, key: String) -> String {
+        if count == 1 { return PPProviderStorefrontL10n.text(key + "_one") }
+        if count == 2 { return PPProviderStorefrontL10n.text(key + "_two") }
+        let suffix: String
+        switch count % 100 {
+        case 3...10: suffix = "_few"
+        case 11...99: suffix = "_many"
+        default: suffix = "_other"
+        }
+        return PPProviderStorefrontL10n.format(key + suffix, isolated(number(count)))
+    }
+
+    private var shopfrontRatingLocked: Bool {
+        store.shouldShowRateAction && store.ratingEligibilityLoaded &&
+            !store.canRateProvider && PPAccessoryViewerLegacyBridge.isSignedIn()
+    }
+
+    private func requestShopfrontRating() {
+        searchFocused = false
+        PPAccessoryViewerLegacyBridge.playSelectionFeedback()
+        if shopfrontRatingLocked {
+            shopfrontPanel = .ratings
+        } else if shopfrontPanel != nil {
+            afterPanelDismissal = onRate
+            shopfrontPanel = nil
+        } else {
+            onRate()
+        }
+    }
+
+    @ViewBuilder
+    private func shopfrontDetails(_ panel: PPSellerShopfrontPanel) -> some View {
+        let details = ScrollView {
+            VStack(alignment: .leading, spacing: PPSpace.md) {
+                if panel == .about {
+                    portraitImage
+                        .accessibilityHidden(true)
+                    Text(isolated(store.sellerDisplayName))
+                        .font(shopFont(30, style: .title, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    if store.sellerIsVerified {
+                        Label(PPProviderStorefrontL10n.text("storefront_verified_provider"), systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(Color.ppSuccess)
+                    }
+                    if store.sellerIsActive && store.isProviderStorefront {
+                        Label(PPProviderStorefrontL10n.text("provider_company_status_active"), systemImage: "circle.fill")
+                            .foregroundStyle(shop.caption)
+                    }
+                    let about = store.sellerAbout.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let intro = store.isPharmacyStorefront ? "storefront_intro_pharmacy" : "storefront_intro_marketplace"
+                    Text(about.isEmpty ? PPProviderStorefrontL10n.text(intro) : isolated(about))
+                        .foregroundStyle(shop.caption)
+                    shopfrontScoreButton
+                    shopfrontMessage
+                } else {
+                    Text(isolated(store.sellerDisplayName))
+                        .font(shopFont(26, style: .title2, weight: .bold))
+                    shopfrontScore
+                    if shopfrontRatingLocked {
+                        Label(store.rateActionTitle, systemImage: "lock.fill")
+                            .font(shopFont(19, style: .headline, weight: .bold))
+                            .padding(.top, PPSpace.sm)
+                    }
+                    Text(PPProviderStorefrontL10n.text("storefront_shop_purchase"))
+                        .foregroundStyle(shop.caption)
+                    if store.shouldShowRateAction && !shopfrontRatingLocked {
+                        shopfrontRateAction
+                    }
+                }
+            }
+            .font(shopFont(18, style: .body))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 620, alignment: .leading)
+            .padding(PPSpace.lg)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Text(PPProviderStorefrontL10n.text(panel == .about ? "storefront_story_more" : "storefront_shop_rating"))
+                    .font(shopFont(20, style: .headline, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: PPSpace.sm)
+                Button { shopfrontPanel = nil } label: {
+                    Text(PPProviderStorefrontL10n.text("Done"))
+                        .font(shopFont(18, style: .headline, weight: .bold))
+                        .foregroundStyle(shop.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            .padding(.horizontal, PPSpace.lg)
+            .padding(.top, PPSpace.md)
+            .background(shop.hero)
+        }
+        .foregroundStyle(shop.title)
+        .background(shop.hero.ignoresSafeArea())
+
+        if #available(iOS 16.0, *) {
+            details
+                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+                .presentationDragIndicator(.visible)
+        } else {
+            details
+        }
+    }
+
+    private var shopfrontRateAction: some View {
+        Button(action: requestShopfrontRating) {
+            HStack(spacing: 6) {
+                if store.isCheckingRatingEligibility || store.isSubmittingProviderReview {
+                    ProgressView().tint(shop.secondary)
+                } else {
+                    Image(systemName: store.rateActionSymbol)
+                        .font(.footnote)
+                        .accessibilityHidden(true)
+                }
+                Text(store.rateActionTitle)
+                    .font(shopFont(16, style: .footnote, weight: .bold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(shopfrontRatingLocked ? shop.caption : shop.accent)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, PPSpace.sm)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(shop.navigation.opacity(shop.dark ? 1 : 0.6), in: Capsule())
+            .overlay(Capsule().strokeBorder(shop.caption.opacity(contrast == .increased ? 1 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPSellerProfileScaleButtonStyle())
+        .disabled(store.rateActionDisabled)
+        .accessibilityHint(PPProviderStorefrontL10n.text("storefront_rating_hint"))
+        .accessibilityIdentifier("storefront.rate")
+    }
+
+    private var shopfrontProductTitle: some View {
+        Text(store.isPharmacyStorefront ? store.itemsTitle : PPProviderStorefrontL10n.text("storefront_shop_products"))
+            .font(shopFont(23, style: .title2, weight: .bold))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .layoutPriority(1)
+    }
+
+    private var shopfrontShelf: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            if !searchingShop {
+                HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
+                    shopfrontProductTitle
+                    Spacer(minLength: 0)
+                    if !store.catalog.records.isEmpty || store.itemsPhase == .empty {
+                        let count = isolated(number(store.catalog.records.count))
+                        Text(count)
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(shop.secondary)
+                            .fixedSize()
+                            .accessibilityLabel(PPProviderStorefrontL10n.format("storefront_product_count_format", count))
+                            .accessibilityIdentifier("storefront.productCount")
+                    }
+                }
+                .frame(minHeight: 40)
+            }
+            if !store.catalog.records.isEmpty { catalogSearch }
+        }
+        .padding(.horizontal, PPSpace.lg)
+        .padding(.top, PPSpace.base)
+        .frame(maxWidth: 1080, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .background {
+            if !searchingShop {
+                PPUniversalTopRoundedShape(radius: 32)
+                    .fill(shop.shelf)
+                    .background(shop.hero)
+            }
+        }
+    }
+
+    private var searchLabel: String {
+        return shopfrontCount(store.catalog.records.count, key: "storefront_shop_search")
+    }
+
+    private var searchPrompt: String {
+        dynamicTypeSize.isAccessibilitySize ? PPProviderStorefrontL10n.text("SearchHere") : searchLabel
+    }
+
+    private func shopfrontMatches(_ count: Int) -> some View {
+        let matches: String
+        switch count {
+        case 1: matches = PPProviderStorefrontL10n.text("marketplace_preview_count_one")
+        case 2: matches = PPProviderStorefrontL10n.text("marketplace_preview_count_two")
+        default:
+            let few = (3...10).contains(count % 100)
+            matches = PPProviderStorefrontL10n.format(few ? "marketplace_preview_count_few" : "marketplace_preview_count_many", count)
+        }
+        return HStack(spacing: PPSpace.sm) {
+            Text(matches)
+                .font(shopFont(16, style: .subheadline))
+                .foregroundStyle(shop.secondary)
+                .accessibilityIdentifier("storefront.searchResults")
+            Spacer(minLength: 0)
+            Button(action: clearSearch) {
+                Text(PPProviderStorefrontL10n.text("ShowAll"))
+                    .font(shopFont(17, style: .subheadline, weight: .bold))
+                    .foregroundStyle(shop.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PPSellerProfileScaleButtonStyle())
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, PPSpace.xs)
+    }
 }
 
 private struct PPSellerIdentityScrolledKey: PreferenceKey {
@@ -1331,103 +1618,6 @@ private struct PPSellerNavigationFrameKey: PreferenceKey {
     }
 }
 
-private struct PPSellerProfileSmartTitle: View {
-    @ObservedObject var store: PPSellerProfileStore
-    let isCompact: Bool
-    let namespace: Namespace.ID
-    let dynamicTypeSize: DynamicTypeSize
-    let onMessage: () -> Void
-
-    var body: some View {
-        Group {
-            if isCompact {
-                HStack(spacing: PPSpace.sm) {
-                    AppRemoteImage(
-                        urlString: store.sellerAvatarURL,
-                        displaySize: CGSize(width: 34, height: 34),
-                        contentMode: .fill,
-                        showsRetryAction: false,
-                        placeholder: { PPPeekabooAvatar(name: store.sellerDisplayName) },
-                        failurePlaceholder: { avatarFallback }
-                    )
-                    .frame(width: 34, height: 34)
-                    .background(Color.ppSecondarySurface)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 1))
-                    .matchedGeometryEffect(
-                        id: "storefront-provider-avatar-\(store.sellerID)",
-                        in: namespace,
-                        isSource: true
-                    )
-                    .accessibilityHidden(true)
-
-                    HStack(spacing: 5) {
-                        Text(isolated(store.sellerDisplayName))
-                            .font(.custom("Beiruti-Bold", size: dynamicTypeSize.isAccessibilitySize ? 16 : 15, relativeTo: .headline))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .matchedGeometryEffect(
-                                id: "storefront-provider-name-\(store.sellerID)",
-                                in: namespace,
-                                isSource: true
-                            )
-
-                        if store.sellerIsVerified {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.ppSuccess)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Button(action: onMessage) {
-                        Image(systemName: "bubble.left")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.ppPrimary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(PPSellerProfileScaleButtonStyle())
-                    .disabled(store.seller == nil)
-                    .accessibilityLabel(PPProviderStorefrontL10n.text("storefront_message_action"))
-                    .accessibilityIdentifier("storefront.smartTitle.message")
-                }
-                .padding(.horizontal, PPSpace.md)
-                .frame(minHeight: 44)
-                .background(Color.ppSurface, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.ppSurfaceBorder, lineWidth: 1))
-                .accessibilityIdentifier("storefront.smartTitle")
-                .transition(.opacity)
-            } else {
-                Text(store.categoryTitle)
-                    .font(.custom("Beiruti-Medium", size: 17, relativeTo: .headline))
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("storefront.navigationTitle")
-                    .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var avatarFallback: some View {
-        ZStack {
-            Color.ppSurface
-            Image(systemName: store.isPharmacyStorefront ? "cross.case" : "storefront")
-                .font(.system(size: 14, weight: .light))
-                .foregroundStyle(Color.ppTextSecondary)
-        }
-    }
-
-    private func isolated(_ value: String) -> String {
-        "\u{2068}\(value)\u{2069}"
-    }
-}
-
 private struct PPSellerProfileCartButton: View {
     @ObservedObject var cartState: PPSellerCartState
     let onTap: () -> Void
@@ -1439,7 +1629,6 @@ private struct PPSellerProfileCartButton: View {
             Image(systemName: "cart")
                 .font(.system(size: 17, weight: .semibold))
                 .frame(width: 44, height: 44)
-                .ppNavigationControlSurface()
                 .contentShape(Rectangle())
                 .overlay(alignment: .topTrailing) {
                     if cartState.count > 0 {
@@ -1466,13 +1655,6 @@ private struct PPSellerProfileCartButton: View {
 
     private func isolated(_ value: String) -> String {
         "\u{2068}\(value)\u{2069}"
-    }
-}
-
-private struct PPSellerStoryHeightsKey: PreferenceKey {
-    static var defaultValue: [Bool: CGFloat] = [:]
-    static func reduce(value: inout [Bool: CGFloat], nextValue: () -> [Bool: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: max)
     }
 }
 
@@ -2183,8 +2365,8 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
     }
 
     private func goBack() {
-        if navigationController?.viewControllers.first !== self {
-            navigationController?.popViewController(animated: true)
+        if let navigationController, navigationController.viewControllers.first !== self {
+            navigationController.popViewController(animated: true)
         } else if presentingViewController != nil {
             dismiss(animated: true)
         }

@@ -16,6 +16,7 @@
 #import "PPPaymentManager.h"
 #import "PPPetCareViewController.h"
 #import "PPPetCareDiscoveryView.h"
+#import "PPDesignTokens.h"
 #import "PPFirebaseSessionBridge.h"
 #import "Language.h"
 #import "VetModel.h"
@@ -271,13 +272,19 @@
             UIView *indicator = [view valueForKey:@"sectionIndicator"];
             UIView *rail = [view valueForKey:@"sectionRail"];
             CGRect expected = [selected convertRect:selected.bounds toView:rail];
-            XCTAssertEqualWithAccuracy(CGRectGetMinX(indicator.frame), CGRectGetMinX(expected), 1);
-            XCTAssertEqualWithAccuracy(CGRectGetMinY(indicator.frame), CGRectGetMinY(expected), 1);
-            XCTAssertEqualWithAccuracy(CGRectGetWidth(indicator.frame), CGRectGetWidth(expected), 1);
+            if (!indicator.hidden) {
+                XCTAssertEqualWithAccuracy(CGRectGetMidX(indicator.frame), CGRectGetMidX(expected), 1);
+                XCTAssertEqualWithAccuracy(CGRectGetMaxY(indicator.frame), CGRectGetHeight(rail.bounds), 1);
+                XCTAssertGreaterThan(CGRectGetWidth(indicator.frame), 0);
+                XCTAssertLessThanOrEqual(CGRectGetWidth(indicator.frame), CGRectGetWidth(expected));
+            }
             XCTAssertTrue(selected.selected);
             XCTAssertTrue(view.refreshButton.hidden);
             XCTAssertFalse(view.primaryButton.hidden);
             XCTAssertFalse(view.alternateButton.hidden);
+            XCTAssertTrue([view.primaryButton isDescendantOfView:view.resultsStatusView]);
+            XCTAssertFalse([view.resultsStatusView isDescendantOfView:view]);
+            XCTAssertGreaterThan([view resultsStatusHeightForWidth:width.doubleValue], 0);
             XCTAssertGreaterThan(height, 0.0);
         }
     }
@@ -286,11 +293,12 @@
 - (void)testPetCareDiscoveryHeaderFillsAvailableWidthAcrossSectionsAndSizes
 {
     PPPetCareDiscoveryView *discovery = [[PPPetCareDiscoveryView alloc] initWithFrame:CGRectZero];
+    [discovery installDeckBackButton:[UIButton new] cartButton:[UIButton new] title:@"Pet Care"];
     for (NSNumber *direction in @[@(UISemanticContentAttributeForceRightToLeft),
                                  @(UISemanticContentAttributeForceLeftToRight)]) {
         for (NSNumber *size in @[@320, @390, @428, @1024, @390]) {
             CGFloat width = size.doubleValue;
-            CGFloat expected = MIN(width - 40.0, 920.0);
+            CGFloat expected = MIN(width - 2 * PPSpaceBase, 920.0);
             for (NSNumber *section in @[@(PPPetCareInitialSectionMedicines),
                                         @(PPPetCareInitialSectionVeterinarians),
                                         @(PPPetCareInitialSectionClinics)]) {
@@ -302,9 +310,16 @@
                 [discovery setNeedsLayout];
                 [discovery layoutIfNeeded];
                 UIView *finder = [discovery valueForKey:@"finderConsoleSurface"];
-                UIStackView *stack = [discovery valueForKey:@"stack"];
+                UIStackView *stack = [discovery valueForKey:@"deckStack"];
+                UIView *transition = [discovery valueForKey:@"headerTransition"];
+                UIView *rail = [discovery valueForKey:@"sectionRail"];
                 XCTAssertEqualWithAccuracy(CGRectGetWidth(stack.bounds), expected, 1.0);
-                XCTAssertEqualWithAccuracy(CGRectGetWidth(finder.bounds), expected, 1.0);
+                XCTAssertEqualWithAccuracy(CGRectGetWidth(finder.bounds), width, 1.0);
+                XCTAssertEqualWithAccuracy(CGRectGetWidth(transition.bounds), width, 1.0);
+                XCTAssertGreaterThan(CGRectGetHeight(transition.bounds), 0);
+                CGRect tabs = [rail convertRect:rail.bounds toView:finder];
+                XCTAssertEqualWithAccuracy(CGRectGetMaxY(transition.frame), CGRectGetMinY(tabs), 1.0);
+                XCTAssertEqual([discovery resultsStatusHeightForWidth:width], 0);
                 XCTAssertGreaterThan(CGRectGetWidth(discovery.searchField.bounds), 100.0);
                 XCTAssertGreaterThanOrEqual(CGRectGetWidth(discovery.vetsButton.bounds), 44.0);
                 XCTAssertGreaterThan(height, 0.0);

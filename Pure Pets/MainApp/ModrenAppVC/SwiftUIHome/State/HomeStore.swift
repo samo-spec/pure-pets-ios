@@ -201,6 +201,25 @@ final class HomeStore: ObservableObject {
     private var thumbnailTasks: [String: AppRemoteImageTask] = [:]
     private var thumbnailRequests = Set<String>()
 
+    private struct CardViewModelCacheKey: Hashable {
+        let objectID: ObjectIdentifier
+        let contextRaw: Int
+        let languageCode: String
+        let isLoggedIn: Bool
+    }
+
+    private struct ProductFactsCacheKey: Hashable {
+        let objectID: ObjectIdentifier
+        let categoryID: Int?
+        let categoryName: String?
+        let categoryTitle: String?
+        let languageCode: String
+    }
+
+    private var cardViewModelCache: [CardViewModelCacheKey: PPUniversalCellViewModel] = [:]
+    private var productFactsCache: [ProductFactsCacheKey: HomeProductFacts?] = [:]
+    private var relativeDateFormatters: [String: RelativeDateTimeFormatter] = [:]
+
     private let repository: HomeRepository
     private var mainKinds: [NSObject] = []
     private var promotions: [NSObject] = []
@@ -722,7 +741,44 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private func applyCategorySelection(_ category: HomeCategoryModel?, navigate: Bool) {
+    /// Revalidate the OFF hero's category when a menu outlives a catalog or config refresh.
+    func browseDohaCategory(_ category: HomeCategoryModel?) {
+        guard PPHomeHeroFlags.UseHeroV2, !state.config.useLivingCompanion else { return }
+        let selection: HomeCategoryModel?
+        if let category {
+            let identifier = HomeModelAdapter.mainKindID(category.raw)
+            guard identifier > 0, identifier != state.selectedMainKindID,
+                  let current = state.categories.first(where: {
+                      $0.id == category.id && HomeModelAdapter.mainKindID($0.raw) == identifier
+                  }) else { return }
+            selection = current
+        } else {
+            guard state.selectedMainKindID != nil else { return }
+            selection = nil
+        }
+        categoryHeroFocusActive = false
+        applyCategorySelection(selection, navigate: false, focusMarketplace: false)
+    }
+
+    /// Resolve from the current scope on each swipe. Index zero is explicit All.
+    func advanceDohaCategory(_ step: Int) {
+        guard PPHomeHeroFlags.UseHeroV2, !state.config.useLivingCompanion, step != 0 else { return }
+        var seen = Set<Int>()
+        let categories = state.categories.filter { category in
+            let id = HomeModelAdapter.mainKindID(category.raw)
+            return id > 0 && seen.insert(id).inserted
+        }
+        guard !categories.isEmpty else { return }
+        let current = categories.firstIndex {
+            HomeModelAdapter.mainKindID($0.raw) == state.selectedMainKindID
+        }.map { $0 + 1 } ?? 0
+        let next = HomePromotionPaging.next(index: current, direction: step, count: categories.count + 1)
+        browseDohaCategory(next == 0 ? nil : categories[next - 1])
+    }
+
+    private func applyCategorySelection(
+        _ category: HomeCategoryModel?, navigate: Bool, focusMarketplace: Bool = true
+    ) {
         let candidateSectionIDs = sectionIDsAffected(
             by: PPHomeBridgeSource.mainKinds.rawValue
         )
@@ -751,7 +807,7 @@ final class HomeStore: ObservableObject {
                 identifier,
                 forKey: Self.selectedMainKindKey
             )
-            rebuildState(focusMarketplace: true)
+            rebuildState(focusMarketplace: focusMarketplace)
             queueOrPublishSectionDataReload(
                 changedSectionIDs(
                     in: candidateSectionIDs,
@@ -777,7 +833,7 @@ final class HomeStore: ObservableObject {
             wasAlreadySelected = (state.selectedMainKindID == nil)
             categoryVisitCounters[0, default: 0] += 1
             UserDefaults.standard.set(-1, forKey: Self.selectedMainKindKey)
-            rebuildState(focusMarketplace: true)
+            rebuildState(focusMarketplace: focusMarketplace)
             queueOrPublishSectionDataReload(
                 changedSectionIDs(
                     in: candidateSectionIDs,
@@ -2000,6 +2056,8 @@ final class HomeStore: ObservableObject {
             buyAgainAccessories.removeAll()
             companionOrderOwnerUID = nil
             orderResolutionGeneration += 1
+            cardViewModelCache.removeAll(keepingCapacity: true)
+            productFactsCache.removeAll(keepingCapacity: true)
             UserDefaults.standard.removeObject(forKey: Self.selectedPetKey)
         }
         state.categories = HomeModelAdapter.categories(from: mainKinds)
@@ -2094,10 +2152,16 @@ final class HomeStore: ObservableObject {
             PPHomeBridgeSource.services.rawValue,
             PPHomeBridgeSource.homeConfig.rawValue,
         ]
+        let shellSources: Set<Int> = [
+            PPHomeBridgeSource.mainKinds.rawValue,
+            PPHomeBridgeSource.homeConfig.rawValue,
+        ]
         let coreFinished = coreSources.isSubset(of: loadedSources)
+        let shellReady = shellSources.isSubset(of: loadedSources)
+        let canRevealProgressively = shellReady && (hasAnyContent || !state.categories.isEmpty)
         let hasFailures = !sourceErrors.isEmpty
 
-        guard coreFinished else {
+        guard coreFinished || canRevealProgressively else {
             if !hasAnyContent {
                 state.phase = state.config.cameFromCache
                     ? .warmLoading
@@ -2115,7 +2179,7 @@ final class HomeStore: ObservableObject {
             }
         } else if refreshCompletionPending {
             state.phase = .refreshing
-        } else if hasFailures {
+        } else if hasFailures && coreFinished {
             state.phase = .partial
         } else {
             state.phase = .loaded
@@ -2582,6 +2646,30 @@ final class HomeStore: ObservableObject {
         var excludedInSection = false
         let categoryName = homeCategoryName
         let categoryTitle = selectedCategory?.title
+        let languageCode = state.languageCode
+        let isLoggedIn = state.isUserLoggedIn
+        if cardViewModelCache.count > 512 {
+            cardViewModelCache.removeAll(keepingCapacity: true)
+        }
+        if productFactsCache.count > 512 {
+            productFactsCache.removeAll(keepingCapacity: true)
+        }
+
+        func cachedViewModel(for object: Any, context: PPCellContext) -> PPUniversalCellViewModel {
+            let ref = object as AnyObject
+            let key = CardViewModelCacheKey(
+                objectID: ObjectIdentifier(ref),
+                contextRaw: context.rawValue,
+                languageCode: languageCode,
+                isLoggedIn: isLoggedIn
+            )
+            if let existing = cardViewModelCache[key] {
+                return existing
+            }
+            let created = PPHomeDataBridge.viewModel(object: object, context: context)
+            cardViewModelCache[key] = created
+            return created
+        }
 
         func previewCards(
             from objects: [Any],
@@ -2604,15 +2692,36 @@ final class HomeStore: ObservableObject {
                 kind: kind,
                 limit: limit,
                 excluding: excludedIDs,
-                onExcluded: { excludedInSection = true }
+                onExcluded: { excludedInSection = true },
+                viewModelProvider: cachedViewModel
             )
             if kind != .advertisement && kind != .service {
                 for index in cards.indices {
                     let card = cards[index]
-                    cards[index].productFacts = HomeProductFacts(
-                        card: card, categoryID: selectedCategoryID,
-                        categoryName: categoryName, categoryTitle: categoryTitle
-                    )
+                    if let modelObj = card.viewModel.modelObject {
+                        let factsKey = ProductFactsCacheKey(
+                            objectID: ObjectIdentifier(modelObj as AnyObject),
+                            categoryID: selectedCategoryID,
+                            categoryName: categoryName,
+                            categoryTitle: categoryTitle,
+                            languageCode: languageCode
+                        )
+                        if let cached = productFactsCache[factsKey] {
+                            cards[index].productFacts = cached
+                        } else {
+                            let computed = HomeProductFacts(
+                                card: card, categoryID: selectedCategoryID,
+                                categoryName: categoryName, categoryTitle: categoryTitle
+                            )
+                            productFactsCache[factsKey] = computed
+                            cards[index].productFacts = computed
+                        }
+                    } else {
+                        cards[index].productFacts = HomeProductFacts(
+                            card: card, categoryID: selectedCategoryID,
+                            categoryName: categoryName, categoryTitle: categoryTitle
+                        )
+                    }
                 }
             }
             return cards
@@ -3485,6 +3594,12 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    var companionShoppingHeadline: String? {
+        guard let category = homeCategoryName else { return nil }
+        return String(format: HomeModelAdapter.localized("home_companion_shop_headline", fallback: "Shop for %@"),
+                      category)
+    }
+
     var shoppingTitle: String? {
         guard let title = selectedCategory?.title, !title.isEmpty else { return nil }
         let category = categoryCopyForms(title: title, categoryID: state.selectedMainKindID).dative
@@ -3525,9 +3640,16 @@ final class HomeStore: ObservableObject {
         guard let date = presentation["fireDate"] as? Date else {
             return presentation["typeText"] as? String ?? ""
         }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: state.languageCode)
-        formatter.unitsStyle = .full
+        let formatter: RelativeDateTimeFormatter
+        if let cached = relativeDateFormatters[state.languageCode] {
+            formatter = cached
+        } else {
+            let created = RelativeDateTimeFormatter()
+            created.locale = Locale(identifier: state.languageCode)
+            created.unitsStyle = .full
+            relativeDateFormatters[state.languageCode] = created
+            formatter = created
+        }
         return formatter.localizedString(for: date, relativeTo: Date())
     }
 
@@ -3568,8 +3690,8 @@ final class HomeStore: ObservableObject {
     private func restartHeroRotation() {
         heroRotationTask?.cancel()
         heroRotationTask = nil
-        // Living Companion is a stable action surface, not a rotating task carousel.
-        guard !PPHomeHeroFlags.UseHeroV2 || !state.config.useLivingCompanion else { return }
+        // Only the legacy hero has pages. Promotions have their own rotation task.
+        guard !PPHomeHeroFlags.UseHeroV2 else { return }
         guard visible,
               sceneActive,
               !verticalScrollActive,
@@ -3679,6 +3801,8 @@ final class HomeStore: ObservableObject {
                         self.state.languageCode =
                             Language.currentLanguageCode() ?? "ar"
                         self.state.isRightToLeft = Language.isRTL()
+                        self.cardViewModelCache.removeAll(keepingCapacity: true)
+                        self.productFactsCache.removeAll(keepingCapacity: true)
                         self.rebuildState()
                     }
                 }

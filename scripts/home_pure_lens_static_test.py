@@ -73,9 +73,13 @@ class HomePureLensContract(unittest.TestCase):
 
     def test_split_focus_uses_one_crop_and_a_logical_shutter(self):
         for cue in ("if showsPortrait", "HomeLensSplitFocus(", "HomeLensFocusBrackets()",
-                    r".environment(\.layoutDirection, .leftToRight)", "photo.offset(x: delta)",
-                    "photo.offset(x: -delta)", "ticks(unit: unit)", "contactX", "shutterInk"):
+                    "HomeLensEyeReticle()", r".environment(\.layoutDirection, .leftToRight)",
+                    "photo.offset(x: delta)", "photo.offset(x: -delta)", "ticks(unit: unit)",
+                    "contactX", "shutterInk"):
             self.assertIn(cue, self.card)
+        split_stage = self.card.split("private struct HomeLensSplitFocus: View {", 1)[1].split("private struct HomeLensEyeReticle:", 1)[0]
+        self.assertNotIn("GeometryReader", split_stage)
+        self.assertNotIn("View, Animatable", self.card)
         self.assertEqual(self.card.count('Image(decorative: "homeLensFalcon")'), 1)
         self.assertNotIn(".lineLimit(1)", self.card)
 
@@ -86,22 +90,29 @@ class HomePureLensContract(unittest.TestCase):
         self.assertNotIn("Task.sleep", tap)
         self.assertIn("!wasDragging", tap)
         focus = self.card.split("private func playFocus()", 1)[1].split("private func waitForFocus", 1)[0]
-        loop = focus.split("while !Task.isCancelled && liveOpticsActive", 1)[1]
+        for phase_pose in ("pose = .scanRightEye", "pose = .scanLeftEye", "pose = .lockedConfirm"):
+            self.assertIn(phase_pose, focus)
+        loop = focus.split("while !Task.isCancelled && liveOpticsActive && !lowPowerMode", 1)[1]
         self.assertIn("var reportFirstFocus = !motionAlreadyPlayed", focus)
-        self.assertLess(loop.index("reportFirstFocus = false"), loop.index("onMotionSettled()"))
-        self.assertLess(loop.index("focus = 1"), loop.index("focus = 0"))
-        self.assertLess(loop.index("focus = 0"), loop.index("await waitForFocus(2.0)"))
-        self.assertIn("HomeLensSplitFocus: View, Animatable", self.card)
-        self.assertIn("var animatableData: CGFloat", self.card)
+        self.assertIn("pose = .microTrack(polarity: directionPolarity)", loop)
+        self.assertIn("pose = .microLock", loop)
+        self.assertLess(loop.index("pose = .microTrack(polarity: directionPolarity)"), loop.index("pose = .microLock"))
+        self.assertLess(loop.index("pose = .microLock"), loop.index("pose = .rest"))
+        self.assertLess(loop.index("pose = .rest"), loop.index("await waitForFocus(1.55)"))
         self.assertNotIn("impactOccurred", focus)
-        self.assertIn(".onDisappear(perform: settleWithoutAnimation)", self.card)
+        self.assertIn("settleWithoutAnimation()", self.card)
         self.assertIn("try await Task.sleep", self.card)
 
     def test_motion_is_bounded_and_accessible(self):
-        for token in ("!reduceMotion", "!voiceOverEnabled", "!switchControlEnabled", "!lowPowerMode",
-                      "reduceMotion ? nil :", "isInViewport && !scrollActive && drag == nil",
-                      "showsPortrait && !isPressed && !opening", "onGeometryChange",
-                      "proxy.bounds(of: .scrollView)", "proxy.frame(in: .global).intersection(screen)",
+        for token in ("!reduceMotion", "!voiceOverEnabled", "!switchControlEnabled",
+                      "(!lowPowerMode || !hasAcquiredFocus)",
+                      "reduceMotion ? nil :",
+                      "motionReady && motionAllowed && isInViewport && !scrollActive",
+                      "showsPortrait && !isButtonPressed && !isOpening && horizontalDrag == nil",
+                      "abs(drag.width) > max(12, abs(drag.height) * 1.25)",
+                      "onGeometryChange", "let globalFrame = proxy.frame(in: .global)",
+                      "proxy.bounds(of: .scrollView)", "globalFrame.intersection(screen)",
+                      "onScrollVisibilityChange(threshold: 0.25)",
                       ".allowsHitTesting(false)", "homeVerticalScrollActive",
                       "NSProcessInfoPowerStateDidChange",
                       "UIApplication.didBecomeActiveNotification",

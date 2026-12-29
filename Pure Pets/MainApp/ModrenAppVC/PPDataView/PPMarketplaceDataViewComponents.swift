@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import CoreText
 import UIKit
 
 @available(iOS 15.0, *)
@@ -1054,6 +1055,14 @@ struct PPMarketplaceHeroControlLayoutMetrics: Equatable {
 
 @available(iOS 15.0, *)
 enum PPMarketplaceHeroControlLayoutPolicy {
+    private static let compactHeaderWidth: CGFloat = 360
+
+    static func artworkWidth(availableWidth: CGFloat, typeSize: DynamicTypeSize) -> CGFloat {
+        let stacked = availableWidth < compactHeaderWidth || typeSize >= .xLarge
+        let fraction: CGFloat = typeSize.isAccessibilitySize ? 0.23 : (stacked ? 0.33 : 0.405)
+        return min(184, availableWidth * fraction)
+    }
+
     static func metrics(
         availableWidth: CGFloat,
         isAccessibilitySize: Bool,
@@ -1065,7 +1074,7 @@ enum PPMarketplaceHeroControlLayoutPolicy {
             spacing: PPSpace.md,
             searchButtonSize: 50,
             categoryMinimumHeight: isAccessibilitySize ? 76 : 58,
-            usesCompactHeader: isAccessibilitySize || availableWidth < 360
+            usesCompactHeader: isAccessibilitySize || availableWidth < compactHeaderWidth
         )
     }
 }
@@ -1114,6 +1123,18 @@ enum PPMarketplaceBagStyle {
     })
     static let action = Color(red: 0.71, green: 0.11, blue: 0.28)
 
+    // Keep this face local. Other screens select their own fallback by registered name.
+    private static let pickerFace: CGFont? = {
+        guard let url = Bundle.main.url(forResource: "Beiruti-SemiBold", withExtension: "ttf"),
+              let provider = CGDataProvider(url: url as CFURL) else { return nil }
+        return CGFont(provider)
+    }()
+
+    static func pickerFont(size: CGFloat) -> Font {
+        guard let pickerFace else { return .system(size: size, weight: .semibold) }
+        return Font(CTFontCreateWithGraphicsFont(pickerFace, size, nil, nil))
+    }
+
     static var storefront: String {
         if #available(iOS 17.0, *) { return "storefront" }
         return "bag"
@@ -1121,14 +1142,35 @@ enum PPMarketplaceBagStyle {
 }
 
 @available(iOS 15.0, *)
+struct PPMarketplaceHeroPaper: View {
+    let artWidth: CGFloat
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        PPMarketplaceBagStyle.paper
+            .overlay {
+                if !reduceTransparency && contrast != .increased {
+                    RadialGradient(
+                        colors: [Color.orange.opacity(0.16), .clear],
+                        center: .bottomTrailing, startRadius: 0, endRadius: artWidth * 1.6
+                    )
+                }
+            }
+    }
+}
+
+@available(iOS 15.0, *)
 struct PPMarketplaceHero: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     let availableWidth: CGFloat
+    let artWidth: CGFloat
     let showsBackControl: Bool
     var isEntrancePresented: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ScaledMetric(relativeTo: .headline) private var pickerTitleSize: CGFloat = 18
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.scenePhase) private var scenePhase
@@ -1158,16 +1200,13 @@ struct PPMarketplaceHero: View {
         metrics.usesCompactHeader || dynamicTypeSize >= .xLarge
     }
 
-    private var artWidth: CGFloat {
-        min(184, availableWidth * (dynamicTypeSize.isAccessibilitySize ? 0.23 : (stacked ? 0.33 : 0.405)))
-    }
-
     var body: some View {
         let visible = heroMotionIsDisabled || isEntrancePresented
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
             topContextRail
                 .opacity(visible ? 1 : 0)
                 .offset(y: visible ? 0 : -5)
+                .zIndex(1)
 
             VStack(alignment: .leading, spacing: 0) {
                 sectionTitle
@@ -1181,18 +1220,19 @@ struct PPMarketplaceHero: View {
             .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
             .opacity(visible ? 1 : 0)
             .offset(y: visible ? 0 : 6)
-        }
-        .background(alignment: dynamicTypeSize.isAccessibilitySize ? .topTrailing : .bottomTrailing) {
-            Image("PPMarketplaceMarketBag")
-                .renderingMode(.original)
-                .resizable()
-                .scaledToFit()
-                .frame(width: artWidth)
-                .padding(.trailing, PPSpace.xs)
-                .padding(.top, dynamicTypeSize.isAccessibilitySize ? metrics.searchButtonSize + PPSpace.sm : 0)
-                .offset(y: dynamicTypeSize.isAccessibilitySize ? 0 : (visible ? 7 : 16))
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
+            .background(alignment: dynamicTypeSize.isAccessibilitySize ? .topTrailing : .bottomTrailing) {
+                Image("PPMarketplaceMarketBag")
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: artWidth)
+                    // Let the handle rise behind the rail without shrinking the illustration.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, PPSpace.xs)
+                    .offset(y: dynamicTypeSize.isAccessibilitySize ? 0 : (visible ? 7 : 16))
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
         }
         .background(alignment: .bottom) {
             Rectangle()
@@ -1201,17 +1241,6 @@ struct PPMarketplaceHero: View {
                 .frame(height: 0.5)
                 .padding(.bottom, PPSpace.xs)
                 .accessibilityHidden(true)
-        }
-        .background {
-            PPMarketplaceBagStyle.paper
-                .overlay {
-                    if !reduceTransparency && contrast != .increased {
-                        RadialGradient(
-                            colors: [Color.orange.opacity(0.16), .clear],
-                            center: .bottomTrailing, startRadius: 0, endRadius: artWidth * 1.6
-                        )
-                    }
-                }
         }
         .clipped()
         .animation(heroMotionIsDisabled ? nil : .easeOut(duration: 0.27), value: isEntrancePresented)
@@ -1392,7 +1421,7 @@ struct PPMarketplaceHero: View {
     ) -> some View {
         HStack(spacing: 4) {
             Text(text)
-                .font(HomeFont.bold(17))
+                .font(PPMarketplaceBagStyle.pickerFont(size: pickerTitleSize))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.down")

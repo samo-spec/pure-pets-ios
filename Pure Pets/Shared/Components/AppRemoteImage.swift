@@ -10,12 +10,24 @@ private enum PPImageIdentity {
     static var scope: String {
         Auth.auth().currentUser.map { "user:" + $0.uid } ?? "guest"
     }
+    // Isolate full-resolution original payloads onto disk only so camera-sized
+    // uploads never evict warm downsampled thumbnails from the 80 MB RAM cache.
+    static let diskOnlyOriginalCache: ImageCache = {
+        let cache = ImageCache(name: "com.purepets.kingfisher.originals.v1")
+        cache.memoryStorage.config.expiration = .expired
+        cache.memoryStorage.config.totalCostLimit = 1
+        cache.memoryStorage.config.countLimit = 1
+        cache.diskStorage.config.sizeLimit = 200 * 1024 * 1024
+        cache.diskStorage.config.expiration = .days(30)
+        return cache
+    }()
     // Kingfisher defaults to an unbounded disk cache. Bound the shared cache
     // and keep decoded thumbnails warm for common back-navigation sessions.
     static let configureCache: Void = {
         ImageCache.default.memoryStorage.config.totalCostLimit = 80 * 1024 * 1024
         ImageCache.default.memoryStorage.config.expiration = .seconds(600)
-        ImageCache.default.diskStorage.config.sizeLimit = 300 * 1024 * 1024
+        ImageCache.default.diskStorage.config.sizeLimit = 200 * 1024 * 1024
+        _ = diskOnlyOriginalCache
     }()
     static func cacheKey(_ url: URL, scope: String) -> String {
         let material = "\(scope.utf8.count):\(scope)\(url.absoluteString)"
@@ -196,7 +208,9 @@ struct AppRemoteImage: View {
                 .onFailureView { retryableFailurePlaceholder }
                 .setProcessor(processor)
                 .scaleFactor(UIScreen.main.scale)
+                .originalCache(PPImageIdentity.diskOnlyOriginalCache)
                 .cacheOriginalImage()
+                .backgroundDecode()
                 .loadDiskFileSynchronously(false)
                 .retry(maxCount: retryCount, interval: .seconds(1))
                 .fade(duration: reduceMotion || homeImageTransitionsDisabled ? 0 : fadeDuration)
@@ -372,7 +386,10 @@ enum AppRemoteImagePipeline {
         )
         var options: KingfisherOptionsInfo = [
             .scaleFactor(UIScreen.main.scale),
+            .originalCache(PPImageIdentity.diskOnlyOriginalCache),
             .cacheOriginalImage,
+            .backgroundDecode,
+            .loadDiskFileSynchronously(false),
             .retryStrategy(
                 DelayRetryStrategy(
                     maxRetryCount: max(0, retryCount),

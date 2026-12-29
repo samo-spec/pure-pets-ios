@@ -5,92 +5,62 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 VIEWS = ROOT / "Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views"
-INDEX = (VIEWS / "HomeCompanionIndexPages.swift").read_text(encoding="utf-8")
+STORE = (VIEWS.parent / "State/HomeStore.swift").read_text(encoding="utf-8")
 HOME = (VIEWS / "HomeView.swift").read_text(encoding="utf-8")
 COMPONENTS = (VIEWS / "HomeComponents.swift").read_text(encoding="utf-8")
 
 
 class OffHeroLayoutContractTests(unittest.TestCase):
-    def test_off_hero_routes_only_through_unified_companion_index(self):
+    def test_off_hero_uses_one_story_without_the_second_page_selector(self):
         switcher = HOME.split("if store.state.config.useLivingCompanion {", 1)[1].split(
             ".padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)", 1
         )[0]
-        self.assertIn("livingCompanionIndex", switcher)
-        self.assertIn("unifiedCompanionIndex", switcher)
-
-        unified = HOME.split("private var unifiedCompanionIndex: some View", 1)[1].split(
-            "private var offHeroCardWash", 1
+        self.assertIn("livingCompanionIndex(style: .shopWindow", switcher)
+        self.assertIn("livingCompanionIndex(style: .dohaWalk", switcher)
+        surface = HOME.split("private struct HomeLivingCompanionSurface", 1)[1].split(
+            "private struct HomeCompanionDestinationPressStyle", 1
         )[0]
-        self.assertIn("referenceLayout: true", unified)
-        self.assertIn("offHeroCardWash", unified)
-        self.assertIn("offHeroDiscoveryWash", unified)
+        for old_control in ("HomeSelectedCarousel(", "HomeCompanionIndexPages(", "dohaPages", "home_reference_view_pet"):
+            self.assertNotIn(old_control, surface)
+        body = surface.split("var body: some View", 1)[1].split("private var primaryAccentInk", 1)[0]
+        self.assertLess(body.index("dohaScene"), body.index("primaryAction"))
+        self.assertLess(body.index("primaryAction"), body.index("discoveryDeck"))
+        self.assertEqual(body.count("discoveryDeck"), 1)
+        story = surface.split("private var dohaStory:", 1)[1].split("private var dohaHeading:", 1)[0]
+        self.assertIn("let action = plan.primary", story)
+        self.assertIn("onSelect(action)", story)
+        self.assertIn("primaryRouteLabel(cta(action), action: action)", story)
+        self.assertIn("accessibilityAction(named: supplies)", story)
 
-    def test_pet_profile_plate_and_category_plate_share_equal_size_and_live_as_independent_subview(self):
-        plate_method = INDEX.split("private func referencePlate(", 1)[1].split(
-            "private func referenceSpreadText(", 1
+    def test_pet_identity_and_category_navigation_stay_independent_of_rotation(self):
+        hero = HOME.split("private func livingCompanionIndex(", 1)[1].split(
+            "private var companionIndexSurfaceGradient", 1
         )[0]
-        self.assertEqual(plate_method.count("HomeOffHeroPhotoStack(side: plateSide"), 2)
-
-        top_section = INDEX.split("private func referenceTopSection(_ page: HomeHeroPage) -> some View", 1)[1].split(
-            "private func offHeroHairline(", 1
+        self.assertIn("onSelect: store.selectPet", hero)
+        self.assertIn("onEdit: store.editSelectedPet", hero)
+        self.assertIn("onDohaCategory: store.browseDohaCategory", hero)
+        self.assertIn("onAdvanceCategory: store.advanceDohaCategory", hero)
+        art = HOME.split("private func dohaCategoryArtwork(", 1)[1].split("private var dohaHorizon:", 1)[0]
+        self.assertIn("onAdvance: onAdvanceCategory", art)
+        self.assertIn("direction == .rightToLeft", art)
+        rotation = STORE.split("private func restartHeroRotation()", 1)[1].split(
+            "private func restartPromotionRotation()", 1
         )[0]
-        self.assertIn("let plateSide = referencePlateSide", top_section)
-        self.assertIn("let cardSide = OffHeroMetrics.stackCardSide(for: plateSide)", top_section)
-        self.assertIn(".overlay(alignment: .trailing)", top_section)
-        self.assertIn("referencePlate(for: page, plateSide: plateSide, cardSide: cardSide)", top_section)
+        self.assertLess(rotation.index("heroRotationTask?.cancel()"), rotation.index("guard !PPHomeHeroFlags.UseHeroV2 else"))
+        self.assertIn("store.promotionSelection", HOME)
 
-        text_stage = INDEX.split("private func referenceSpreadTextStage(_ page: HomeHeroPage) -> some View", 1)[1].split(
-            "private func referencePlate(", 1
+    def test_browsing_scope_aligns_with_the_primary_panel_and_can_reflow(self):
+        deck = HOME.split("private var discoveryDeck:", 1)[1].split("private var visibleDiscovery:", 1)[0]
+        self.assertLess(deck.index("scopeLine()"), deck.index("discoveryActions"))
+        self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", deck)
+        self.assertIn("style == .dohaWalk ? primaryTextInset - PPSpace.sm : PPSpace.base", deck)
+        self.assertIn("style == .dohaWalk && showsPriorityTask ? 0 : PPSpace.sm", deck)
+        scope = COMPONENTS.split("struct HomeCompanionScopeLine:", 1)[1].split(
+            "struct HomeCompanionIdentity:", 1
         )[0]
-        self.assertIn("ZStack(alignment: .topLeading)", text_stage)
-        self.assertIn("ForEach(pages) { candidate in", text_stage)
-        self.assertNotIn("referencePlate(", text_stage)
-        self.assertNotIn(".padding(.top, page.kind == .marketplace ? -PPSpace.xs : 0)", text_stage)
-
-    def test_top_section_uses_app_foreground_color_and_tight_vertical_rhythm(self):
-        self.assertIn('UIColor(named: "AppForegroundColor") ?? .ppForeground', INDEX)
-        self.assertNotIn("HomePetHeroHeaderWave", INDEX)
-
-        top_section = INDEX.split("private func referenceTopSection(_ page: HomeHeroPage) -> some View", 1)[1].split(
-            "private func offHeroHairline(", 1
-        )[0]
-        self.assertLess(top_section.index("scopeHeader"), top_section.index("pageIndex(active: page)"))
-        self.assertLess(top_section.index("pageIndex(active: page)"), top_section.index("referenceSpreadTextStage(page)"))
-        self.assertIn(".padding(.vertical, OffHeroMetrics.topSectionVerticalPadding)", top_section)
-        self.assertIn(".background(appForegroundColor)", top_section)
-
-        body = INDEX.split("private func referenceBody(_ page: HomeHeroPage) -> some View", 1)[1].split(
-            "private func referenceMiddleSection(", 1
-        )[0]
-        self.assertLess(body.index("referenceTopSection(page)"), body.index("referenceMiddleSection(page)"))
-        self.assertLess(body.index("referenceMiddleSection(page)"), body.index("HomeCompanionIdentity("))
-        self.assertIn(".padding(.vertical, OffHeroMetrics.footerVerticalPadding)", body)
-
-        middle = INDEX.split("private func referenceMiddleSection(_ page: HomeHeroPage) -> some View", 1)[1].split(
-            "private func referenceTopSection(", 1
-        )[0]
-        self.assertIn("RoundedRectangle", INDEX.split("private var middleSectionShape:", 1)[1].split("private func referenceMiddleSection", 1)[0])
-        self.assertIn("OffHeroMetrics.middleSectionCornerRadius", INDEX)
-        self.assertIn("PPCorner.small", INDEX)
-        self.assertIn("offHeroBrandBandBackground", middle)
-        self.assertIn(".clipShape(shape)", middle)
-        self.assertIn(".contentShape(shape)", middle)
-        self.assertIn(".padding(.horizontal, OffHeroMetrics.middleSectionHorizontalInset)", middle)
-        self.assertIn(".padding(.vertical, OffHeroMetrics.middleSectionOuterVerticalPadding)", middle)
-        self.assertIn("Color.ppPrimary", middle)
-        self.assertIn("Color.ppPrimaryDarker", middle)
-
-        route = INDEX.split("private func routeLine(_ page: HomeHeroPage) -> some View", 1)[1].split(
-            "private struct HomeIndexMoreMenu", 1
-        )[0]
-        self.assertIn("referenceLayout ? Color.white : Color.ppAccentText", route)
-        self.assertIn("tintColor: referenceLayout ? .white : .ppTextPrimary", route)
-
-        scope = INDEX.split("private var scopeHeader: some View", 1)[1].split(
-            "private func referenceSpreadTextStage(", 1
-        )[0]
-        self.assertIn(".multilineTextAlignment(.leading)", scope)
-        self.assertNotIn(".multilineTextAlignment(.trailing)", scope)
+        self.assertIn(".padding(.horizontal, PPSpace.sm)", scope)
+        self.assertIn("multilineScope(restoreTitle)", scope)
+        self.assertIn("home.hero.restorePetScope", scope)
 
     def test_off_hero_companion_footer_is_scoped_only_to_off_hero_compact(self):
         identity = COMPONENTS.split("struct HomeCompanionIdentity: View", 1)[1].split(
@@ -101,7 +71,7 @@ class OffHeroLayoutContractTests(unittest.TestCase):
         self.assertIn("if isOffHeroCompact {", identity)
         self.assertIn("isOffHeroCompact ? HomeFont.bold(15) : HomeFont.medium(15)", identity)
 
-        living_call = HOME.split("private var livingCompanionIndex: some View", 1)[1].split(
+        living_call = HOME.split("private func livingCompanionIndex(", 1)[1].split(
             "private var companionIndexSurfaceGradient", 1
         )[0]
         self.assertNotIn("offHeroLayout", living_call)

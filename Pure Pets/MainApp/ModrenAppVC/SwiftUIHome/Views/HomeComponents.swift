@@ -740,9 +740,13 @@ struct HomeCompanionScopeLine: View {
     }
 }
 
-@available(iOS 15.0, *)
+enum HomeCompanionHeroStyle: Equatable {
+    case standard, shopWindow, dohaWalk
+}
+
 /// Profile and context switching are distinct native controls. The real pet
 /// portrait anchors the shared hero surface; category art remains discovery art.
+@available(iOS 15.0, *)
 struct HomeCompanionIdentity: View {
     let pets: [HomePetModel]
     let selectedPet: HomePetModel?
@@ -754,12 +758,14 @@ struct HomeCompanionIdentity: View {
     /// Layout tuning used only by the OFF hero; the original Living Companion
     /// presentation keeps the default geometry and behavior.
     var offHeroLayout = false
+    var companionHeroStyle: HomeCompanionHeroStyle = .standard
     let onSelect: (HomePetModel) -> Void
     let onEdit: () -> Void
     let onOpenProfiles: () -> Void
     var isBrowsingAllCategories = false
     var onBrowseAllCategories: (() -> Void)? = nil
 
+    @Environment(\.homeShelfViewportWidth) private var viewportWidth
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -785,12 +791,35 @@ struct HomeCompanionIdentity: View {
         offHeroLayout && compact
     }
 
+    private var heroWidth: CGFloat {
+        viewportWidth - 2 * HomeVisualTokens.contentHorizontalMargin
+    }
+
+    private var stacksProfile: Bool {
+        let threshold: DynamicTypeSize = passportStyle || companionHeroStyle != .standard ? .xxLarge : .xxxLarge
+        return typeSize >= threshold
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: offHeroLayout ? PPSpace.xxs : PPSpace.sm) {
             if let pet = selectedPet {
-                if typeSize >= .xxxLarge || (passportStyle && typeSize >= .xxLarge) {
+                if stacksProfile {
                     profileButton(pet)
                     switchMenu(pet)
+                } else if companionHeroStyle != .standard {
+                    HStack(spacing: heroWidth <= 355 ? PPSpace.sm : PPSpace.md) {
+                        profileButton(pet)
+                        switchMenu(pet)
+                        if companionHeroStyle == .shopWindow && heroWidth > 292 {
+                            Spacer(minLength: 0)
+                            Image(systemName: "pawprint.fill")
+                                .font(.system(size: 25))
+                                .foregroundStyle(Color.ppAccentText.opacity(0.32))
+                                .rotationEffect(.degrees(-22))
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 } else {
                     HStack(
                         alignment: .center,
@@ -835,13 +864,76 @@ struct HomeCompanionIdentity: View {
     }
 
     private func profileButton(_ pet: HomePetModel) -> some View {
-        Button(action: onEdit) { identity(pet: pet) }
-            .buttonStyle(HomeCardPressStyle())
-            .accessibilityLabel(String(format: HomeModelAdapter.localized(
-                "home_companion_open_profile_format", fallback: "Open %@’s profile"), displayName(pet)))
-            .accessibilityValue(Text(verbatim: [pet.breedOrCategory, browsingDetail]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
-            .accessibilityIdentifier("home.hero.openPetProfile")
+        Button(action: onEdit) {
+            if companionHeroStyle == .standard {
+                identity(pet: pet)
+            } else {
+                heroPortrait(pet)
+            }
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityLabel(String(format: HomeModelAdapter.localized(
+            "home_companion_open_profile_format", fallback: "Open %@’s profile"), displayName(pet)))
+        .accessibilityValue(Text(verbatim: [pet.breedOrCategory, browsingDetail]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityIdentifier("home.hero.openPetProfile")
+    }
+
+    private var heroAccent: Color {
+        contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText
+    }
+
+    private func heroPortrait(_ pet: HomePetModel) -> some View {
+        let side: CGFloat = companionHeroStyle == .shopWindow && heroWidth > 355 ? 64 : 56
+        return HomeCompanionTag(
+            pet: pet, accent: accentInk, showsAdd: false,
+            compactPassport: true, heroSide: side
+        )
+        .overlay {
+            if contrast == .increased {
+                Circle().strokeBorder(Color.ppTextPrimary, lineWidth: 2)
+            } else if companionHeroStyle == .dohaWalk {
+                Circle().stroke(Color.white, lineWidth: 2)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "pencil")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(heroAccent)
+                .frame(width: 22, height: 22)
+                .background(Color.ppSurfaceElevated, in: Circle())
+                .overlay {
+                    Circle().strokeBorder(
+                        contrast == .increased ? Color.ppTextPrimary : Color.ppSurfaceBorder,
+                        lineWidth: contrast == .increased ? 1.5 : 0.5
+                    )
+                }
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func heroSwitchLabel(_ pet: HomePetModel) -> some View {
+        let shopWindow = companionHeroStyle == .shopWindow
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(HomeModelAdapter.localized("home_living_welcome", fallback: "My companion"))
+                .font(HomeFont.bold(14))
+                .foregroundStyle(shopWindow ? heroAccent : Color.ppTextPrimary)
+            HStack(spacing: PPSpace.sm) {
+                Text(verbatim: displayName(pet))
+                    .font(HomeFont.black(shopWindow ? 23 : 22))
+                    .foregroundStyle(Color.ppTextPrimary)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(heroAccent)
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(minWidth: HomeVisualTokens.minimumTouchTarget,
+               minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     @State private var showsCompanionSwitcher = false
@@ -876,7 +968,9 @@ struct HomeCompanionIdentity: View {
             showsCompanionSwitcher = true
         } label: {
             let label = HomeModelAdapter.localized("home_companion_switch", fallback: "Switch")
-            if passportStyle {
+            if companionHeroStyle != .standard {
+                heroSwitchLabel(pet)
+            } else if passportStyle {
                 HStack(spacing: PPSpace.sm) {
                     Image(systemName: "arrow.left.arrow.right")
                         .font(.subheadline.weight(.medium))
@@ -936,7 +1030,7 @@ struct HomeCompanionIdentity: View {
                     .background(CompanionExpandedSheetConfiguration().frame(width: 0, height: 0))
             }
         }
-        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+        .fixedSize(horizontal: companionHeroStyle == .standard && !typeSize.isAccessibilitySize, vertical: true)
         .accessibilityLabel(HomeModelAdapter.localized("home_companion_switch_a11y", fallback: "Change Home’s companion"))
         .accessibilityValue(displayName(pet))
         .accessibilityIdentifier("home.hero.switchPet")
@@ -1371,10 +1465,11 @@ struct HomeCompanionTag: View {
     let accent: Color
     let showsAdd: Bool
     var compactPassport = false
+    var heroSide: CGFloat? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let side: CGFloat = compactPassport || typeSize.isAccessibilitySize ? 48 : 64
+        let side: CGFloat = heroSide ?? (compactPassport || typeSize.isAccessibilitySize ? 48 : 64)
         ZStack(alignment: .bottomTrailing) {
             ZStack {
                 Circle().fill(Color.ppSoftRose)
@@ -2807,6 +2902,7 @@ struct HomeFeaturedPetCard: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.homeVerticalScrollActive) private var verticalScrollActive
     @State private var loadedPetImageIdentity: String?
     @State private var haloBreathing = false
 
@@ -2966,7 +3062,7 @@ struct HomeFeaturedPetCard: View {
             )
             .background {
                 PPWaveCardBG(
-                    animationEnabled: !reduceMotion,
+                    animationEnabled: !reduceMotion && !verticalScrollActive,
                     shape: .rounded,
                     cornerRadius: HomeVisualTokens.quickActionCorner,
                     accentColorOverride: UIColor(actionAccent)
@@ -3055,12 +3151,20 @@ struct HomeFeaturedPetCard: View {
         .frame(height: animationHaloSize * 1.18)
         .onAppear(perform: startHaloBreath)
         .onDisappear(perform: stopHaloBreath)
+        .onChange(of: verticalScrollActive) { active in
+            if active {
+                stopHaloBreath()
+            } else {
+                startHaloBreath()
+            }
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
     private func startHaloBreath() {
         guard !reduceMotion,
+              !verticalScrollActive,
               contrast != .increased,
               !haloBreathing else { return }
         withAnimation(
@@ -3093,7 +3197,7 @@ struct HomeFeaturedPetCard: View {
             HomeHeroLottieRepresentable(
                 animationName: "LottieAnimations/Loader cat.json",
                 loadsFromFirebase: true,
-                playbackEnabled: true
+                playbackEnabled: !verticalScrollActive
             )
             .frame(
                 width: animationViewSize,
@@ -6322,7 +6426,13 @@ struct HomeFeedSection: View {
                 .environment(\.homeProductInformationRegions, productInformationRegions)
                 .onPreferenceChange(HomeProductInformationRegionsKey.self) { heights in
                     let measured = heights.filter { $0.value.isFinite && $0.value > 0 }.mapValues { ceil($0) }
-                    if productInformationRegions != measured { productInformationRegions = measured }
+                    if productInformationRegions != measured {
+                        var transaction = Transaction(animation: nil)
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            productInformationRegions = measured
+                        }
+                    }
                 }
             case .alreadyShown, .empty:
                 EmptyView() // Directory presentation is handled above.
@@ -7061,31 +7171,54 @@ struct PureLensCardV2: View {
     let action: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.homeShelfViewportWidth) private var viewportWidth
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.homeVerticalScrollActive) private var scrollActive
     @Environment(\.isEnabled) private var isEnabled
+    @ScaledMetric(relativeTo: .body) private var minimumPortraitWidth: CGFloat = 272
 
-    // Home is UIKit-hosted. Its SwiftUI scene can report inactive while the app is visible.
-    @State private var applicationActive = false
-    @State private var isInViewport = false
+    // Home is UIKit-hosted; initialize from UIApplication state so mounting during
+    // launch cover fade or transient window transitions never deadlocks at false.
+    @State private var applicationActive = UIApplication.shared.applicationState != .background
+    @State private var isInViewport = true
     @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var isOpening = false
+    @State private var isButtonPressed = false
+    @State private var pose: HomeLensOpticalPose = .rest
+    @State private var hasAcquiredFocus = false
+    @State private var scanPolarity: CGFloat = 1
     @GestureState private var drag: CGSize? = nil
     @State private var wasDragging = false
 
+    private var cardWidth: CGFloat {
+        max(1, viewportWidth - 2 * HomeVisualTokens.contentHorizontalMargin)
+    }
+
+    private var showsPortrait: Bool {
+        !typeSize.isAccessibilitySize && cardWidth >= max(272, minimumPortraitWidth)
+    }
+
+    /// Interactive motion (press spring, 1:1 scrub, tap-to-open, initial lock) stays
+    /// alive even in Low Power Mode; only the repeating ambient loop pauses on LPM.
     private var motionAllowed: Bool {
         isEnabled && applicationActive && scenePhase != .background &&
         !reduceMotion && !voiceOverEnabled && !switchControlEnabled &&
-        !typeSize.isAccessibilitySize && !lowPowerMode
+        !typeSize.isAccessibilitySize
     }
 
     private var horizontalDrag: CGFloat? {
         guard motionAllowed, !scrollActive, let drag,
-              abs(drag.width) > abs(drag.height) else { return nil }
+              abs(drag.width) > max(12, abs(drag.height) * 1.25) else { return nil }
         return drag.width
+    }
+
+    private var liveOpticsActive: Bool {
+        motionReady && motionAllowed && isInViewport && !scrollActive &&
+        showsPortrait && !isButtonPressed && !isOpening && horizontalDrag == nil &&
+        (!lowPowerMode || !hasAcquiredFocus)
     }
 
     var body: some View {
@@ -7095,34 +7228,57 @@ struct PureLensCardV2: View {
         let spokenAction = Language.get("home_pure_lens_a11y", alter: nil) ?? ""
 
         let button = Button {
-            // A scrub can finish inside the button. Only a tap should present the camera.
-            guard !wasDragging, drag == nil, !isOpening else { return }
+            // A horizontal scrub can finish inside the button. Only a tap presents the camera.
+            guard !wasDragging, horizontalDrag == nil, !isOpening else { return }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            withAnimation(motionAllowed ? .easeOut(duration: 0.25) : nil) { isOpening = true }
+            withAnimation(motionAllowed ? .spring(response: 0.28, dampingFraction: 0.82) : nil) {
+                isOpening = true
+            }
             action()
         } label: {
             HomeLensCardLabel(
                 title: title,
                 purpose: purpose,
                 openCamera: openCamera,
-                canPlay: motionReady && motionAllowed && isInViewport && !scrollActive && drag == nil,
-                motionAlreadyPlayed: motionAlreadyPlayed,
-                onMotionSettled: onMotionSettled,
+                cardWidth: cardWidth,
+                showsPortrait: showsPortrait,
+                pose: motionAllowed ? pose : .rest,
                 motionAllowed: motionAllowed,
                 contactX: horizontalDrag,
                 opening: isOpening && motionAllowed
             )
         }
-        .buttonStyle(HomeLensPressStyle())
+        .buttonStyle(HomeLensPressStyle { pressed in
+            if isButtonPressed != pressed {
+                isButtonPressed = pressed
+            }
+        })
         .simultaneousGesture(
-            DragGesture(minimumDistance: 12)
+            DragGesture(minimumDistance: 14)
                 .updating($drag) { value, translation, _ in
+                    guard !scrollActive,
+                          abs(value.translation.width) > max(12, abs(value.translation.height) * 1.25) else {
+                        return
+                    }
                     translation = value.translation
                 }
         )
-        .onChange(of: drag != nil) { active in
-            // Keep the drag latched through the button's touch-up dispatch.
-            wasDragging = active
+        .onChange(of: horizontalDrag != nil) { active in
+            // Latch only genuine horizontal viewfinder scrubs through touch-up dispatch.
+            if active {
+                wasDragging = true
+            } else {
+                DispatchQueue.main.async {
+                    wasDragging = false
+                }
+            }
+        }
+        .task(id: liveOpticsActive) {
+            if liveOpticsActive {
+                await playFocus()
+            } else {
+                settleWithoutAnimation()
+            }
         }
         .task(id: isOpening) {
             // The presenter owns the real transition. Restore the card if presentation is declined.
@@ -7132,17 +7288,34 @@ struct PureLensCardV2: View {
             withAnimation(motionAllowed ? .easeOut(duration: 0.18) : nil) { isOpening = false }
         }
         .onAppear {
-            applicationActive = UIApplication.shared.applicationState == .active
+            applicationActive = UIApplication.shared.applicationState != .background
             lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            if !motionAllowed {
+                settleWithoutAnimation()
+            }
+        }
+        .onChange(of: scrollActive) { active in
+            if active {
+                settleWithoutAnimation()
+            }
+        }
+        .onChange(of: reduceMotion) { enabled in
+            if enabled {
+                settleWithoutAnimation()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             applicationActive = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            applicationActive = false
+            if UIApplication.shared.applicationState == .background {
+                applicationActive = false
+                settleWithoutAnimation()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             applicationActive = false
+            settleWithoutAnimation()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -7150,6 +7323,8 @@ struct PureLensCardV2: View {
         .onDisappear {
             isOpening = false
             wasDragging = false
+            isButtonPressed = false
+            settleWithoutAnimation()
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spokenAction))
@@ -7158,18 +7333,180 @@ struct PureLensCardV2: View {
         .accessibilityInputLabels([openCamera, title, spokenAction])
         .accessibilityIdentifier("home.pureLens.open")
 
-        // Measure the first layout too, even when Home opens with the card already in view.
-        // Publish only threshold crossings so scrolling doesn't redraw the card every frame.
+        // Always read global frame so SwiftUI invalidates geometry as the ScrollView translates,
+        // and combine with native iOS 18 scroll visibility when available.
         let screen = UIScreen.main.bounds
-        button.onGeometryChange(for: Bool.self) { proxy in
+        let tracked = button.onGeometryChange(for: Bool.self) { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
+            let globalFrame = proxy.frame(in: .global)
             guard !bounds.isEmpty else { return false }
-            if #available(iOS 17.0, *), let viewport = proxy.bounds(of: .scrollView) {
-                return bounds.intersection(viewport).height >= bounds.height * 0.5
+            let globalVisible = globalFrame.intersection(screen).height >= bounds.height * 0.25
+            if #available(iOS 17.0, *), let viewport = proxy.bounds(of: .scrollView), !viewport.isEmpty {
+                let scrollVisible = bounds.intersection(viewport).height >= bounds.height * 0.25
+                return scrollVisible || globalVisible
             }
-            return proxy.frame(in: .global).intersection(screen).height >= bounds.height * 0.5
+            return globalVisible
         } action: { isInViewport = $0 }
+
+        if #available(iOS 18.0, *) {
+            tracked.onScrollVisibilityChange(threshold: 0.25) { visible in
+                isInViewport = visible
+                if !visible {
+                    settleWithoutAnimation()
+                }
+            }
+        } else {
+            tracked
+        }
     }
+
+    @MainActor
+    private func playFocus() async {
+        // Brief breath after presentation or scroll settle so feed transactions are unlocked.
+        guard await waitForFocus(0.10) else { return }
+        var reportFirstFocus = !motionAlreadyPlayed
+
+        if !hasAcquiredFocus {
+            // Phase 1: Rangefinder wake & sweep onto falcon's right eye with split-prism shear.
+            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.46)) {
+                pose = .scanRightEye
+            }
+            guard await waitForFocus(0.46) else { return }
+
+            // Phase 2: Cross-verify across to left eye with counter-parallax.
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.82)) {
+                pose = .scanLeftEye
+            }
+            guard await waitForFocus(0.44) else { return }
+
+            // Phase 3: Snap split-image halves into optical coincidence + lock pulse bloom.
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
+                pose = .lockedConfirm
+                hasAcquiredFocus = true
+            }
+            if reportFirstFocus {
+                reportFirstFocus = false
+                onMotionSettled()
+            }
+            guard await waitForFocus(0.42) else { return }
+
+            // Phase 4: Settle lock pulse into calm optical readiness.
+            withAnimation(.easeOut(duration: 0.38)) {
+                pose = .rest
+            }
+            guard await waitForFocus(1.30) else { return }
+        } else {
+            guard await waitForFocus(0.18) else { return }
+        }
+
+        // Phase 5: Living ambient optical micro-tracking while visible, idle, and not in LPM.
+        while !Task.isCancelled && liveOpticsActive && !lowPowerMode {
+            let directionPolarity = scanPolarity
+            scanPolarity *= -1
+
+            withAnimation(.easeInOut(duration: 0.54)) {
+                pose = .microTrack(polarity: directionPolarity)
+            }
+            guard await waitForFocus(0.54) else { return }
+
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
+                pose = .microLock
+            }
+            if reportFirstFocus {
+                reportFirstFocus = false
+                onMotionSettled()
+            }
+            guard await waitForFocus(0.38) else { return }
+
+            withAnimation(.easeOut(duration: 0.36)) {
+                pose = .rest
+            }
+            guard await waitForFocus(1.55) else { return }
+        }
+    }
+
+    @MainActor
+    private func waitForFocus(_ seconds: Double) async -> Bool {
+        do {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        } catch {
+            return false
+        }
+        return !Task.isCancelled && liveOpticsActive
+    }
+
+    private func settleWithoutAnimation() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            pose = .rest
+        }
+    }
+}
+
+private struct HomeLensOpticalPose: Equatable {
+    var focus: CGFloat
+    var reticleX: CGFloat
+    var reticleY: CGFloat
+    var bracketScale: CGFloat
+    var lockPulse: CGFloat
+    var beamOpacity: Double
+
+    static let rest = HomeLensOpticalPose(
+        focus: 0,
+        reticleX: 0,
+        reticleY: 0,
+        bracketScale: 1.0,
+        lockPulse: 0,
+        beamOpacity: 0.24
+    )
+
+    static let scanRightEye = HomeLensOpticalPose(
+        focus: 1.0,
+        reticleX: 0.74,
+        reticleY: -0.22,
+        bracketScale: 1.055,
+        lockPulse: 0,
+        beamOpacity: 0.86
+    )
+
+    static let scanLeftEye = HomeLensOpticalPose(
+        focus: -0.82,
+        reticleX: -0.70,
+        reticleY: -0.18,
+        bracketScale: 1.03,
+        lockPulse: 0,
+        beamOpacity: 0.82
+    )
+
+    static let lockedConfirm = HomeLensOpticalPose(
+        focus: 0,
+        reticleX: 0,
+        reticleY: 0,
+        bracketScale: 0.958,
+        lockPulse: 1.0,
+        beamOpacity: 0.64
+    )
+
+    static func microTrack(polarity: CGFloat) -> HomeLensOpticalPose {
+        HomeLensOpticalPose(
+            focus: 0.64 * polarity,
+            reticleX: 0.54 * polarity,
+            reticleY: -0.14,
+            bracketScale: 1.036,
+            lockPulse: 0,
+            beamOpacity: 0.76
+        )
+    }
+
+    static let microLock = HomeLensOpticalPose(
+        focus: 0,
+        reticleX: 0,
+        reticleY: 0,
+        bracketScale: 0.972,
+        lockPulse: 0.72,
+        beamOpacity: 0.56
+    )
 }
 
 private enum HomeLensPalette {
@@ -7186,33 +7523,21 @@ private struct HomeLensCardLabel: View {
     let title: String
     let purpose: String
     let openCamera: String
-    let canPlay: Bool
-    let motionAlreadyPlayed: Bool
-    let onMotionSettled: () -> Void
+    let cardWidth: CGFloat
+    let showsPortrait: Bool
+    let pose: HomeLensOpticalPose
     let motionAllowed: Bool
     let contactX: CGFloat?
     let opening: Bool
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.homeShelfViewportWidth) private var viewportWidth
     @Environment(\.layoutDirection) private var direction
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
     @Environment(\.homePureLensIsPressed) private var isPressed
-    @ScaledMetric(relativeTo: .body) private var minimumPortraitWidth: CGFloat = 272
-    @State private var focus: CGFloat = 0
-
-    private var cardWidth: CGFloat {
-        max(1, viewportWidth - 2 * HomeVisualTokens.contentHorizontalMargin)
-    }
 
     private var scale: CGFloat { min(1.12, max(0.82, cardWidth / 388)) }
-    private var showsPortrait: Bool {
-        !typeSize.isAccessibilitySize && cardWidth >= max(272, minimumPortraitWidth)
-    }
-    private var liveOpticsActive: Bool { canPlay && showsPortrait && !isPressed && !opening }
     private var highContrast: Bool { contrast == .increased }
     private var surface: Color {
         if highContrast { return scheme == .dark ? .black : .white }
@@ -7230,19 +7555,22 @@ private struct HomeLensCardLabel: View {
         VStack(spacing: 0) {
             if showsPortrait {
                 // Expand the panorama over the footer without resizing the Home row.
+                // Deterministic dimensions avoid GeometryReader blocking per-frame SwiftUI interpolation.
                 Color.clear.frame(height: bandHeight)
                     .overlay(alignment: .top) {
                         HomeLensSplitFocus(
-                            amount: motionAllowed ? focus : 0,
+                            width: cardWidth,
+                            baseHeight: bandHeight,
+                            pose: pose,
                             contactX: contactX,
                             pressed: pressed,
                             opening: opening,
                             highContrast: highContrast || reduceTransparency
                         )
-                        .frame(height: bandHeight)
+                        .frame(width: cardWidth, height: bandHeight, alignment: .top)
                         .environment(\.layoutDirection, .leftToRight)
-                        .animation(motionAllowed && contactX == nil && canPlay
-                                   ? .spring(response: 0.32, dampingFraction: 0.88) : nil,
+                        .animation(motionAllowed
+                                   ? .spring(response: 0.34, dampingFraction: 0.84) : nil,
                                    value: contactX != nil)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -7265,14 +7593,6 @@ private struct HomeLensCardLabel: View {
         }
         .contentShape(shape)
         .scaleEffect(pressed ? 0.986 : 1)
-        .task(id: liveOpticsActive) {
-            if liveOpticsActive {
-                await playFocus()
-            } else {
-                settleWithoutAnimation()
-            }
-        }
-        .onDisappear(perform: settleWithoutAnimation)
     }
 
     private var copyAndAction: some View {
@@ -7324,14 +7644,21 @@ private struct HomeLensCardLabel: View {
 
     private var cameraAction: some View {
         let diameter = 62 * scale
+        let lockScale: CGFloat = motionAllowed ? (1 + 0.045 * pose.lockPulse) : 1
         return VStack(spacing: 6 * scale) {
-            Image(systemName: "camera")
-                .font(.system(size: 30 * scale, weight: .semibold))
-                .foregroundStyle(shutterInk)
-                .frame(width: diameter, height: diameter)
-                .background(shutter, in: Circle())
-                .background(Circle().fill(surface).padding(-6 * scale))
-                .scaleEffect(isPressed && motionAllowed && contactX == nil ? 0.955 : 1)
+            ZStack {
+                Circle()
+                    .stroke(shutter.opacity(Double(pose.lockPulse) * 0.45), lineWidth: 2 * scale)
+                    .frame(width: diameter + 10 * scale * pose.lockPulse,
+                           height: diameter + 10 * scale * pose.lockPulse)
+                Image(systemName: "camera")
+                    .font(.system(size: 30 * scale, weight: .semibold))
+                    .foregroundStyle(shutterInk)
+                    .frame(width: diameter, height: diameter)
+                    .background(shutter, in: Circle())
+                    .background(Circle().fill(surface).padding(-6 * scale))
+                    .scaleEffect(isPressed && motionAllowed && contactX == nil ? 0.955 : lockScale)
+            }
             cameraTitle
                 .foregroundStyle(highContrast ? Color.primary : (scheme == .dark ? HomeLensPalette.darkLabel : Color.ppAccentText))
                 .multilineTextAlignment(.center)
@@ -7348,96 +7675,111 @@ private struct HomeLensCardLabel: View {
             .underline(showButtonShapes)
             .fixedSize(horizontal: false, vertical: true)
     }
-
-    @MainActor
-    private func playFocus() async {
-        // Start on every return to visibility. Only the Home acknowledgement is one-shot.
-        guard await waitForFocus(0.14) else { return }
-        var reportFirstFocus = !motionAlreadyPlayed
-        while !Task.isCancelled && liveOpticsActive {
-            withAnimation(.easeInOut(duration: 0.38)) { focus = 1 }
-            guard await waitForFocus(0.38) else { return }
-            withAnimation(.spring(response: 0.56, dampingFraction: 0.84)) { focus = 0 }
-            guard await waitForFocus(0.62) else { return }
-            if reportFirstFocus {
-                reportFirstFocus = false
-                onMotionSettled()
-            }
-            guard await waitForFocus(2.0) else { return }
-        }
-    }
-
-    @MainActor
-    private func waitForFocus(_ seconds: Double) async -> Bool {
-        do {
-            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-        } catch {
-            return false
-        }
-        return !Task.isCancelled && liveOpticsActive
-    }
-
-    private func settleWithoutAnimation() {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            focus = 0
-        }
-    }
 }
 
 /// The reference panorama is 388 × 101. All three slices share a single crop and
-/// zoom origin so that each focus movement ends on the original photograph.
-private struct HomeLensSplitFocus: View, Animatable {
-    var amount: CGFloat
-    var animatableData: CGFloat {
-        get { amount }
-        set { amount = newValue }
-    }
+/// zoom origin so that each focus movement ends on the original photograph, using
+/// pure GPU transforms (.offset, .scaleEffect, .opacity) for 120Hz interpolation.
+private struct HomeLensSplitFocus: View {
+    let width: CGFloat
+    let baseHeight: CGFloat
+    let pose: HomeLensOpticalPose
     let contactX: CGFloat?
     let pressed: Bool
     let opening: Bool
     let highContrast: Bool
 
     var body: some View {
-        GeometryReader { proxy in
-            let width = max(1, proxy.size.width)
-            let unit = width / 388
-            let axis = proxy.size.height * 52 / 101
-            let travel = min(1, max(-1, (contactX ?? 0) / (90 * unit)))
-            let delta = (contactX == nil ? 7 * amount : 4.25 * travel) * min(unit, 1.4)
-            let zoom: CGFloat = opening ? 1.05 : (pressed ? 1.031 : 1 + 0.035 * amount)
-            let reveal = (opening ? CGFloat(50) : (pressed ? 6 : 0)) * min(unit, 1.4)
-            let height = proxy.size.height + reveal
-            let photo = Image(decorative: "homeLensFalcon")
-                .resizable()
-                .frame(width: 428 * unit * zoom, height: 428 * unit * zoom)
-                .position(x: width / 2, y: axis + (1 + 92 * zoom) * unit)
-                .frame(width: width, height: height)
+        let safeWidth = max(1, width)
+        let unit = safeWidth / 388
+        let clampUnit = min(unit, 1.4)
+        let axis = baseHeight * 52 / 101
+        let isScrubbing = contactX != nil
+        let scrubTravel = min(1, max(-1, (contactX ?? 0) / (96 * max(unit, 0.5))))
+        let activeFocus = isScrubbing ? scrubTravel : pose.focus
+        let reticleTravelX = isScrubbing ? scrubTravel : pose.reticleX
+        let reticleTravelY: CGFloat = isScrubbing ? 0 : pose.reticleY
+        let delta = (isScrubbing ? 11.5 * scrubTravel : 10.5 * activeFocus) * clampUnit
+        let parallaxX = -reticleTravelX * 6.5 * clampUnit
+        let zoom: CGFloat = opening
+            ? 1.07
+            : (pressed ? 1.032 : (1.012 + 0.042 * abs(activeFocus)))
+        let reveal = (opening ? CGFloat(50) : (pressed ? 6 : 0)) * clampUnit
+        let height = baseHeight + reveal
+        let reticleOffsetX = reticleTravelX * 38 * clampUnit
+        let reticleOffsetY = reticleTravelY * 5 * clampUnit
+        let bracketScale: CGFloat = opening
+            ? 1.24
+            : (pressed ? 0.93 : (isScrubbing ? 1.02 : pose.bracketScale))
+        let effectiveBeamOpacity = isScrubbing ? 0.88 : pose.beamOpacity
 
-            ZStack(alignment: .topLeading) {
-                photo
-                photo.offset(x: delta)
-                    .mask(alignment: .top) {
-                        Rectangle().frame(height: 21 * unit).offset(y: axis - 18 * unit)
-                    }
-                photo.offset(x: -delta)
-                    .mask(alignment: .top) {
-                        Rectangle().frame(height: 20 * unit).offset(y: axis + 3 * unit)
-                    }
-                Rectangle()
-                    .fill(Color.white)
-                    .frame(height: 1)
-                    .opacity(Double(min(1, abs(delta) / (4 * unit))) * 0.55)
-                    .offset(y: axis + 3 * unit)
-                ticks(unit: unit)
-                focusFrame(unit: unit)
-                    .scaleEffect(opening ? 1.26 : (pressed ? 0.92 : 1 + 0.16 * amount))
-                    .position(x: width / 2 + travel * 7 * unit, y: axis)
+        let photo = Image(decorative: "homeLensFalcon")
+            .resizable()
+            .frame(width: 428 * unit, height: 428 * unit)
+            .scaleEffect(zoom)
+            .offset(x: parallaxX, y: (1 + 92) * unit + (axis - height / 2))
+            .frame(width: safeWidth, height: height)
+
+        ZStack(alignment: .topLeading) {
+            photo
+            photo.offset(x: delta)
+                .mask(alignment: .top) {
+                    Rectangle().frame(height: 22 * unit).offset(y: axis - 19 * unit)
+                }
+            photo.offset(x: -delta)
+                .mask(alignment: .top) {
+                    Rectangle().frame(height: 21 * unit).offset(y: axis + 3 * unit)
+                }
+            Rectangle()
+                .fill(Color.white)
+                .frame(height: 1)
+                .opacity(Double(min(1, abs(delta) / max(1, 4 * unit))) * 0.62)
+                .offset(y: axis + 3 * unit)
+
+            ticks(unit: unit)
+
+            // Vertical optical rangefinder plumb beam + vernier markers
+            ZStack {
+                LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(0.68), location: 0),
+                        .init(color: HomeLensPalette.focusMarker.opacity(0.46), location: 0.5),
+                        .init(color: .white.opacity(0.68), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(width: highContrast ? 1.6 : 1.15, height: max(12, baseHeight - 14 * unit))
+                .opacity(effectiveBeamOpacity)
+
+                // AI eye-lock reticle with concentric confirmation pulse
+                ZStack {
+                    Circle()
+                        .stroke(HomeLensPalette.focusMarker, lineWidth: 1.3)
+                        .frame(width: 24 * unit, height: 24 * unit)
+                        .scaleEffect(1 + 0.62 * pose.lockPulse)
+                        .opacity(isScrubbing ? 0 : Double(1 - pose.lockPulse * 0.35) * Double(pose.lockPulse) * 0.85)
+                    HomeLensEyeReticle()
+                        .stroke(
+                            highContrast ? Color.white : HomeLensPalette.focusMarker,
+                            style: StrokeStyle(lineWidth: highContrast ? 2.0 : 1.4, lineCap: .round)
+                        )
+                        .frame(width: 22 * unit, height: 22 * unit)
+                        .scaleEffect(pressed ? 0.86 : (1 - 0.08 * pose.lockPulse))
+                        .opacity(isScrubbing ? 0.96 : max(0.58, effectiveBeamOpacity))
+                }
+                .offset(y: reticleOffsetY + (axis - baseHeight / 2))
             }
-            .frame(width: width, height: height, alignment: .top)
-            .clipped()
+            .frame(width: safeWidth, height: baseHeight)
+            .offset(x: reticleOffsetX)
+
+            focusFrame(unit: unit)
+                .scaleEffect(bracketScale)
+                .frame(width: safeWidth, height: baseHeight)
+                .offset(x: reticleOffsetX * 0.48, y: axis - baseHeight / 2)
         }
+        .frame(width: safeWidth, height: height, alignment: .top)
+        .clipped()
     }
 
     private func ticks(unit: CGFloat) -> some View {
@@ -7482,6 +7824,23 @@ private struct HomeLensSplitFocus: View, Animatable {
     }
 }
 
+private struct HomeLensEyeReticle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addEllipse(in: rect)
+        let tick = min(rect.width, rect.height) * 0.20
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY - 1.5))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.minY + tick))
+        path.move(to: CGPoint(x: rect.midX, y: rect.maxY - tick))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY + 1.5))
+        path.move(to: CGPoint(x: rect.minX - 1.5, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.minX + tick, y: rect.midY))
+        path.move(to: CGPoint(x: rect.maxX - tick, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX + 1.5, y: rect.midY))
+        return path
+    }
+}
+
 private struct HomeLensFocusBrackets: Shape {
     func path(in rect: CGRect) -> Path {
         let length = min(21, rect.width * 15 / 182)
@@ -7504,12 +7863,16 @@ private struct HomeLensFocusBrackets: Shape {
 
 private struct HomeLensPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var onPressChanged: ((Bool) -> Void)? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .environment(\.homePureLensIsPressed, configuration.isPressed)
             .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84),
                        value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { pressed in
+                onPressChanged?(pressed)
+            }
     }
 }
 
@@ -9542,5 +9905,94 @@ struct HomeCareBandOrganicTransitionBackground: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Companion shop window
+
+@available(iOS 15.0, *)
+struct HomeShopWindowAwning: View {
+    let motionAllowed: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    var body: some View {
+        let entering = motionAllowed && !reduceMotion && !settled
+        let cream = Color(hex: scheme == .dark ? 0x764849 : 0xFFF5DC)
+        let peach = Color(hex: scheme == .dark ? 0xA64752 : 0xF5AC88)
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 390, y: size.height / 28)
+            var stripe = Path()
+            stripe.move(to: .zero)
+            stripe.addLine(to: CGPoint(x: 30, y: 0))
+            stripe.addArc(center: CGPoint(x: 15, y: 9), radius: 15,
+                          startAngle: .zero, endAngle: .degrees(180), clockwise: false)
+            stripe.closeSubpath()
+            for index in 0..<13 {
+                context.fill(stripe, with: .color(index.isMultiple(of: 2) ? cream : peach))
+                context.translateBy(x: 30, y: 0)
+            }
+        }
+        // Keep every scallop visible even when Home enables motion after first layout.
+        .shadow(color: Color(hex: 0xA4673B).opacity(0.10), radius: 1, y: entering ? 0 : 2)
+        .clipped()
+        .onAppear { arriveIfReady() }
+        .onChange(of: motionAllowed) { _ in arriveIfReady() }
+        .transaction { if !motionAllowed || reduceMotion { $0.animation = nil } }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func arriveIfReady() {
+        guard motionAllowed, !reduceMotion, !settled else { return }
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.83)) { settled = true }
+    }
+}
+
+@available(iOS 15.0, *)
+struct HomeShopWindowArch: View {
+    let motionAllowed: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    var body: some View {
+        let entering = motionAllowed && !reduceMotion && !settled
+        let glint = Color(hex: 0xD89952)
+        ZStack {
+            Canvas { context, size in
+                let side = min(size.width, size.height)
+                // Extend below the sill so only the upper corners curve.
+                let rect = CGRect(x: side * 0.11, y: side * 0.21, width: side * 0.78, height: side * 1.6)
+                let arch = Path(roundedRect: rect, cornerRadius: rect.width / 2)
+                let stitch = Path(roundedRect: rect.insetBy(dx: -5, dy: -5), cornerRadius: rect.width / 2 + 5)
+                let light = Gradient(colors: [Color(hex: 0xF9B462).opacity(0.53), Color(hex: 0xF7C77D).opacity(0.15)])
+                context.fill(arch, with: .linearGradient(light, startPoint: rect.origin, endPoint: CGPoint(x: 0, y: side)))
+                context.stroke(arch, with: .color(Color(hex: 0xFFF7D5).opacity(0.31)), lineWidth: 2)
+                context.stroke(stitch, with: .color(Color(hex: 0xB26C47).opacity(0.32)),
+                               style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 3]))
+            }
+            Image(systemName: "sparkles")
+                .font(.system(size: 21)).foregroundStyle(glint)
+                .scaleEffect(entering ? 0.15 : 1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.trailing, 12).padding(.top, 23)
+            Image(systemName: "sparkles")
+                .font(.system(size: 14)).foregroundStyle(Color(hex: scheme == .dark ? 0xFF99B4 : 0xBC204A))
+                .scaleEffect(entering ? 0.15 : 1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.leading, 11).padding(.top, 32)
+        }
+        .onAppear { arriveIfReady() }
+        .onChange(of: motionAllowed) { _ in arriveIfReady() }
+        .transaction { if !motionAllowed || reduceMotion { $0.animation = nil } }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func arriveIfReady() {
+        guard motionAllowed, !reduceMotion, !settled else { return }
+        withAnimation(.spring(response: 0.43, dampingFraction: 0.62).delay(0.1)) { settled = true }
     }
 }

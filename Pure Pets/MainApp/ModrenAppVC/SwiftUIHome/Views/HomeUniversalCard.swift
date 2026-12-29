@@ -6,6 +6,9 @@ struct HomePreparedProductImage: UIViewRepresentable {
     let url: String?
     let placeholder: UIImage?
     var localImage: UIImage? = nil
+    @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
+    @Environment(\.homeVerticalScrollActive) private var homeVerticalScrollActive
+    @Environment(\.homeShelfCardOrdinal) private var homeShelfCardOrdinal
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -21,30 +24,52 @@ struct HomePreparedProductImage: UIViewRepresentable {
     func updateUIView(_ view: UIImageView, context: Context) {
         let localID = localImage.map { ObjectIdentifier($0) }
         let scope = AppRemoteImagePipeline.bindingScope
-        guard !context.coordinator.loaded || context.coordinator.url != url ||
-                context.coordinator.localID != localID ||
-                context.coordinator.scope != scope else { return }
-        context.coordinator.localID = localID
-        context.coordinator.scope = scope
-        context.coordinator.generation &+= 1
-        let generation = context.coordinator.generation
-        context.coordinator.loaded = true
-        context.coordinator.url = url
-        context.coordinator.task?.cancel()
-        let adaptiveView = view as? PPUniversalAdaptiveProductImageView
-        let resolvedPlaceholder = placeholder ?? UIImage(systemName: "shippingbox")
-        adaptiveView?.adaptivePlaceholder = resolvedPlaceholder
-        if (url ?? "").isEmpty, let localImage {
-            adaptiveView?.adaptivePlaceholder = nil
-            view.image = localImage
-        } else {
-            view.image = (url ?? "").isEmpty ? resolvedPlaceholder : nil
+        let shouldDefer = isHomeFeedShelf &&
+            homeShelfCardOrdinal >= 4 &&
+            homeVerticalScrollActive &&
+            !(url ?? "").isEmpty
+        let inputsChanged = !context.coordinator.loaded ||
+            context.coordinator.url != url ||
+            context.coordinator.localID != localID ||
+            context.coordinator.scope != scope
+        let shouldResumeDeferred = context.coordinator.deferredForVerticalScroll && !shouldDefer
+        guard inputsChanged || shouldResumeDeferred else { return }
+        if inputsChanged {
+            context.coordinator.localID = localID
+            context.coordinator.scope = scope
+            context.coordinator.generation &+= 1
+            context.coordinator.loaded = true
+            context.coordinator.url = url
+            context.coordinator.task?.cancel()
+            context.coordinator.task = nil
+            let adaptiveView = view as? PPUniversalAdaptiveProductImageView
+            let resolvedPlaceholder = placeholder ?? UIImage(systemName: "shippingbox")
+            adaptiveView?.adaptivePlaceholder = resolvedPlaceholder
+            if (url ?? "").isEmpty, let localImage {
+                adaptiveView?.adaptivePlaceholder = nil
+                view.image = localImage
+            } else {
+                view.image = (url ?? "").isEmpty ? resolvedPlaceholder : nil
+            }
+            view.tintColor = .secondaryLabel
         }
-        view.tintColor = .secondaryLabel
-        guard let url, !url.isEmpty else { return }
+        guard let url, !url.isEmpty else {
+            context.coordinator.deferredForVerticalScroll = false
+            return
+        }
+        if shouldDefer {
+            context.coordinator.deferredForVerticalScroll = true
+            return
+        }
+        context.coordinator.deferredForVerticalScroll = false
+        let generation = context.coordinator.generation
+        let resolvedPlaceholder = placeholder ?? UIImage(systemName: "shippingbox")
         let coordinator = context.coordinator
         coordinator.task = AppRemoteImagePipeline.load(
-            urlString: url, cacheKey: url, displaySize: CGSize(width: 240, height: 144)
+            urlString: url,
+            cacheKey: url,
+            displaySize: CGSize(width: 240, height: 144),
+            isPrefetch: isHomeFeedShelf && homeShelfCardOrdinal >= 6
         ) { [weak view, weak coordinator] image in
             guard coordinator?.url == url, coordinator?.generation == generation,
                   coordinator?.scope == scope, AppRemoteImagePipeline.bindingScope == scope else { return }
@@ -69,11 +94,13 @@ struct HomePreparedProductImage: UIViewRepresentable {
     static func dismantleUIView(_ view: UIImageView, coordinator: Coordinator) {
         coordinator.generation &+= 1
         coordinator.url = nil
+        coordinator.deferredForVerticalScroll = false
         coordinator.task?.cancel()
     }
 
     final class Coordinator {
         var loaded = false
+        var deferredForVerticalScroll = false
         var generation: UInt = 0
         var url: String?
         var localID: ObjectIdentifier?
@@ -181,6 +208,10 @@ private struct HomeFeedShelfKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct HomeShelfCardOrdinalKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
 private struct HomeDiscoverServicesShelfKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -207,6 +238,11 @@ extension EnvironmentValues {
     var isHomeFeedShelf: Bool {
         get { self[HomeFeedShelfKey.self] }
         set { self[HomeFeedShelfKey.self] = newValue }
+    }
+
+    var homeShelfCardOrdinal: Int {
+        get { self[HomeShelfCardOrdinalKey.self] }
+        set { self[HomeShelfCardOrdinalKey.self] = newValue }
     }
 
     var homeProductInformationHeight: CGFloat? {
@@ -391,6 +427,7 @@ struct HomeUniversalCard: View {
             }
         }
         .environment(\.isHomeFeedShelf, true)
+        .environment(\.homeShelfCardOrdinal, entranceOrdinal)
         .environment(\.homeProductFacts, card.productFacts)
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)

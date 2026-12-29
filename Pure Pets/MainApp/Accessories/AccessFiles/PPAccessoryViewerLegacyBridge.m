@@ -1671,6 +1671,12 @@ fromViewController:(UIViewController *)viewController
         presenter.navigationController ?: viewController.navigationController;
     if (navigation) {
         [navigation pushViewController:cart animated:YES];
+    } else if (presenter == viewController && [viewController isKindOfClass:SellerProfileVC.class] &&
+               !viewController.isBeingDismissed) {
+        // A product card can present the shopfront directly without a navigation stack.
+        PPNavigationController *wrapper = [[PPNavigationController alloc] initWithRootViewController:cart];
+        wrapper.modalPresentationStyle = UIModalPresentationFullScreen;
+        [presenter presentViewController:wrapper animated:YES completion:nil];
     }
 }
 

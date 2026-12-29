@@ -35,7 +35,7 @@ final class PPOrderHistorySurfaceController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .ppBackground
+        view.backgroundColor = .ppElevatedSurface
         view.semanticContentAttribute = Language.isRTL()
             ? .forceRightToLeft
             : .forceLeftToRight

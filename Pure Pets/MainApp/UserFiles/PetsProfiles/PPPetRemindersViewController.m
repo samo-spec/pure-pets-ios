@@ -19,7 +19,7 @@
 #import "PPImageLoaderManager.h"
 #import "PPModernAvatarRenderer.h"
 #import <Pure_Pets-Swift.h>
-#import <FirebaseAuth/FirebaseAuth.h>
+@import FirebaseAuth;
 
 // ─── Helpers ──────────────────────────────────────────────
 
@@ -1502,7 +1502,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 #pragma mark - Data
 
 - (void)pp_reload {
-    NSString *ownerID = FIRAuth.auth.currentUser.uid ?: @"";
+    NSString *ownerID = [FIRAuth auth].currentUser.uid ?: @"";
     if (self.usesInboxTags && ![ownerID isEqualToString:self.inboxOwnerID]) {
         self.inboxOwnerID = ownerID;
         self.reminders = @[];
@@ -1546,7 +1546,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     __weak typeof(self) ws = self;
     dispatch_group_notify(grp, dispatch_get_main_queue(), ^{
         if (!ws || ws.reloadGeneration != generation) return;
-        if (ws.usesInboxTags && ![ownerID isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")]) {
+        if (ws.usesInboxTags && ![ownerID isEqualToString:([FIRAuth auth].currentUser.uid ?: @"")]) {
             [ws pp_reload];
             return;
         }
@@ -1656,7 +1656,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 
 - (void)pp_openReminder:(PPPetReminder *)reminder {
     if (!reminder || [self.pendingToggles containsObject:reminder.reminderID]) return;
-    if (self.usesInboxTags && ![self.inboxOwnerID isEqualToString:FIRAuth.auth.currentUser.uid]) return;
+    if (self.usesInboxTags && ![self.inboxOwnerID isEqualToString:[FIRAuth auth].currentUser.uid]) return;
     PPReminderEditorViewController *editor = [[PPReminderEditorViewController alloc] initWithReminder:reminder];
     [self.navigationController pushViewController:editor animated:YES];
 }
@@ -1675,7 +1675,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
                          cancelButton:kLang(@"Cancel") ?: @"Cancel"
                                  icon:[UIImage systemImageNamed:@"trash.circle.fill"]
                          confirmBlock:^(__unused NSString *t, __unused BOOL c) {
-        if (!ws || (ws.usesInboxTags && (![owner isEqualToString:FIRAuth.auth.currentUser.uid]
+        if (!ws || (ws.usesInboxTags && (![owner isEqualToString:[FIRAuth auth].currentUser.uid]
             || [ws pp_indexForReminder:rem] < 0 || [ws.pendingToggles containsObject:rem.reminderID]))) return;
         [PPHUD showIndeterminateIn:ws.view title:(kLang(@"please_wait") ?: @"Deleting…") subtitle:nil];
         [[UserManager sharedManager] deletePetReminderWithID:rem.reminderID completion:^(NSError *error) {
@@ -1702,7 +1702,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     PPPetReminder *rem = self.reminders[idx];
     NSString *owner = self.inboxOwnerID;
     if (self.usesInboxTags) {
-        if (!rem.reminderID.length || ![owner isEqualToString:FIRAuth.auth.currentUser.uid] ||
+        if (!rem.reminderID.length || ![owner isEqualToString:[FIRAuth auth].currentUser.uid] ||
             [self.pendingToggles containsObject:rem.reminderID] || rem.enabled == enabled) return;
         [self.pendingToggles addObject:rem.reminderID];
         self.undoReminder = nil;
@@ -1724,7 +1724,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     __weak typeof(self) ws = self;
     [[UserManager sharedManager] savePetReminder:rem completion:^(NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (owner && (![owner isEqualToString:FIRAuth.auth.currentUser.uid] ||
+            if (owner && (![owner isEqualToString:[FIRAuth auth].currentUser.uid] ||
                           (ws && ![owner isEqualToString:ws.inboxOwnerID]))) return;
             [ws.pendingToggles removeObject:rem.reminderID];
             if (error) {

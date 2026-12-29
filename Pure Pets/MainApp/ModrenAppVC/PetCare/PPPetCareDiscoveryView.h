@@ -26,6 +26,8 @@ typedef NS_ENUM(NSInteger, PPPetCareDiscoveryState) {
 @property (nonatomic, strong, readonly) UIButton *primaryButton;
 @property (nonatomic, strong, readonly) UIButton *alternateButton;
 @property (nonatomic, strong, readonly) UIButton *refreshButton;
+/// Loading, recovery and retained-result messages scroll with the results.
+@property (nonatomic, strong, readonly) UIStackView *resultsStatusView;
 @property (nonatomic, strong, readonly) UIImageView *careMark;
 @property (nonatomic, strong, readonly, nullable) LOTAnimationView *careLottieView;
 @property (nonatomic, strong, readonly) UIView *careContainer;
@@ -47,6 +49,8 @@ typedef NS_ENUM(NSInteger, PPPetCareDiscoveryState) {
                          loading:(BOOL)loading
                         animated:(BOOL)animated;
 - (CGFloat)fittingHeightForWidth:(CGFloat)width;
+- (CGFloat)resultsStatusHeightForWidth:(CGFloat)width;
+- (void)updateIllustrationForPullDistance:(CGFloat)pull;
 @end
 
 NS_ASSUME_NONNULL_END

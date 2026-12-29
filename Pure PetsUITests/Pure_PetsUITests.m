@@ -86,6 +86,12 @@
     XCTAssertTrue([rail waitForExistenceWithTimeout:20], @"Quick actions must remain a single group.");
 
     XCUIElementQuery *elements = [app descendantsMatchingType:XCUIElementTypeAny];
+    if ([elements matchingIdentifier:@"home.hero.unifiedDualContext"].firstMatch.exists) {
+        for (NSString *identifier in @[@"home.hero.page.pet", @"home.hero.page.shop", @"home.hero.pageAction"]) {
+            XCTAssertFalse([elements matchingIdentifier:identifier].firstMatch.exists,
+                           @"Doha Walk must not render a second page selector or profile action (%@).", identifier);
+        }
+    }
     NSString *storesID = @"home.livingCompanion.explore.stores";
     NSString *careID = @"home.livingCompanion.explore.careDirectory";
     NSMutableArray<NSString *> *identifiers = [NSMutableArray arrayWithArray:@[
@@ -378,7 +384,9 @@
 
 - (void)testPetCareNavigationAndCategoryTabsStayPinnedWhileResultsScroll {
     XCUIApplication *app = [self launchHomeWithArguments:@[]];
-    XCUIElement *careCard = app.buttons[@"home.petCare"];
+    XCUIElementQuery *elements = [app descendantsMatchingType:XCUIElementTypeAny];
+    XCUIElement *careCard = [elements matchingIdentifier:@"home.livingCompanion.explore.careDirectory"].firstMatch;
+    if (![careCard waitForExistenceWithTimeout:5]) careCard = app.buttons[@"home.petCare"];
     for (NSUInteger attempt = 0; attempt < 6 && (!careCard.exists || !careCard.isHittable); attempt++) {
         [app swipeUp];
     }
@@ -386,7 +394,6 @@
     XCTAssertTrue(careCard.hittable, @"The Pet Care entry must be reachable before opening the directory.");
     [careCard tap];
 
-    XCUIElementQuery *elements = [app descendantsMatchingType:XCUIElementTypeAny];
     XCUIElement *pinnedHeader = [elements matchingIdentifier:@"petCare.pinnedHeader"].firstMatch;
     XCUIElement *navigationRow = [elements matchingIdentifier:@"petCare.navigationRow"].firstMatch;
     XCUIElement *sectionRail = [elements matchingIdentifier:@"petCare.sectionRail"].firstMatch;
@@ -396,6 +403,15 @@
     XCTAssertTrue(sectionRail.exists, @"Medicines, Doctors and Medical Centers must remain in the pinned header.");
     XCTAssertTrue([results waitForExistenceWithTimeout:20], @"The results collection must remain independently scrollable.");
 
+    XCUIElement *firstResult = results.cells.firstMatch;
+    XCTAssertTrue([firstResult waitForExistenceWithTimeout:20], @"Pet Care results must render below the pinned header.");
+    NSArray<NSString *> *controls = @[@"petCare.search", @"petCare.petKind", @"petCare.filters"];
+    NSMutableDictionary<NSString *, NSValue *> *positions = [NSMutableDictionary dictionary];
+    for (NSString *identifier in controls) {
+        XCUIElement *control = [elements matchingIdentifier:identifier].firstMatch;
+        XCTAssertTrue(control.hittable, @"%@ must be accessible before the swipe.", identifier);
+        positions[identifier] = [NSValue valueWithCGRect:control.frame];
+    }
     CGRect navigationBefore = navigationRow.frame;
     CGRect sectionBefore = sectionRail.frame;
     CGRect headerBefore = pinnedHeader.frame;
@@ -406,17 +422,21 @@
     XCTAssertGreaterThanOrEqual(CGRectGetMinY(results.frame), CGRectGetMaxY(headerBefore) - 1.0,
                                 @"Scrollable content must begin below the pinned navigation and category tabs.");
 
-    XCUIElement *firstResult = results.cells.firstMatch;
-    XCTAssertTrue([firstResult waitForExistenceWithTimeout:20], @"Pet Care results must render below the pinned header.");
     CGFloat firstResultY = CGRectGetMinY(firstResult.frame);
-    [results swipeUp];
+    [results swipeUpWithVelocity:XCUIGestureVelocitySlow];
     XCTAssertLessThan(CGRectGetMinY(firstResult.frame), firstResultY - 20.0,
-                      @"The search/filter/results region must continue to scroll independently.");
+                      @"Cards must move independently of the search and filter rows.");
     XCTAssertEqualWithAccuracy(CGRectGetMinY(navigationRow.frame), CGRectGetMinY(navigationBefore), 1.0,
                                @"The navigation row must not move with the collection view.");
     XCTAssertEqualWithAccuracy(CGRectGetMinY(sectionRail.frame), CGRectGetMinY(sectionBefore), 1.0,
                                @"All three care categories must remain fixed while results scroll.");
-    [self attachScreen:app name:@"Pet Care — pinned navigation and category tabs while scrolling"];
+    for (NSString *identifier in controls) {
+        XCUIElement *control = [elements matchingIdentifier:identifier].firstMatch;
+        XCTAssertTrue(control.hittable, @"%@ must remain interactive after scrolling.", identifier);
+        XCTAssertEqualWithAccuracy(CGRectGetMinY(control.frame), CGRectGetMinY(positions[identifier].CGRectValue),
+                                   1.0, @"%@ must stay pinned while cards move.", identifier);
+    }
+    [self attachScreen:app name:@"Pet Care — fixed navigation, tabs, search and filters"];
 }
 
 - (void)testSavedForLaterHeaderExpandsAndDisplaysSavedProducts {

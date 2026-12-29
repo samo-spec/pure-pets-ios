@@ -149,6 +149,10 @@ struct PPMarketplaceDataViewScreen: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let artWidth = PPMarketplaceHeroControlLayoutPolicy.artworkWidth(
+                availableWidth: proxy.size.width,
+                typeSize: dynamicTypeSize
+            )
             ZStack(alignment: .top) {
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
@@ -165,6 +169,7 @@ struct PPMarketplaceDataViewScreen: View {
                             PPMarketplaceHero(
                                 store: store,
                                 availableWidth: proxy.size.width,
+                                artWidth: artWidth,
                                 showsBackControl: !dockIsPinned,
                                 isEntrancePresented: hasPresentedEntrance
                             )
@@ -279,33 +284,6 @@ struct PPMarketplaceDataViewScreen: View {
                                 .zIndex(6)
                             }
                         }
-                        .backgroundPreferenceValue(
-                            PPMarketplaceTopDeckBoundsPreferenceKey.self
-                        ) { dockBounds in
-                            GeometryReader { deckProxy in
-                                if let dockBounds {
-                                    let dockFrame = deckProxy[dockBounds]
-                                    let safeAreaTop = max(0, proxy.safeAreaInsets.top)
-
-                                    PPMarketplaceTopDeckCanopyView(
-                                        isRightToLeft: store.isRightToLeft,
-                                        seamDriver: seamDriver
-                                    )
-                                    .frame(
-                                        width: deckProxy.size.width,
-                                        height: max(0, dockFrame.maxY) + safeAreaTop
-                                    )
-                                    .offset(y: -safeAreaTop)
-                                    .frame(maxHeight: .infinity, alignment: .top)
-                                    .ppMarketplaceEntrance(
-                                        isPresented: hasPresentedEntrance,
-                                        stage: .canopy
-                                    )
-                                }
-                            }
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                        }
                         .background {
                             PPMarketplaceScrollActivityProbe(onChange: updateBridgeScrollInteraction)
                                 .allowsHitTesting(false)
@@ -388,13 +366,12 @@ struct PPMarketplaceDataViewScreen: View {
 
                 }
             }
-            .background(alignment: .top) {
-                let inset = max(0, proxy.safeAreaInsets.top)
-                (dockIsPinned ? Color.ppSurface : PPMarketplaceBagStyle.paper)
-                    .frame(height: inset + 1)
-                    .offset(y: -inset)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
+            .backgroundPreferenceValue(PPMarketplaceTopDeckBoundsPreferenceKey.self) { bounds in
+                deckBackground(
+                    dockBounds: bounds,
+                    topInset: max(0, proxy.safeAreaInsets.top),
+                    artWidth: artWidth
+                )
             }
             .overlay(alignment: .bottom) {
                 bottomNavigationFade
@@ -521,6 +498,38 @@ struct PPMarketplaceDataViewScreen: View {
         } else {
             store.bridge.userDidEndScrolling()
         }
+    }
+
+    // Resolve the dock outside the scroll view's clip. The same paper runs from
+    // the screen edge to the moving dock, including the pull-to-refresh area.
+    private func deckBackground(
+        dockBounds: Anchor<CGRect>?,
+        topInset: CGFloat,
+        artWidth: CGFloat
+    ) -> some View {
+        GeometryReader { proxy in
+            let dock = dockBounds.map { proxy[$0] }
+            ZStack(alignment: .top) {
+                if let dock {
+                    PPMarketplaceTopDeckCanopyView(
+                        isRightToLeft: store.isRightToLeft,
+                        seamDriver: seamDriver
+                    )
+                    .frame(width: proxy.size.width, height: topInset + max(0, dock.maxY))
+                    .ppMarketplaceEntrance(isPresented: hasPresentedEntrance, stage: .canopy)
+                }
+                if dockIsPinned {
+                    Color.ppSurface.frame(height: topInset + 1)
+                } else {
+                    // At large text sizes the lazy dock may still be below the viewport.
+                    PPMarketplaceHeroPaper(artWidth: artWidth)
+                        .frame(height: topInset + max(0, dock?.minY ?? proxy.size.height))
+                }
+            }
+            .offset(y: -topInset)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func resolvedBottomBreathingRoom(

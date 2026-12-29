@@ -19,9 +19,10 @@ import UIKit
 // MARK: - Tab identity
 
 enum PPNotificationsHubTab: Int, CaseIterable {
+    // Declaration order drives the tabs. Raw values keep selection and accessibility IDs stable.
+    case notifications = 2
     case chats = 0
     case reminders = 1
-    case notifications = 2
 
     var titleKey: String {
         switch self {
@@ -191,6 +192,7 @@ struct PPNotificationsHubView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(PPStitchedStatusBar())
         .background(Color(uiColor: PPInboxPalette.canvas).ignoresSafeArea())
         .environment(\.layoutDirection, layoutDirection)
     }
@@ -201,7 +203,7 @@ struct PPNotificationsHubView: View {
         // Keep part of the list reachable above the deck even in landscape at large type.
         let limit = max(2 * PPHubMetrics.touchTargetMin,
                         size.height - model.bottomClearance - PPHubMetrics.minimumContentHeight)
-        let header = communicationHeader(width: min(size.width, 680 + 2 * PPSpace.screenMargin))
+        let header = communicationHeader(width: min(size.width, PPStitchedHero.contentWidth))
             .background {
                 GeometryReader { proxy in
                     Color.clear.preference(key: PPHubHeaderHeightKey.self, value: proxy.size.height)
@@ -224,9 +226,9 @@ struct PPNotificationsHubView: View {
     }
 
     private func communicationHeader(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            titleRow(width: width - 2 * PPHubMetrics.titleInset)
-                .padding(.horizontal, PPHubMetrics.titleInset)
+        VStack(spacing: PPSpace.md) {
+            titleRow(width: width - 2 * PPSpace.lg)
+                .ppCompactStitchedHero()
 
             PPHubTopTabsView(
                 items: model.segmentItems,
@@ -237,6 +239,7 @@ struct PPNotificationsHubView: View {
                 model.select(tab)
             }
             .padding(.horizontal, PPHubMetrics.trackInset)
+            .frame(maxWidth: width)
 
             if model.selectedTab == .chats && model.showsSearch {
                 HStack(spacing: PPSpace.sm) {
@@ -262,20 +265,19 @@ struct PPNotificationsHubView: View {
                 .padding(.horizontal, PPSpace.md)
                 .frame(minHeight: PPHubMetrics.touchTargetMin)
                 .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(searchFocused ? Color.ppAccentText : Color.ppSeparator,
+                                      lineWidth: searchFocused ? 1.5 : 0.5)
+                        .allowsHitTesting(false)
+                }
                 .padding(.horizontal, PPHubMetrics.trackInset)
                 .padding(.bottom, PPSpace.sm)
+                .frame(maxWidth: width)
             }
         }
-        .padding(.top, PPSpace.xxs)
-        .frame(maxWidth: width)
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
-        .background {
-            LinearGradient(colors: [Color.ppPrimary.opacity(0.08), Color.clear],
-                           startPoint: .top, endPoint: .bottom)
-                .background(Color(uiColor: PPInboxPalette.canvas))
-                .ignoresSafeArea(edges: .top)
-        }
         .overlay(alignment: .bottom) { Divider().accessibilityHidden(true) }
     }
 

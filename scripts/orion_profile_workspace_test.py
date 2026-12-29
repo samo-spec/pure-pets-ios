@@ -33,11 +33,22 @@ class Workspace(unittest.TestCase):
         self.assertIn('profile.savedAddresses',header)
         self.assertIn('profile.myPets',header)
     def test_account_action_count_and_direct_pet_route(self):
-        for t in ['self.addresses.count','self.didLoadPetCount','self.profilePetsShortcut.configuration','rectForHeaderInSection:section','didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]']:
+        for t in ['self.addresses.count','self.didLoadPetCount','[self.profilePetsShortcut setTitle:self.pp_petTitle detail:self.pp_petDetail]','rectForHeaderInSection:section','didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]']:
             self.assertIn(t,S)
     def test_save_button_retains_one_owner(self):
-        for t in ['if (!self.profileSaveAction) [self pp_showSaveButton]','self.profileSaveAction = saveButton','hidden:NO animated:NO','self.isSavingProfile']:
+        for t in ['self.draftBar.hidden = !hasChanges','self.profileSaveAction = saveButton','self.profileSaveAction.enabled = hasChanges && !self.isSavingProfile','[weakSelf updateUserData]']:
             self.assertIn(t,S)
+        self.assertEqual(S.count('@selector(updateUserData)'), 1)
+        self.assertEqual(S.count('updateCurrentUserProfileWithValues:updates'), 1)
+        self.assertNotIn('@"saveOrLogout"', S)
+    def test_review_compares_staged_values_and_real_photo_without_writes(self):
+        review = S.split('- (void)pp_reviewChanges', 1)[1].split('- (void)pp_buildDraftBar', 1)[0]
+        for t in ['pp_changedKeys', 'pp_storedAvatarURL', 'addPhotoFrom:original to:self.pendingAvatarImage',
+                  'pp_valueForKey:key baseline:YES', 'pp_valueForKey:key baseline:NO',
+                  'pp_editField:key error:nil', 'pp_undoEdit']:
+            self.assertIn(t, review)
+        for t in ['updateCurrentUserProfileWithValues:', 'deleteUserAvatar', 'uploadAvatar:']:
+            self.assertNotIn(t, review)
     def test_forms_share_single_field_surface(self):
         address=(B/'MainApp/UserFiles/Adressess/AddressFormVC.m').read_text()
         for text in [S,address]:

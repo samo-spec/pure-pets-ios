@@ -30,6 +30,8 @@
 #import "PPPetCareViewerVC.h"
 #import "PPPetCareVetViewrVC.h"
 
+static NSString * const PPCareResultsStatusIdentifier = @"petCare.resultsStatus";
+
 typedef NS_ENUM(NSInteger, PPPetCareMedicineFilter) {
     PPPetCareMedicineFilterAll = 0,
     PPPetCareMedicineFilterAvailable,
@@ -75,6 +77,8 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 @property (nonatomic, copy) NSArray<VetModel *> *filteredClinics;
 @property (nonatomic, copy, readonly) NSArray<VetModel *> *visibleVets;
 @property (nonatomic, strong) PPPetCareDiscoveryView *discoveryView;
+@property (nonatomic, strong) UIScrollView *headerViewport;
+@property (nonatomic, strong) NSLayoutConstraint *headerHeight;
 @property (nonatomic, strong) UIView *deckSafeAreaBackgroundView;
 @property (nonatomic, strong) CAGradientLayer *deckSafeAreaTintLayer;
 @property (nonatomic, strong) UICollectionView *collectionView;
@@ -96,6 +100,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 @property (nonatomic, assign) BOOL isOverridingIQKeyboardManager;
 @property (nonatomic, assign) BOOL didAnimateEntrance;
 @property (nonatomic, assign) CGFloat lastLayoutWidth;
+@property (nonatomic, assign) CGFloat lastHeaderViewportHeight;
 @property (nonatomic, assign) BOOL openingProviderContact;
 - (void)pp_applyFiltersAndReload;
 - (void)pp_updateDiscoveryAnimated:(BOOL)animated;
@@ -172,7 +177,9 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.didAnimateEntrance = YES;
     if (UIAccessibilityIsReduceMotionEnabled()) return;
     self.discoveryView.alpha = 0;
-    self.discoveryView.transform = CGAffineTransformMakeTranslation(0, 6);
+    if (self.selectedSection != PPPetCareInitialSectionMedicines) {
+        self.discoveryView.transform = CGAffineTransformMakeTranslation(0, 6);
+    }
     [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
         self.discoveryView.alpha = 1;
         self.discoveryView.transform = CGAffineTransformIdentity;
@@ -240,6 +247,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     [self.discoveryView.layer removeAllAnimations];
     self.discoveryView.alpha = 1;
     self.discoveryView.transform = CGAffineTransformIdentity;
+    [self.discoveryView updateIllustrationForPullDistance:0];
     for (UICollectionViewCell *cell in self.collectionView.visibleCells) {
         [cell.layer removeAllAnimations];
         cell.alpha = 1;
@@ -256,15 +264,30 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     layout.minimumInteritemSpacing = PPSpaceBase;
     layout.sectionInset = UIEdgeInsetsMake(PPSpaceSM, PPScreenMargin, PPSpaceXL, PPScreenMargin);
 
-    // Continue the deck's surface behind the status bar without moving its content.
+    // The deck and results are siblings. Scrolling or reloading results never
+    // moves, reuses or reparents the navigation buttons and search field.
     self.deckSafeAreaBackgroundView = [[UIView alloc] init];
     self.deckSafeAreaBackgroundView.translatesAutoresizingMaskIntoConstraints = NO;
     self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareSurfaceColor();
-    self.deckSafeAreaBackgroundView.userInteractionEnabled = NO;
-    self.deckSafeAreaBackgroundView.accessibilityElementsHidden = YES;
+    self.deckSafeAreaBackgroundView.accessibilityIdentifier = @"petCare.pinnedHeader";
     self.deckSafeAreaTintLayer = [CAGradientLayer layer];
     [self.deckSafeAreaBackgroundView.layer addSublayer:self.deckSafeAreaTintLayer];
     [self.view addSubview:self.deckSafeAreaBackgroundView];
+
+    // The viewport only overflows when text, the keyboard or a short window
+    // would otherwise leave no usable space for results.
+    self.headerViewport = [[UIScrollView alloc] init];
+    self.headerViewport.translatesAutoresizingMaskIntoConstraints = NO;
+    self.headerViewport.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.headerViewport.scrollsToTop = NO;
+    self.headerViewport.scrollEnabled = NO;
+    self.headerViewport.bounces = NO;
+    self.headerViewport.delaysContentTouches = NO;
+    [self.deckSafeAreaBackgroundView addSubview:self.headerViewport];
+    self.headerHeight = [self.headerViewport.heightAnchor constraintEqualToConstant:0];
+    self.headerHeight.priority = 999;
+    self.discoveryView = [[PPPetCareDiscoveryView alloc] initWithFrame:CGRectZero];
+    [self.headerViewport addSubview:self.discoveryView];
 
     self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -274,7 +297,11 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.collectionView.alwaysBounceVertical = YES;
     self.collectionView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.collectionView.contentInset = UIEdgeInsetsMake(0, 0, PPSpaceBase, 0);
     self.collectionView.accessibilityIdentifier = @"petCare.results";
+    [self.collectionView registerClass:UICollectionReusableView.class
+           forSupplementaryViewOfKind:UICollectionElementKindSectionHeader
+                  withReuseIdentifier:PPCareResultsStatusIdentifier];
     [PPUniversalCell pp_registerInCollectionView:self.collectionView];
     [self.collectionView registerClass:PPPetCareVetCell.class forCellWithReuseIdentifier:PPPetCareVetCell.reuseIdentifier];
     UIRefreshControl *refresh = [[UIRefreshControl alloc] init];
@@ -286,15 +313,18 @@ static NSString *PPPetCareNormalizedText(NSString *value)
         [self.deckSafeAreaBackgroundView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.deckSafeAreaBackgroundView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.deckSafeAreaBackgroundView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.deckSafeAreaBackgroundView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [self.collectionView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [self.headerViewport.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [self.headerViewport.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.headerViewport.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [self.headerViewport.bottomAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.bottomAnchor],
+        self.headerHeight,
+        [self.collectionView.topAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.bottomAnchor],
+        // Reserve at least a third of the available height for the scrolling results.
+        [self.collectionView.heightAnchor constraintGreaterThanOrEqualToAnchor:self.headerViewport.heightAnchor multiplier:0.5],
         [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor]
     ]];
-    // A persistent scroll header keeps text-field focus intact when result cells reload.
-    self.discoveryView = [[PPPetCareDiscoveryView alloc] initWithFrame:CGRectZero];
-    [self.collectionView addSubview:self.discoveryView];
     self.searchField = self.discoveryView.searchField;
     self.searchField.delegate = self;
     self.filterButton = self.discoveryView.filterButton;
@@ -338,31 +368,49 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 {
     CGFloat width = CGRectGetWidth(self.collectionView.bounds);
     if (width <= 0) return;
-    // Establish the actual viewport width before measuring the persistent header.
-    CGRect discoveryBounds = self.discoveryView.bounds;
-    if (fabs(CGRectGetWidth(discoveryBounds) - width) > 0.01) {
-        discoveryBounds.size.width = width;
-        self.discoveryView.bounds = discoveryBounds;
-    }
     CGFloat height = [self.discoveryView fittingHeightForWidth:width];
-    CGFloat oldHeight = self.collectionView.contentInset.top;
-    BOOL atTop = self.collectionView.contentOffset.y <= -oldHeight + 1;
-    if (fabs(height - oldHeight) > 0.5 || fabs(width - self.lastLayoutWidth) > 0.5) {
-        BOOL widthChanged = fabs(width - self.lastLayoutWidth) > 0.5;
-        self.lastLayoutWidth = width;
-        self.discoveryView.frame = CGRectMake(0, -height, width, height);
-        UIEdgeInsets insets = self.collectionView.contentInset;
-        insets.top = height;
-        insets.bottom = PPSpaceBase;
-        self.collectionView.contentInset = insets;
-        if (atTop) self.collectionView.contentOffset = CGPointMake(0, -height);
-        if (widthChanged) {
-            UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)self.collectionView.collectionViewLayout;
-            CGFloat margin = MAX(PPScreenMargin, (width - 920) / 2);
-            layout.sectionInset = UIEdgeInsetsMake(PPSpaceSM, margin, PPSpaceXL, margin);
-            [layout invalidateLayout];
+    CGSize size = CGSizeMake(width, height);
+    BOOL sizeChanged = !CGSizeEqualToSize(self.discoveryView.bounds.size, size);
+    if (sizeChanged) {
+        // Keep the one-time entrance transform independent of the resting geometry.
+        self.discoveryView.bounds = (CGRect){CGPointZero, size};
+        self.discoveryView.center = CGPointMake(width * 0.5, height * 0.5);
+        self.headerViewport.contentSize = size;
+        self.headerHeight.constant = height;
+    }
+    CGFloat viewportHeight = CGRectGetHeight(self.headerViewport.bounds);
+    if (sizeChanged || viewportHeight != self.lastHeaderViewportHeight) {
+        self.lastHeaderViewportHeight = viewportHeight;
+        BOOL overflow = viewportHeight > 0 && height - viewportHeight > 0.5;
+        self.headerViewport.scrollEnabled = overflow;
+        if (!overflow) {
+            self.headerViewport.contentOffset = CGPointZero;
+        } else if (self.searchField.isFirstResponder) {
+            [self.discoveryView layoutIfNeeded];
+            CGRect search = [self.searchField convertRect:self.searchField.bounds toView:self.headerViewport];
+            CGRect filters = [self.filterButton convertRect:self.filterButton.bounds toView:self.headerViewport];
+            CGRect both = CGRectInset(CGRectUnion(search, filters), 0, -PPSpaceMD);
+            CGRect target = CGRectGetHeight(both) <= viewportHeight ? both : CGRectInset(search, 0, -PPSpaceMD);
+            [self.headerViewport scrollRectToVisible:target animated:NO];
         }
     }
+
+    UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)self.collectionView.collectionViewLayout;
+    CGFloat statusHeight = [self.discoveryView resultsStatusHeightForWidth:width];
+    CGSize statusSize = statusHeight > 0 ? CGSizeMake(width, statusHeight) : CGSizeZero;
+    if (fabs(width - self.lastLayoutWidth) > 0.5 || !CGSizeEqualToSize(layout.headerReferenceSize, statusSize)) {
+        self.lastLayoutWidth = width;
+        CGFloat margin = MAX(PPScreenMargin, (width - 920) / 2);
+        layout.sectionInset = UIEdgeInsetsMake(PPSpaceSM, margin, PPSpaceXL, margin);
+        layout.headerReferenceSize = statusSize;
+        [layout invalidateLayout];
+    }
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView
+{
+    if (scrollView != self.collectionView || self.selectedSection != PPPetCareInitialSectionMedicines) return;
+    [self.discoveryView updateIllustrationForPullDistance:-scrollView.contentOffset.y];
 }
 
 - (void)pp_updateLocalizedText
@@ -905,6 +953,8 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.searchField.text = section == PPPetCareInitialSectionMedicines
         ? self.medicineQuery : (section == PPPetCareInitialSectionClinics ? self.clinicQuery : self.vetQuery);
     [self.collectionView.refreshControl endRefreshing];
+    [self.discoveryView updateIllustrationForPullDistance:0];
+    [self.headerViewport setContentOffset:CGPointZero animated:NO];
     // Update selection before reloading; the persistent header owns the only tab animation.
     [self pp_updateDiscoveryAnimated:YES];
     [self pp_updateFilterMenu];
@@ -1111,6 +1161,20 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 
 
 #pragma mark - Collection
+
+- (UICollectionReusableView *)collectionView:(UICollectionView *)collectionView
+           viewForSupplementaryElementOfKind:(NSString *)kind
+                                 atIndexPath:(NSIndexPath *)indexPath
+{
+    UICollectionReusableView *header = [collectionView dequeueReusableSupplementaryViewOfKind:kind
+                                                                        withReuseIdentifier:PPCareResultsStatusIdentifier
+                                                                               forIndexPath:indexPath];
+    UIStackView *status = self.discoveryView.resultsStatusView;
+    status.frame = header.bounds;
+    status.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    if (status.superview != header) [header addSubview:status];
+    return header;
+}
 
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section
 {

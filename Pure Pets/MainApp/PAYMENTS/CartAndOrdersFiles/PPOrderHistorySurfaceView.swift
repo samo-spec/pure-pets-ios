@@ -12,10 +12,11 @@ struct PPOrderHistoryScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
     @FocusState private var searching: Bool
     @State private var showsSearch = false
     @State private var expandedID: String?
+    @State private var productNoticeUID: String?
+    @State private var serviceNoticeUID: String?
 
     private var pinsHeader: Bool {
         dynamicTypeSize <= .xxLarge && verticalSizeClass != .compact
@@ -35,14 +36,14 @@ struct PPOrderHistoryScreen: View {
                         if !pinsHeader { header(results) }
                         LazyVStack(alignment: .leading, spacing: PPSpace.md) {
                             if store.selectedFilterID != "all" { activeFilter }
-                            notices
+                            notices(hasRows: !results.tracking.isEmpty || !results.remaining.isEmpty)
                             history(results)
                             pagination
                         }
                         .padding(.horizontal, PPSpace.screenMargin)
                         .padding(.top, PPSpace.lg)
                         .padding(.bottom, 128)
-                        .frame(maxWidth: 680)
+                        .frame(maxWidth: PPStitchedHero.contentWidth)
                         .frame(maxWidth: .infinity)
                     }
                     .id("order-history-top")
@@ -63,6 +64,16 @@ struct PPOrderHistoryScreen: View {
                 }
             }
         }
+        .task(id: pendingProductUID) {
+            await updateNotice(for: pendingProductUID, presented: $productNoticeUID)
+        }
+        .task(id: pendingServiceUID) {
+            await updateNotice(for: pendingServiceUID, presented: $serviceNoticeUID)
+        }
+        .onDisappear {
+            productNoticeUID = nil
+            serviceNoticeUID = nil
+        }
         .onChange(of: store.snapshot.customerUID) { _, _ in
             expandedID = nil
             searching = false
@@ -73,7 +84,8 @@ struct PPOrderHistoryScreen: View {
                 self.expandedID = nil
             }
         }
-        .background(Color.ppSurface.ignoresSafeArea())
+        .background(PPStitchedStatusBar())
+        .background(Color.ppElevatedSurface.ignoresSafeArea())
         .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
         .environment(\.locale, PPOrderHistoryLocale)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: store.scope)
@@ -81,13 +93,8 @@ struct PPOrderHistoryScreen: View {
 
     // MARK: Search and scope
 
-    private var companionTint: Color {
-        scheme == .dark ? Color(red: 0.25, green: 0.13, blue: 0.18)
-                        : Color(red: 1, green: 0.94, blue: 0.95)
-    }
-
     private func header(_ results: PPOrderHistoryResults) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: PPSpace.md) {
             VStack(spacing: 0) {
                 navigationHeader
                 if showsSearch {
@@ -101,10 +108,7 @@ struct PPOrderHistoryScreen: View {
                     companionBanner(results)
                 }
             }
-            .padding(.horizontal, PPSpace.screenMargin)
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
-            .background(companionTint.ignoresSafeArea(edges: .top))
+            .ppCompactStitchedHero()
 
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
@@ -123,9 +127,8 @@ struct PPOrderHistoryScreen: View {
                 }
             }
             .padding(.horizontal, PPSpace.screenMargin)
-            .frame(maxWidth: 680)
+            .frame(maxWidth: PPStitchedHero.contentWidth)
             .frame(maxWidth: .infinity)
-            .background(Color.ppSurface)
         }
         .overlay(alignment: .bottom) { Divider() }
     }
@@ -368,34 +371,63 @@ struct PPOrderHistoryScreen: View {
 
     // MARK: Independent live histories
 
+    // A returning listener can report loading, then cached rows, then live rows.
+    // Give each history one uninterrupted wait across the first two callbacks.
+    private var pendingProductUID: String? {
+        let products = store.snapshot
+        guard products.isInitialLoading || (products.isShowingCachedData && products.errorMessage == nil) else { return nil }
+        return products.customerUID
+    }
+
+    private var pendingServiceUID: String? {
+        let services = store.services
+        guard services.isLoading || (services.isCached && services.errorMessage == nil) else { return nil }
+        return store.snapshot.customerUID
+    }
+
+    @MainActor
+    private func updateNotice(for pendingUID: String?, presented: Binding<String?>) async {
+        guard let pendingUID else {
+            presented.wrappedValue = nil
+            return
+        }
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        guard !Task.isCancelled, store.snapshot.customerUID == pendingUID else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            presented.wrappedValue = pendingUID
+        }
+    }
+
     @ViewBuilder
-    private var notices: some View {
+    private func notices(hasRows: Bool) -> some View {
+        let uid = store.snapshot.customerUID
         if store.scope != .services {
-            if store.snapshot.isInitialLoading {
-                loading("order_history_loading_products")
-            } else if let error = store.snapshot.errorMessage {
+            if let error = store.snapshot.errorMessage, !store.snapshot.isInitialLoading {
                 PPOrderHistoryNotice(message: PPOrderHistoryFormat("order_history_product_issue", error)) {
                     store.delegate?.orderHistorySurfaceDidRequestRefresh()
                 }
-            } else if store.snapshot.isShowingCachedData {
+            } else if store.snapshot.isShowingCachedData, !store.snapshot.isInitialLoading, productNoticeUID == uid {
                 PPOrderHistoryNotice(message: PPOrderHistoryText(store.snapshot.items.isEmpty
                     ? "order_history_product_cache_empty" : "order_history_product_cache"), cached: true) {
                     store.delegate?.orderHistorySurfaceDidRequestRefresh()
                 }
+            } else if pendingProductUID != nil, !hasRows || productNoticeUID == uid {
+                loading("order_history_loading_products")
             }
         }
         if store.scope != .products && (!store.snapshot.customerUID.isEmpty || store.scope == .services) {
-            if store.services.isLoading {
-                loading("order_history_loading_services")
-            } else if let error = store.services.errorMessage {
+            if let error = store.services.errorMessage, !store.services.isLoading {
                 PPOrderHistoryNotice(message: PPOrderHistoryFormat("order_history_service_issue", error)) {
                     store.loadServices?(false)
                 }
-            } else if store.services.isCached {
+            } else if store.services.isCached, serviceNoticeUID == uid {
                 PPOrderHistoryNotice(message: PPOrderHistoryText(store.services.items.isEmpty
                     ? "order_history_service_cache_empty" : "order_history_service_cache"), cached: true) {
                     store.loadServices?(false)
                 }
+                .disabled(store.services.isLoading)
+            } else if pendingServiceUID != nil, !hasRows || serviceNoticeUID == uid {
+                loading("order_history_loading_services")
             }
         }
     }

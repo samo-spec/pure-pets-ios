@@ -856,6 +856,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 @property (nonatomic, copy) NSString *ordersListenerUserID;
 @property (nonatomic, assign) NSUInteger ordersListenerGeneration;
 @property (nonatomic, strong) dispatch_queue_t ordersDecodeQueue;
+@property (nonatomic, strong) dispatch_queue_t bridgeTransformQueue;
 @property (nonatomic, assign) BOOL receivedServerHomeConfig;
 @property (nonatomic, assign) BOOL hasLocalHomeConfig;
 @property (nonatomic, assign) NSInteger appliedHomeConfigVersion;
@@ -881,6 +882,10 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     _locationState = PPHomeBridgeLocationStateNotDetermined;
     _ordersListenerUserID = @"";
     _ordersDecodeQueue = dispatch_queue_create("com.purepets.home.orders.decode", DISPATCH_QUEUE_SERIAL);
+    _bridgeTransformQueue = dispatch_queue_create(
+        "com.purepets.home.bridge.transform",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_CONCURRENT, QOS_CLASS_USER_INITIATED, 0)
+    );
     return self;
 }
 
@@ -936,10 +941,15 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     [self publishCurrentMainKinds];
     [self publishCachedHomeConfigOrDefaults];
     [self startHomeConfigListener];
-    [self refresh];
+    [self refreshFetchingServerConfig:NO];
 }
 
 - (BOOL)refresh
+{
+    return [self refreshFetchingServerConfig:YES];
+}
+
+- (BOOL)refreshFetchingServerConfig:(BOOL)fetchServerConfig
 {
     if (!self.started) {
         [self start];
@@ -956,7 +966,9 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 
     [self publishCurrentMainKinds];
     if (!self.homeConfigListener) [self startHomeConfigListener];
-    [self refreshHomeConfigFromServer];
+    if (fetchServerConfig) {
+        [self refreshHomeConfigFromServer];
+    }
     [self startPromotionListener];
     [self refreshAccessoriesForGeneration:generation];
     [self refreshFoodForGeneration:generation];
@@ -1110,22 +1122,25 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     [[PPHomePromoCarouselManager sharedManager]
         startListeningWithCompletion:^(NSArray<PPHomePromoCarouselCard *> * _Nullable cards,
                                        NSError * _Nullable error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self || !self.started) {
-                return;
-            }
-            if (error) {
-                if ([error.domain isEqualToString:PPHomePromoCarouselErrorDomain] &&
-                    error.code == PPHomePromoCarouselErrorCooldown) {
-                    // Another lifecycle caller already owns the in-flight or
-                    // failed attempt. Cooldown callbacks are terminal but do
-                    // not emit duplicate source=1 errors or clear prior cards.
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) {
+            return;
+        }
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || !mainSelf.started) {
                     return;
                 }
-                [self publishError:error source:PPHomeBridgeSourcePromotions];
-                return;
-            }
+                if ([error.domain isEqualToString:PPHomePromoCarouselErrorDomain] &&
+                    error.code == PPHomePromoCarouselErrorCooldown) {
+                    return;
+                }
+                [mainSelf publishError:error source:PPHomeBridgeSourcePromotions];
+            });
+            return;
+        }
+        dispatch_async(self.bridgeTransformQueue, ^{
             NSArray *visible =
                 [(cards ?: @[]) filteredArrayUsingPredicate:
                     [NSPredicate predicateWithBlock:^BOOL(PPHomePromoCarouselCard *card,
@@ -1140,9 +1155,15 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                     }
                     return lhs.sortOrder < rhs.sortOrder ? NSOrderedAscending : NSOrderedDescending;
                 }];
-            if (self.promotionsDidChange) {
-                self.promotionsDidChange(visible ?: @[]);
-            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || !mainSelf.started) {
+                    return;
+                }
+                if (mainSelf.promotionsDidChange) {
+                    mainSelf.promotionsDidChange(visible ?: @[]);
+                }
+            });
         });
     }];
 }
@@ -1157,15 +1178,19 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                               completion:^(NSArray<PetAccessory *> *accessories,
                                            NSError * _Nullable error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || ![self isRefreshGenerationCurrent:generation]) {
             return;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation]) {
-                return;
-            }
-            if (error) {
-                [self publishError:error source:PPHomeBridgeSourceAccessories];
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if ([weakSelf isRefreshGenerationCurrent:generation]) {
+                    [weakSelf publishError:error source:PPHomeBridgeSourceAccessories];
+                }
+            });
+            return;
+        }
+        dispatch_async(self.bridgeTransformQueue, ^{
+            if (![weakSelf isRefreshGenerationCurrent:generation]) {
                 return;
             }
             NSArray<PetAccessory *> *sorted =
@@ -1188,9 +1213,15 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                     }
                     return [lhs.accessoryID ?: @"" compare:rhs.accessoryID ?: @""];
                 }];
-            if (self.accessoriesDidChange) {
-                self.accessoriesDidChange(sorted ?: @[]);
-            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || ![mainSelf isRefreshGenerationCurrent:generation]) {
+                    return;
+                }
+                if (mainSelf.accessoriesDidChange) {
+                    mainSelf.accessoriesDidChange(sorted ?: @[]);
+                }
+            });
         });
     }];
 }
@@ -1198,15 +1229,19 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 - (void)refreshFoodForGeneration:(NSInteger)generation
 {
     __weak typeof(self) weakSelf = self;
-    [[PetAccessoryManager sharedManager] fetchHomeItemsOfKind:AccessTypeFood mainCategoryID:0 limit:250
+    [[PetAccessoryManager sharedManager] fetchHomeItemsOfKind:AccessTypeFood mainCategoryID:0 limit:48
         completion:^(NSArray<PetAccessory *> *items, NSError *error) {
             __strong typeof(weakSelf) self = weakSelf;
-            if (![self isRefreshGenerationCurrent:generation]) return;
-            if (error) {
-                [self publishError:error source:PPHomeBridgeSourceFood];
-                return;
-            }
-            if (self.foodDidChange) self.foodDidChange(items ?: @[]);
+            if (!self || ![self isRefreshGenerationCurrent:generation]) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || ![mainSelf isRefreshGenerationCurrent:generation]) return;
+                if (error) {
+                    [mainSelf publishError:error source:PPHomeBridgeSourceFood];
+                    return;
+                }
+                if (mainSelf.foodDidChange) mainSelf.foodDidChange(items ?: @[]);
+            });
         }];
 }
 
@@ -1215,37 +1250,43 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     __weak typeof(self) weakSelf = self;
     void (^applyMedicines)(NSArray<PetAccessory *> *) = ^(NSArray<PetAccessory *> *medicines) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || ![self isRefreshGenerationCurrent:generation]) {
             return;
         }
-        NSArray<PetAccessory *> *sorted =
-            [[(medicines ?: @[]) filteredArrayUsingPredicate:
-                [NSPredicate predicateWithBlock:^BOOL(PetAccessory *item,
-                                                     __unused NSDictionary *bindings) {
-                    return [item isKindOfClass:PetAccessory.class] &&
-                           item.accessKindType == AccessTypePetMedicine &&
-                           !item.isDeleted &&
-                           !item.isBlocked &&
-                           !item.isDisabled &&
-                           !item.variantIsArchived &&
-                           (!item.isVariant || item.isDefaultVariant);
-                }]]
-             sortedArrayUsingComparator:^NSComparisonResult(PetAccessory *lhs, PetAccessory *rhs) {
-                 NSDate *lhsDate = lhs.createdAt ?: NSDate.distantPast;
-                 NSDate *rhsDate = rhs.createdAt ?: NSDate.distantPast;
-                 NSComparisonResult dateResult = [rhsDate compare:lhsDate];
-                 if (dateResult != NSOrderedSame) {
-                     return dateResult;
-                 }
-                 return [lhs.accessoryID ?: @"" compare:rhs.accessoryID ?: @""];
-             }];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation]) {
+        dispatch_async(self.bridgeTransformQueue, ^{
+            if (![weakSelf isRefreshGenerationCurrent:generation]) {
                 return;
             }
-            if (self.medicinesDidChange) {
-                self.medicinesDidChange(sorted ?: @[]);
-            }
+            NSArray<PetAccessory *> *sorted =
+                [[(medicines ?: @[]) filteredArrayUsingPredicate:
+                    [NSPredicate predicateWithBlock:^BOOL(PetAccessory *item,
+                                                         __unused NSDictionary *bindings) {
+                        return [item isKindOfClass:PetAccessory.class] &&
+                               item.accessKindType == AccessTypePetMedicine &&
+                               !item.isDeleted &&
+                               !item.isBlocked &&
+                               !item.isDisabled &&
+                               !item.variantIsArchived &&
+                               (!item.isVariant || item.isDefaultVariant);
+                    }]]
+                 sortedArrayUsingComparator:^NSComparisonResult(PetAccessory *lhs, PetAccessory *rhs) {
+                     NSDate *lhsDate = lhs.createdAt ?: NSDate.distantPast;
+                     NSDate *rhsDate = rhs.createdAt ?: NSDate.distantPast;
+                     NSComparisonResult dateResult = [rhsDate compare:lhsDate];
+                     if (dateResult != NSOrderedSame) {
+                         return dateResult;
+                     }
+                     return [lhs.accessoryID ?: @"" compare:rhs.accessoryID ?: @""];
+                 }];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || ![mainSelf isRefreshGenerationCurrent:generation]) {
+                    return;
+                }
+                if (mainSelf.medicinesDidChange) {
+                    mainSelf.medicinesDidChange(sorted ?: @[]);
+                }
+            });
         });
     };
 
@@ -1271,29 +1312,39 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         fetchLatestAdsWithLimit:36
                      completionWithError:^(NSArray<PetAd *> *ads, NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || ![self isRefreshGenerationCurrent:generation]) {
             return;
         }
-        NSArray<PetAd *> *valid =
-            [(ads ?: @[]) filteredArrayUsingPredicate:
-                [NSPredicate predicateWithBlock:^BOOL(PetAd *ad, __unused NSDictionary *bindings) {
-                    return [ad isKindOfClass:PetAd.class] &&
-                           ad.visibility == PetAdVisibilityPublic &&
-                           !ad.isDeleted &&
-                           !ad.isBlocked &&
-                           !ad.isSold;
-                }]];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation]) {
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if ([weakSelf isRefreshGenerationCurrent:generation]) {
+                    [weakSelf publishError:error source:PPHomeBridgeSourceAdvertisements];
+                }
+            });
+            return;
+        }
+        dispatch_async(self.bridgeTransformQueue, ^{
+            if (![weakSelf isRefreshGenerationCurrent:generation]) {
                 return;
             }
-            if (error) {
-                [self publishError:error source:PPHomeBridgeSourceAdvertisements];
-                return;
-            }
-            if (self.advertisementsDidChange) {
-                self.advertisementsDidChange(valid ?: @[]);
-            }
+            NSArray<PetAd *> *valid =
+                [(ads ?: @[]) filteredArrayUsingPredicate:
+                    [NSPredicate predicateWithBlock:^BOOL(PetAd *ad, __unused NSDictionary *bindings) {
+                        return [ad isKindOfClass:PetAd.class] &&
+                               ad.visibility == PetAdVisibilityPublic &&
+                               !ad.isDeleted &&
+                               !ad.isBlocked &&
+                               !ad.isSold;
+                    }]];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || ![mainSelf isRefreshGenerationCurrent:generation]) {
+                    return;
+                }
+                if (mainSelf.advertisementsDidChange) {
+                    mainSelf.advertisementsDidChange(valid ?: @[]);
+                }
+            });
         });
     }];
 }
@@ -1306,15 +1357,19 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                          completion:^(NSArray<ServiceModel *> *services,
                                       NSError * _Nullable error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || ![self isRefreshGenerationCurrent:generation]) {
             return;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation]) {
-                return;
-            }
-            if (error) {
-                [self publishError:error source:PPHomeBridgeSourceServices];
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if ([weakSelf isRefreshGenerationCurrent:generation]) {
+                    [weakSelf publishError:error source:PPHomeBridgeSourceServices];
+                }
+            });
+            return;
+        }
+        dispatch_async(self.bridgeTransformQueue, ^{
+            if (![weakSelf isRefreshGenerationCurrent:generation]) {
                 return;
             }
             NSArray<ServiceModel *> *live =
@@ -1323,9 +1378,15 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                                                          __unused NSDictionary *bindings) {
                         return [service isKindOfClass:ServiceModel.class] && service.isLive;
                     }]];
-            if (self.servicesDidChange) {
-                self.servicesDidChange(live ?: @[]);
-            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || ![mainSelf isRefreshGenerationCurrent:generation]) {
+                    return;
+                }
+                if (mainSelf.servicesDidChange) {
+                    mainSelf.servicesDidChange(live ?: @[]);
+                }
+            });
         });
     }];
 }
@@ -1351,15 +1412,21 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     [manager fetchPetProfilesForCurrentUserWithCompletion:
         ^(NSArray<PPPetProfile *> * _Nullable pets, NSError * _Nullable error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || ![self isRefreshGenerationCurrent:generation]) {
             return;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation] || ![[self currentUserID] isEqualToString:uid]) {
-                return;
-            }
-            if (error) {
-                [self publishError:error source:PPHomeBridgeSourcePetProfiles];
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (mainSelf && [mainSelf isRefreshGenerationCurrent:generation] &&
+                    [[mainSelf currentUserID] isEqualToString:uid]) {
+                    [mainSelf publishError:error source:PPHomeBridgeSourcePetProfiles];
+                }
+            });
+            return;
+        }
+        dispatch_async(self.bridgeTransformQueue, ^{
+            if (![weakSelf isRefreshGenerationCurrent:generation]) {
                 return;
             }
             NSArray<PPPetProfile *> *ordered =
@@ -1376,24 +1443,37 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                     }
                     return [lhs.petID ?: @"" compare:rhs.petID ?: @""];
                 }];
-            if (self.petProfilesDidChange) {
-                self.petProfilesDidChange(ordered ?: @[]);
-            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || ![mainSelf isRefreshGenerationCurrent:generation] ||
+                    ![[mainSelf currentUserID] isEqualToString:uid]) {
+                    return;
+                }
+                if (mainSelf.petProfilesDidChange) {
+                    mainSelf.petProfilesDidChange(ordered ?: @[]);
+                }
+            });
         });
     }];
 
     [manager fetchPetRemindersForCurrentUserWithCompletion:
         ^(NSArray<PPPetReminder *> * _Nullable reminders, NSError * _Nullable error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || ![self isRefreshGenerationCurrent:generation]) {
             return;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation] || ![[self currentUserID] isEqualToString:uid]) {
-                return;
-            }
-            if (error) {
-                [self publishError:error source:PPHomeBridgeSourcePetReminders];
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (mainSelf && [mainSelf isRefreshGenerationCurrent:generation] &&
+                    [[mainSelf currentUserID] isEqualToString:uid]) {
+                    [mainSelf publishError:error source:PPHomeBridgeSourcePetReminders];
+                }
+            });
+            return;
+        }
+        dispatch_async(self.bridgeTransformQueue, ^{
+            if (![weakSelf isRefreshGenerationCurrent:generation]) {
                 return;
             }
             NSArray<PPPetReminder *> *enabled =
@@ -1413,9 +1493,16 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                     }
                     return [lhs.reminderID ?: @"" compare:rhs.reminderID ?: @""];
                 }];
-            if (self.petRemindersDidChange) {
-                self.petRemindersDidChange(enabled ?: @[]);
-            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) mainSelf = weakSelf;
+                if (!mainSelf || ![mainSelf isRefreshGenerationCurrent:generation] ||
+                    ![[mainSelf currentUserID] isEqualToString:uid]) {
+                    return;
+                }
+                if (mainSelf.petRemindersDidChange) {
+                    mainSelf.petRemindersDidChange(enabled ?: @[]);
+                }
+            });
         });
     }];
 }

@@ -221,7 +221,7 @@ extension PPExpandableChatCell {
             Text(tag.discardTitle)
                 .frame(minWidth: style.minimumTouchTarget, minHeight: style.minimumTouchTarget)
         }
-        Group {
+        return Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(spacing: 2) {
                     resume

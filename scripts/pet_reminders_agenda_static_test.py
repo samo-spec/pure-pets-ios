@@ -15,6 +15,10 @@ class AgendaContract(unittest.TestCase):
         self.assertIn("initWithNewReminderType:", source)
         self.assertIn("initWithNewReminderType:", editor)
         self.assertIn("initWithReminder:nil", editor)
+    def test_firebase_auth_module_import(self):
+        source = (PETS / "PPPetRemindersViewController.m").read_text()
+        self.assertIn("@import FirebaseAuth;", source)
+        self.assertNotIn("FIRAuth.auth.", source)
     def test_localizations(self):
         for lang in ("ar", "en"):
             source = (ROOT / f"{lang}.lproj/Localizable.strings").read_text()

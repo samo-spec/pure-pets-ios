@@ -192,9 +192,9 @@ public final class PPHomeHostingController: UIViewController {
 
         guard let coverView = window.viewWithTag(99182) else {
             // Root installation and splash-cover attachment happen in the same
-            // run-loop turn. Allow a few bounded retries if cached Home data
+            // run-loop turn. Allow a couple short retries if cached Home data
             // becomes ready before the cover has been attached.
-            guard initialCoverLookupAttempts < 4 else {
+            guard initialCoverLookupAttempts < 2 else {
                 // A recreated Home may have no launch cover. Its content
                 // is already uncovered, so do not leave entrance staged.
                 didRevealInitialContent = true
@@ -202,7 +202,7 @@ public final class PPHomeHostingController: UIViewController {
                 return
             }
             initialCoverLookupAttempts += 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) {
                 [weak self] in
                 self?.revealInitialContentIfPossible()
             }
@@ -213,12 +213,12 @@ public final class PPHomeHostingController: UIViewController {
         coverView.frame = window.bounds
         window.bringSubviewToFront(coverView)
 
-        let duration = UIAccessibility.isReduceMotionEnabled ? 0.0 : 0.4
+        let duration = UIAccessibility.isReduceMotionEnabled ? 0.0 : 0.22
         UIView.animate(
             withDuration: duration,
-            delay: duration == 0 ? 0 : 0.04,
+            delay: 0,
             options: [
-                .curveEaseInOut,
+                .curveEaseOut,
                 .beginFromCurrentState,
                 .allowUserInteraction,
             ],

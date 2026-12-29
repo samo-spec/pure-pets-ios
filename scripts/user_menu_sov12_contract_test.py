@@ -299,6 +299,34 @@ class MenuContract(unittest.TestCase):
             self.assertIn("[self pp_stageAvatar:image presetURL:presetURL]", editor)
         self.assertNotIn("updateData(", PICKER)
 
+    def test_avatar_picker_selected_and_deselected_motion_contracts(self):
+        cell = PICKER.split("private final class AccountAvatarCell:", 1)[1].split("final class PPUserAvatarPickerController:", 1)[0]
+        controller = PICKER.split("final class PPUserAvatarPickerController:", 1)[1]
+
+        # Asymmetric selected / deselected cell choreography + tactile press
+        self.assertIn("private let selectionRing = CAShapeLayer()", cell)
+        self.assertIn("private let selectionHalo = UIView()", cell)
+        self.assertIn("override var isHighlighted: Bool", cell)
+        self.assertIn("animateHighlight(isHighlighted)", cell)
+        self.assertIn("func mark(_ selected: Bool, animated: Bool = false)", cell)
+        self.assertIn('"avatar.ring.draw"', cell)
+        self.assertIn('"avatar.ring.release"', cell)
+        self.assertIn("UISpringTimingParameters(dampingRatio: 0.78", cell)
+        self.assertIn("UISpringTimingParameters(dampingRatio: 0.92", cell)
+        self.assertIn("UIAccessibility.isReduceMotionEnabled", cell)
+        self.assertIn("stopMotionImmediately()", cell.split("override func prepareForReuse()", 1)[1].split("func showPlaceholder()", 1)[0])
+        self.assertIn("mark(false, animated: false)", cell.split("override func prepareForReuse()", 1)[1].split("func showPlaceholder()", 1)[0])
+
+        # Tap-to-deselect draft toggle + coordinated preview & CTA transitions
+        self.assertIn("deselectCurrentChoice()", controller)
+        self.assertIn("if item.url != currentURL", controller)
+        self.assertIn("isSelecting: true", controller)
+        self.assertIn("isSelecting: false", controller)
+        self.assertIn("updateDecision(animated: true)", controller)
+        self.assertIn("previewAnimator?.stopAnimation(true)", controller.split("private func stopRequests()", 1)[1].split("private func loadGallery()", 1)[0])
+        self.assertIn("decisionAnimator?.stopAnimation(true)", controller.split("private func stopRequests()", 1)[1].split("private func loadGallery()", 1)[0])
+        self.assertIn("buttonPressAnimator?.stopAnimation(true)", controller.split("private func stopRequests()", 1)[1].split("private func loadGallery()", 1)[0])
+
     def test_stitch_strings_are_bilingual_and_preserve_format_arguments(self):
         keys = set(re.findall(r'"((?:stitch_|profile_avatar_)[A-Za-z_]+)"', SOURCE + PICKER))
         self.assertIn("stitch_complete_format", keys)

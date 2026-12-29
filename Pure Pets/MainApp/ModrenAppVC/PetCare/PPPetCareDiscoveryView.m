@@ -2,6 +2,7 @@
 #import "PetCareHelpers.h"
 #import "PPDesignTokens.h"
 #import "AppClasses.h"
+#import <Pure_Pets-Swift.h>
 
 static UIFont *PPCareFont(CGFloat size, UIFontTextStyle style, BOOL emphasized, UITraitCollection *traits)
 {
@@ -59,8 +60,6 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
 }
 
 @implementation PPPetCareDiscoveryView {
-    UIStackView *_stack;
-    NSLayoutConstraint *_contentWidthConstraint;
     UIStackView *_modeStack;
     UIStackView *_deckStack;
     NSLayoutConstraint *_deckContentWidthConstraint;
@@ -73,11 +72,11 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     CAGradientLayer *_deckTintLayer;
     UIStackView *_finderStack;
     UIStackView *_intro;
+    UIStackView *_introCopy;
     UIImageView *_companions;
-    UIView *_companionBackdrop;
+    UIView *_headerTransition;
     NSLayoutConstraint *_artWidth;
     NSLayoutConstraint *_deckBottom;
-    NSLayoutConstraint *_stackBottom;
     UIStackView *_filterRow;
     UIStackView *_inlineRefresh;
     UIView *_consoleDivider;
@@ -117,33 +116,13 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     self = [super initWithFrame:frame];
     if (!self) return nil;
     self.accessibilityIdentifier = @"petCare.discovery";
-    _stack = [[UIStackView alloc] init];
-    _stack.translatesAutoresizingMaskIntoConstraints = NO;
-    _stack.axis = UILayoutConstraintAxisVertical;
-    _stack.alignment = UIStackViewAlignmentFill;
-    _stack.spacing = PPSpaceSM;
-    [self addSubview:_stack];
-
-    // The outer stack owns the full available viewport width. Its first surface
-    // starts at the host safe-area edge (the controller pins the collection view
-    // there), so the deck does not add a second top or horizontal outer gutter.
-    // Only the content inside that full-bleed surface is width-capped and inset.
-    _contentWidthConstraint = [_stack.widthAnchor constraintEqualToConstant:0];
-    _contentWidthConstraint.priority = UILayoutPriorityRequired;
-    _stackBottom = [_stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-PPSpaceSM];
-    [NSLayoutConstraint activateConstraints:@[
-        [_stack.topAnchor constraintEqualToAnchor:self.topAnchor],
-        _stackBottom,
-        [_stack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor]
-    ]];
-    [self pp_updateContentWidthForWidth:CGRectGetWidth(frame)];
 
     _title = PPCareLabel();
     _title.accessibilityTraits = UIAccessibilityTraitHeader;
     _subtitle = PPCareLabel();
-    UIStackView *introCopy = [[UIStackView alloc] initWithArrangedSubviews:@[_title, _subtitle]];
-    introCopy.axis = UILayoutConstraintAxisVertical;
-    introCopy.spacing = 3.0;
+    _introCopy = [[UIStackView alloc] initWithArrangedSubviews:@[_title, _subtitle]];
+    _introCopy.axis = UILayoutConstraintAxisVertical;
+    _introCopy.spacing = 3.0;
     // Care Atlas: a local, section-aware medical seal; no network or idle animation.
     _careContainer = [[UIView alloc] init];
     _careContainer.translatesAutoresizingMaskIntoConstraints = NO;
@@ -190,10 +169,9 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     [NSLayoutConstraint activateConstraints:@[
         _artWidth, [_companions.heightAnchor constraintEqualToAnchor:_companions.widthAnchor multiplier:139.0 / 190.0]
     ]];
-    UIStackView *intro = [[UIStackView alloc] initWithArrangedSubviews:@[introCopy, _careContainer, _companions]];
-    intro.alignment = UIStackViewAlignmentCenter;
-    intro.spacing = 12.0;
-    _intro = intro;
+    _intro = [[UIStackView alloc] initWithArrangedSubviews:@[_introCopy, _careContainer, _companions]];
+    _intro.alignment = UIStackViewAlignmentCenter;
+    _intro.spacing = 12.0;
 
     _medicineButton = PPCareButton(@"petCare.medicines");
     _vetsButton = PPCareButton(@"petCare.veterinarians");
@@ -224,7 +202,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     [_sectionRail addSubview:_sectionIndicator];
     [_sectionRail addSubview:_modeStack];
     [NSLayoutConstraint activateConstraints:@[
-        [_modeStack.topAnchor constraintEqualToAnchor:_sectionRail.topAnchor constant:PPSpaceXS],
+        [_modeStack.topAnchor constraintEqualToAnchor:_sectionRail.topAnchor constant:PPSpaceMD],
         [_modeStack.bottomAnchor constraintEqualToAnchor:_sectionRail.bottomAnchor constant:-PPSpaceXS],
         [_modeStack.leadingAnchor constraintEqualToAnchor:_sectionRail.leadingAnchor constant:PPSpaceXS],
         [_modeStack.trailingAnchor constraintEqualToAnchor:_sectionRail.trailingAnchor constant:-PPSpaceXS],
@@ -236,6 +214,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
 
 
     _finderConsoleSurface = [[UIView alloc] init];
+    [self addSubview:_finderConsoleSurface];
     _finderConsoleSurface.translatesAutoresizingMaskIntoConstraints = NO;
     _finderConsoleSurface.accessibilityIdentifier = @"petCare.finderConsole";
     _finderConsoleSurface.layer.cornerRadius = 0;
@@ -255,12 +234,18 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _deckStack.axis = UILayoutConstraintAxisVertical;
     _deckStack.spacing = PPSpaceSM;
     _deckStack.translatesAutoresizingMaskIntoConstraints = NO;
-    _companionBackdrop = [[UIView alloc] init];
-    _companionBackdrop.translatesAutoresizingMaskIntoConstraints = NO;
-    _companionBackdrop.backgroundColor = PPPetCareCompanionMint();
-    _companionBackdrop.userInteractionEnabled = NO;
-    _companionBackdrop.hidden = YES;
-    [_finderConsoleSurface addSubview:_companionBackdrop];
+    // Use Order History's full-width stitch over the existing Care colors.
+    // The sheet starts square at the bottom of the scallops, outside the content margins.
+    UIView *sheet = [[UIView alloc] init];
+    sheet.translatesAutoresizingMaskIntoConstraints = NO;
+    UIColor *sheetColor = PPPetCareMedicineCanvas();
+    sheet.backgroundColor = sheetColor;
+    sheet.userInteractionEnabled = NO;
+    _headerTransition = [PPStitchedHero compactTransitionViewWithSheetColor:sheetColor
+                                                              threadColor:PPPetCareAccentTextColor()];
+    _headerTransition.translatesAutoresizingMaskIntoConstraints = NO;
+    [_finderConsoleSurface addSubview:_headerTransition];
+    [_finderConsoleSurface addSubview:sheet];
     [_finderConsoleSurface addSubview:_deckStack];
     [_deckStack addArrangedSubview:_sectionRail];
     [_deckStack addArrangedSubview:_finderStack];
@@ -268,17 +253,25 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _deckContentWidthConstraint.priority = UILayoutPriorityRequired;
     _deckBottom = [_deckStack.bottomAnchor constraintEqualToAnchor:_finderConsoleSurface.bottomAnchor constant:-PPSpaceBase];
     [NSLayoutConstraint activateConstraints:@[
-        [_companionBackdrop.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor],
-        [_companionBackdrop.leadingAnchor constraintEqualToAnchor:_finderConsoleSurface.leadingAnchor],
-        [_companionBackdrop.trailingAnchor constraintEqualToAnchor:_finderConsoleSurface.trailingAnchor],
-        [_companionBackdrop.bottomAnchor constraintEqualToAnchor:_sectionRail.topAnchor],
+        [_finderConsoleSurface.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [_finderConsoleSurface.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [_finderConsoleSurface.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [_finderConsoleSurface.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [_headerTransition.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor],
+        [_headerTransition.leadingAnchor constraintEqualToAnchor:_finderConsoleSurface.leadingAnchor],
+        [_headerTransition.trailingAnchor constraintEqualToAnchor:_finderConsoleSurface.trailingAnchor],
+        [_headerTransition.bottomAnchor constraintEqualToAnchor:_sectionRail.topAnchor],
+        [sheet.topAnchor constraintEqualToAnchor:_headerTransition.bottomAnchor],
+        [sheet.leadingAnchor constraintEqualToAnchor:_finderConsoleSurface.leadingAnchor],
+        [sheet.trailingAnchor constraintEqualToAnchor:_finderConsoleSurface.trailingAnchor],
+        [sheet.bottomAnchor constraintEqualToAnchor:_finderConsoleSurface.bottomAnchor],
         [_deckStack.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor],
         [_deckStack.centerXAnchor constraintEqualToAnchor:_finderConsoleSurface.centerXAnchor],
         _deckContentWidthConstraint,
         _deckBottom
     ]];
 
-    [_finderStack addArrangedSubview:intro];
+    [_finderStack addArrangedSubview:_intro];
     _searchSurface = [[UIView alloc] init];
     PPApplyContinuousCorners(_searchSurface, PPCornerMedium);
     _searchField = [[UITextField alloc] init];
@@ -333,6 +326,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     refreshWidth.priority = 999;
     refreshWidth.active = YES;
     _filterRow = [[UIStackView alloc] initWithArrangedSubviews:@[_scopeStack, _inlineRefresh]];
+    _filterRow.accessibilityIdentifier = @"petCare.filterRow";
     _filterRow.spacing = PPSpaceXS;
     _filterRow.alignment = UIStackViewAlignmentCenter;
     [_finderStack addArrangedSubview:_filterRow];
@@ -387,14 +381,17 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _resultStack.layoutMargins = UIEdgeInsetsMake(2.0, 0.0, 0.0, 0.0);
     [_finderStack addArrangedSubview:_consoleDivider];
     [_finderStack addArrangedSubview:_resultStack];
-    [_stack addArrangedSubview:_finderConsoleSurface];
-    [_stack setCustomSpacing:PPSpaceXS afterView:_finderConsoleSurface];
-
+    _resultsStatusView = [[UIStackView alloc] init];
+    _resultsStatusView.axis = UILayoutConstraintAxisVertical;
+    _resultsStatusView.insetsLayoutMarginsFromSafeArea = NO;
+    _resultsStatusView.layoutMarginsRelativeArrangement = YES;
+    _resultsStatusView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceXS, 0, 0, 0);
     _retainedLabel = PPCareLabel();
-    [_stack addArrangedSubview:_retainedLabel];
+    [_resultsStatusView addArrangedSubview:_retainedLabel];
 
     _stateSurface = [[UIView alloc] init];
     PPApplyContinuousCorners(_stateSurface, PPCornerCard);
+    _stateSurface.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     _stateStack = [[UIStackView alloc] init];
     _stateStack.translatesAutoresizingMaskIntoConstraints = NO;
     _stateStack.axis = UILayoutConstraintAxisVertical;
@@ -430,7 +427,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     [_stateStack addArrangedSubview:_stateMessage];
     _primaryButton = PPCareButton(@"petCare.recovery");
     [_stateStack addArrangedSubview:_primaryButton];
-    [_stack addArrangedSubview:_stateSurface];
+    [_resultsStatusView addArrangedSubview:_stateSurface];
     _alternateButton = PPCareButton(@"petCare.otherSection");
     [_stateStack addArrangedSubview:_alternateButton];
     return self;
@@ -443,6 +440,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
         _navigationTitle.textAlignment = NSTextAlignmentCenter;
         _navigationTitle.accessibilityTraits = UIAccessibilityTraitHeader;
         _navigationRow = [[UIStackView alloc] initWithArrangedSubviews:@[back, _navigationTitle, cart]];
+        _navigationRow.accessibilityIdentifier = @"petCare.navigationRow";
         _navigationRow.axis = UILayoutConstraintAxisHorizontal;
         _navigationRow.alignment = UIStackViewAlignmentCenter;
         _navigationRow.spacing = PPSpaceSM;
@@ -465,19 +463,24 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     if (medicines && _intro.superview != _deckStack) {
         [_intro removeFromSuperview];
         [_deckStack insertArrangedSubview:_intro atIndex:[_deckStack.arrangedSubviews indexOfObject:_sectionRail]];
-        [_deckStack setCustomSpacing:0 afterView:_intro];
+        [_deckStack setCustomSpacing:PPStitchedHero.seamBottomInset afterView:_intro];
     } else if (!medicines && _intro.superview != _finderStack) {
         [_intro removeFromSuperview];
         [_finderStack insertArrangedSubview:_intro atIndex:0];
     }
-    _companionBackdrop.hidden = !medicines;
-    _deckTintLayer.hidden = medicines;
+    if (_navigationRow) {
+        [_deckStack setCustomSpacing:medicines ? PPSpaceSM : PPStitchedHero.bottomPadding
+                          afterView:_navigationRow];
+    }
+    if (medicines) _deckTintLayer.hidden = YES;
     _careContainer.hidden = medicines || accessibility;
     _companions.hidden = !medicines || accessibility;
-    _stackBottom.constant = medicines ? 0 : -PPSpaceSM;
+    // Land the illustration on the stitch. Keep the text above the thread loop.
+    _intro.alignment = medicines ? UIStackViewAlignmentBottom : UIStackViewAlignmentCenter;
+    _introCopy.layoutMarginsRelativeArrangement = medicines;
+    CGFloat clearance = medicines ? PPStitchedHero.bottomPadding - PPStitchedHero.seamBottomInset : 0;
+    _introCopy.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 0, clearance, 0);
     _deckBottom.constant = medicines ? -PPSpaceXS : -PPSpaceBase;
-    _intro.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 0, medicines && accessibility ? 12 : 0, 0);
-    _intro.layoutMarginsRelativeArrangement = medicines && accessibility;
     _navigationRow.layoutMarginsRelativeArrangement = medicines;
     _navigationRow.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(6, 0, 0, 0);
     UIButton *back = (UIButton *)_navigationRow.arrangedSubviews.firstObject;
@@ -668,6 +671,11 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _resultStack.alignment = stackedResults ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
     _deckStack.semanticContentAttribute = self.semanticContentAttribute;
     _intro.semanticContentAttribute = self.semanticContentAttribute;
+    _resultsStatusView.semanticContentAttribute = self.semanticContentAttribute;
+    if (_headerTransition.semanticContentAttribute != self.semanticContentAttribute) {
+        _headerTransition.semanticContentAttribute = self.semanticContentAttribute;
+        [_headerTransition setNeedsDisplay];
+    }
     _filterRow.semanticContentAttribute = self.semanticContentAttribute;
     _navigationRow.semanticContentAttribute = self.semanticContentAttribute;
     [self pp_updateCareAtlasMarkForSection:section animated:NO];
@@ -697,7 +705,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
         : PPPetCareAccentColor();
 
     BOOL highContrast = (self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh);
-    _finderConsoleSurface.backgroundColor = medicines ? PPPetCareMedicineCanvas() : PPPetCareSurfaceColor();
+    _finderConsoleSurface.backgroundColor = medicines ? PPPetCareCompanionMint() : PPPetCareSurfaceColor();
     _sectionRail.backgroundColor = UIColor.clearColor;
     _sectionBaseline.backgroundColor = [PPPetCareCoolBorderColor() colorWithAlphaComponent:0.42];
     _sectionIndicator.backgroundColor = PPPetCareDarkAccentColor();
@@ -902,10 +910,6 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
 
     // Full-bleed surface; max-width content keeps iPad layouts composed while
     // retaining a compact, intentional 16pt control inset on iPhone.
-    if (!_contentWidthConstraint.active || fabs(_contentWidthConstraint.constant - width) > 0.01) {
-        _contentWidthConstraint.constant = width;
-        _contentWidthConstraint.active = YES;
-    }
     if (!_deckContentWidthConstraint.active || fabs(_deckContentWidthConstraint.constant - contentWidth) > 0.01) {
         _deckContentWidthConstraint.constant = contentWidth;
         _deckContentWidthConstraint.active = YES;
@@ -919,6 +923,26 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     return ceil([self systemLayoutSizeFittingSize:CGSizeMake(width, 0)
                   withHorizontalFittingPriority:UILayoutPriorityRequired
                         verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
+}
+
+- (CGFloat)resultsStatusHeightForWidth:(CGFloat)width
+{
+    if (width <= 0 || (_stateSurface.hidden && _retainedLabel.hidden)) return 0;
+    return ceil([_resultsStatusView systemLayoutSizeFittingSize:CGSizeMake(width, 0)
+                                 withHorizontalFittingPriority:UILayoutPriorityRequired
+                                       verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
+}
+
+- (void)updateIllustrationForPullDistance:(CGFloat)pull
+{
+    // Pull feedback belongs to the artwork. The controls and the stitched edge stay fixed.
+    if (pull <= 0 && CGAffineTransformIsIdentity(_companions.transform)) return;
+    CGFloat motion = _companions.hidden || UIAccessibilityIsReduceMotionEnabled() ? 0 : MAX(0, pull);
+    // Grow uniformly from the bottom edge, leaving clearance between the art and text.
+    CGFloat height = CGRectGetHeight(_companions.bounds);
+    CGFloat growth = MIN(MIN(0.08, motion / 800.0), PPSpaceSM / MAX(1.0, height));
+    CGFloat lift = height * growth * 0.5;
+    _companions.transform = CGAffineTransformMake(1 + growth, 0, 0, 1 + growth, 0, -lift);
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection

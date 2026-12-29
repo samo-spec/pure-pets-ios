@@ -67,6 +67,21 @@ enum HomeModelAdapter {
         }
     }
 
+    private static let arabicAgeFormatter: DateComponentsFormatter = makeAgeFormatter(localeIdentifier: "ar")
+    private static let englishAgeFormatter: DateComponentsFormatter = makeAgeFormatter(localeIdentifier: "en")
+
+    private static func makeAgeFormatter(localeIdentifier: String) -> DateComponentsFormatter {
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: localeIdentifier)
+        formatter.calendar = calendar
+        formatter.allowedUnits = [.year, .month]
+        formatter.unitsStyle = .full
+        formatter.zeroFormattingBehavior = .dropAll
+        formatter.maximumUnitCount = 2
+        return formatter
+    }
+
     /// Home never rewrites profile data or interprets a corrupt month value as
     /// a birth date. The generous ceiling includes long-lived species.
     static func homeAge(for object: NSObject) -> String {
@@ -74,14 +89,7 @@ enum HomeModelAdapter {
         guard profile.ageInMonths <= 3_600 else {
             return localized("home_pet_age_review", fallback: "Review age in pet profile")
         }
-        let formatter = DateComponentsFormatter()
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: Language.isRTL() ? "ar" : "en")
-        formatter.calendar = calendar
-        formatter.allowedUnits = [.year, .month]
-        formatter.unitsStyle = .full
-        formatter.zeroFormattingBehavior = .dropAll
-        formatter.maximumUnitCount = 2
+        let formatter = Language.isRTL() ? arabicAgeFormatter : englishAgeFormatter
         let components = DateComponents(year: profile.ageInMonths / 12, month: profile.ageInMonths % 12)
         return isolated(formatter.string(from: components) ?? "")
     }
@@ -97,7 +105,8 @@ enum HomeModelAdapter {
         kind: HomeCardKind,
         limit: Int = 12,
         excluding identifiers: Set<String> = [],
-        onExcluded: () -> Void = {}
+        onExcluded: () -> Void = {},
+        viewModelProvider: ((Any, PPCellContext) -> PPUniversalCellViewModel)? = nil
     ) -> [HomeCardModel] {
         var seen = Set<String>()
         var result: [HomeCardModel] = []
@@ -119,7 +128,8 @@ enum HomeModelAdapter {
                 continue
             }
             guard seen.insert(stableID).inserted else { continue }
-            let viewModel = PPHomeDataBridge.viewModel(object: object, context: context)
+            let viewModel = viewModelProvider?(object, context)
+                ?? PPHomeDataBridge.viewModel(object: object, context: context)
             result.append(
                 HomeCardModel(
                     id: stableID,

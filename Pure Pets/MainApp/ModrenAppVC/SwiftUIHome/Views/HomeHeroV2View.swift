@@ -1428,18 +1428,19 @@ private struct HomeHeroV2PageMotionModifier: ViewModifier {
 struct HomeHeroPagingPan: UIViewRepresentable {
     let isRTL: Bool
     let onInteractionChanged: (Bool) -> Void
+    var onTravel: ((CGFloat) -> Void)? = nil
     let onAdvance: (Int) -> Void
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
-        view.configure(isRTL: isRTL, onInteractionChanged: onInteractionChanged, onAdvance: onAdvance)
+        view.configure(isRTL: isRTL, onInteractionChanged: onInteractionChanged, onTravel: onTravel, onAdvance: onAdvance)
         return view
     }
 
     func updateUIView(_ view: ProbeView, context: Context) {
-        view.configure(isRTL: isRTL, onInteractionChanged: onInteractionChanged, onAdvance: onAdvance)
+        view.configure(isRTL: isRTL, onInteractionChanged: onInteractionChanged, onTravel: onTravel, onAdvance: onAdvance)
         view.attachIfNeeded()
     }
 
@@ -1452,6 +1453,7 @@ struct HomeHeroPagingPan: UIViewRepresentable {
         private var isRTL = false
         private var interaction: ((Bool) -> Void)?
         private var advance: ((Int) -> Void)?
+        private var travel: ((CGFloat) -> Void)?
         private var interacting = false
         private lazy var pan: UIPanGestureRecognizer = {
             let gesture = UIPanGestureRecognizer(target: self, action: #selector(panChanged(_:)))
@@ -1464,9 +1466,11 @@ struct HomeHeroPagingPan: UIViewRepresentable {
             return gesture
         }()
 
-        func configure(isRTL: Bool, onInteractionChanged: @escaping (Bool) -> Void, onAdvance: @escaping (Int) -> Void) {
+        func configure(isRTL: Bool, onInteractionChanged: @escaping (Bool) -> Void,
+                       onTravel: ((CGFloat) -> Void)?, onAdvance: @escaping (Int) -> Void) {
             self.isRTL = isRTL
             interaction = onInteractionChanged
+            travel = onTravel
             advance = onAdvance
         }
 
@@ -1527,6 +1531,8 @@ struct HomeHeroPagingPan: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 setInteracting(true)
+            case .changed:
+                travel?(gesture.translation(in: scroll).x)
             case .ended:
                 let translation = gesture.translation(in: scroll)
                 let velocity = gesture.velocity(in: scroll)
@@ -1571,11 +1577,12 @@ struct HomeHeroV2PagingGestureModifier: ViewModifier {
             if isEnabled && pageCount > 1 {
                 HomeHeroPagingPan(
                     isRTL: layoutDirection == .rightToLeft,
-                    onInteractionChanged: onInteractionChanged
-                ) { direction in
-                    if let onAdvance { onAdvance(direction) }
-                    else { onSelect(HomePromotionPaging.next(index: selectedIndex, direction: direction, count: pageCount)) }
-                }
+                    onInteractionChanged: onInteractionChanged,
+                    onAdvance: { direction in
+                        if let onAdvance { onAdvance(direction) }
+                        else { onSelect(HomePromotionPaging.next(index: selectedIndex, direction: direction, count: pageCount)) }
+                    }
+                )
             }
         }
         .onDisappear { onInteractionChanged(false) }
@@ -1854,5 +1861,348 @@ private struct HomeHeroSpeciesDock: View {
             onSelect: onSelect,
             accessibilityPrefix: "home.hero.mainKind"
         )
+    }
+}
+
+// MARK: - Living Companion · Doha Walk
+
+/// The artwork is drawn from the trailing edge. Mirror only its coordinates,
+/// keeping the host's drag in physical screen points in either language.
+@available(iOS 15.0, *)
+private struct HomeDohaLayer: View {
+    var width: CGFloat = 390
+    var height: CGFloat = 235
+    let draw: (inout GraphicsContext) -> Void
+
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some View {
+        Canvas { context, size in
+            if direction == .leftToRight {
+                context.translateBy(x: size.width, y: 0)
+                context.scaleBy(x: -1, y: 1)
+            }
+            context.scaleBy(x: size.width / width, y: size.height / height)
+            draw(&context)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+@available(iOS 15.0, *)
+struct HomeDohaSky: View {
+    let motionAllowed: Bool
+    let compact: Bool
+    let travel: CGFloat
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    private var dark: Bool { scheme == .dark }
+    private var moving: Bool { motionAllowed && !reduceMotion }
+    private var cloud: Color { Color(hex: dark ? 0x928AA5 : 0xFFF7E7) }
+    private var horizonHeight: CGFloat {
+        if typeSize.isAccessibilitySize { return compact ? 100 : 140 }
+        return compact ? 158 : 300
+    }
+
+    var body: some View {
+        let shift = moving ? min(56, max(-56, travel)) : 0
+        let arriving = moving && !settled
+        ZStack(alignment: .bottom) {
+            sky
+            ZStack {
+                ZStack {
+                    disc
+                        .offset(x: shift * 0.12, y: arriving ? 6 : 0)
+                    HomeDohaLayer { context in
+                        context.fill(HomeDohaPaths.clouds, with: .color(cloud))
+                        context.fill(HomeDohaPaths.stars, with: .color(Color(hex: 0xFFFCDA)))
+                    }
+                    .offset(x: shift * 0.2 + (arriving ? 9 : 0))
+                    city.offset(x: shift * 0.38)
+                }
+                .frame(maxWidth: 510)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                water
+            }
+            .frame(maxHeight: horizonHeight)
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { arriveIfReady() }
+        .onChange(of: moving) { _ in arriveIfReady() }
+        .transaction { if !moving { $0.animation = nil } }
+    }
+
+    // The UIKit host supplies foreground, scroll, connectivity and assistive gates.
+    private func arriveIfReady() {
+        guard moving, !settled else { return }
+        withAnimation(.easeOut(duration: 1.2)) { settled = true }
+    }
+
+    @ViewBuilder private var sky: some View {
+        if contrast == .increased {
+            Color.ppSurfaceElevated
+        } else {
+            let warmth = compact ? (dark ? 0x28314C : 0xF9D8B4) : (dark ? 0x272F4A : 0xFBE3C7)
+            let air = compact ? (dark ? 0x3F3B54 : 0xFFEFE2) : (dark ? 0x342E40 : 0xFFF6EB)
+            LinearGradient(
+                colors: [Color(hex: warmth), Color(hex: air), Color(hex: air)],
+                startPoint: .topTrailing, endPoint: .bottomLeading
+            )
+        }
+    }
+
+    private var disc: some View {
+        HomeDohaLayer { context in
+            if dark {
+                context.fill(HomeDohaPaths.moon, with: .color(Color(hex: 0xFFE7B6)))
+            } else {
+                context.fill(HomeDohaPaths.halo, with: .color(Color(hex: 0xFFF7D8).opacity(0.23)))
+                context.fill(HomeDohaPaths.sun, with: .color(Color(hex: 0xFFE9A3)))
+                context.fill(HomeDohaPaths.light, with: .color(Color(hex: 0xFFF4C4)))
+            }
+        }
+    }
+
+    private var city: some View {
+        HomeDohaLayer { context in
+            context.fill(HomeDohaPaths.towers, with: .color(Color(hex: dark ? 0x4E4B69 : 0xEEC19C)))
+            context.fill(HomeDohaPaths.facades, with: .color(Color(hex: dark ? 0x736682 : 0xD79F87)))
+            context.stroke(HomeDohaPaths.windows, with: .color(cloud.opacity(0.65)), lineWidth: 1.5)
+        }
+    }
+
+    private var water: some View {
+        HomeDohaLayer { context in
+            context.fill(HomeDohaPaths.bay, with: .color(Color(hex: dark ? 0x497283 : 0xC0D8C8)))
+            context.stroke(HomeDohaPaths.reflections, with: .color(cloud),
+                           style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+            context.fill(HomeDohaPaths.shore, with: .color(Color(hex: dark ? 0x36535F : 0x80B9B0)))
+        }
+    }
+}
+
+/// Drawn in front of the animal, with a continuous lower edge into the action row.
+@available(iOS 15.0, *)
+struct HomeDohaRidge: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        HomeDohaLayer(height: 58) { context in
+            context.fill(HomeDohaPaths.edge, with: .color(Color(hex: dark ? 0x416763 : 0xA6C9B6)))
+            context.fill(HomeDohaPaths.ledge, with: .color(Color.ppSurfaceElevated))
+            context.stroke(HomeDohaPaths.trail, with: .color(Color(hex: dark ? 0x89627A : 0xD6B6AF)),
+                           style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [4, 5]))
+            context.fill(HomeDohaPaths.leaves, with: .color(Color(hex: dark ? 0x83B0A3 : 0x47887F)))
+        }
+    }
+}
+
+/// The order disclosure owns the hit area, accessible name and expanded state.
+@available(iOS 15.0, *)
+struct HomeDohaVan: View {
+    var body: some View {
+        HomeDohaLayer(width: 60, height: 38) { context in
+            context.fill(HomeDohaPaths.cargo, with: .color(Color(hex: 0xBF3053)))
+            context.fill(HomeDohaPaths.cab, with: .color(Color(hex: 0xF4AD61)))
+            context.fill(HomeDohaPaths.windshield, with: .color(Color(hex: 0xD7EDED)))
+            context.stroke(HomeDohaPaths.bumper, with: .color(Color(hex: 0x5A363A)),
+                           style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            context.fill(HomeDohaPaths.wheels, with: .color(Color(hex: 0x342836)))
+            context.stroke(HomeDohaPaths.wheels, with: .color(Color(hex: 0xFFE6CB)), lineWidth: 2)
+            context.fill(HomeDohaPaths.paw, with: .color(Color(hex: 0xFFF3CF)))
+        }
+        .frame(width: 60, height: 38)
+    }
+}
+
+/// Fixed vector paths from the selected Doha Walk artwork. The three canvases'
+/// view boxes are independent so the seam and van stay legible as the sky grows.
+@available(iOS 15.0, *)
+private enum HomeDohaPaths {
+    private static func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+
+    private static func polygon(_ vertices: [(CGFloat, CGFloat)]) -> Path {
+        Path { path in
+            path.addLines(vertices.map { point($0.0, $0.1) })
+            path.closeSubpath()
+        }
+    }
+
+    private static func strokes(_ segments: [(CGFloat, CGFloat, CGFloat, CGFloat)]) -> Path {
+        Path { path in
+            for (x, y, endX, endY) in segments {
+                path.move(to: point(x, y))
+                path.addLine(to: point(endX, endY))
+            }
+        }
+    }
+
+    static let halo = Path(ellipseIn: CGRect(x: 22, y: 11, width: 128, height: 128))
+    static let sun = Path(ellipseIn: CGRect(x: 32, y: 21, width: 108, height: 108))
+    static let light = Path(ellipseIn: CGRect(x: 37, y: 26, width: 98, height: 98))
+    static let moon = Path { path in
+        path.move(to: point(98, 19))
+        path.addCurve(to: point(55, 56), control1: point(75, 15), control2: point(55, 33))
+        path.addCurve(to: point(125, 73), control1: point(55, 94), control2: point(106, 107))
+        path.addCurve(to: point(98, 19), control1: point(99, 69), control2: point(84, 42))
+        path.closeSubpath()
+    }
+    static let clouds = Path { path in
+        path.move(to: point(-33, 61))
+        path.addCurve(to: point(-14, 50), control1: point(-31, 54), control2: point(-23, 49))
+        path.addCurve(to: point(27, 46), control1: point(-10, 34), control2: point(16, 23))
+        path.addCurve(to: point(50, 61), control1: point(41, 43), control2: point(49, 51))
+        path.closeSubpath()
+        path.move(to: point(124, 88))
+        path.addQuadCurve(to: point(136, 80), control: point(125, 81))
+        path.addCurve(to: point(160, 77), control1: point(140, 68), control2: point(154, 67))
+        path.addCurve(to: point(174, 88), control1: point(167, 75), control2: point(174, 79))
+        path.closeSubpath()
+    }
+    static let stars = Path { path in
+        let lights: [(CGFloat, CGFloat, CGFloat)] = [(165, 43, 8), (35, 93, 6), (223, 34, 4)]
+        for (x, y, radius) in lights {
+            let center = point(x, y)
+            path.move(to: point(x, y - radius))
+            path.addQuadCurve(to: point(x + radius, y), control: center)
+            path.addQuadCurve(to: point(x, y + radius), control: center)
+            path.addQuadCurve(to: point(x - radius, y), control: center)
+            path.addQuadCurve(to: point(x, y - radius), control: center)
+        }
+        path.addEllipse(in: CGRect(x: 116, y: 29, width: 4, height: 4))
+        path.addEllipse(in: CGRect(x: 199.4, y: 84.4, width: 3.2, height: 3.2))
+    }
+
+    static let towers = polygon([
+        (2, 175), (2, 139), (9, 130), (9, 112), (13, 104), (16, 112), (16, 140), (22, 142),
+        (22, 115), (28, 115), (28, 106), (34, 106), (34, 115), (39, 115), (39, 156), (44, 156),
+        (44, 105), (52, 96), (53, 135), (60, 135), (60, 126), (70, 126), (70, 149), (79, 149),
+        (79, 140), (93, 140), (93, 155), (101, 155), (101, 116), (107, 111), (107, 152),
+        (111, 152), (111, 108), (121, 106), (121, 148), (133, 148), (133, 117), (139, 111),
+        (139, 91), (142, 91), (142, 111), (146, 117), (146, 138), (154, 138), (154, 125),
+        (167, 127), (167, 142), (172, 142), (180, 114), (186, 144), (195, 144), (195, 133),
+        (203, 133), (203, 143), (216, 146), (216, 175)
+    ])
+    static let facades = Path { path in
+        path.move(to: point(36, 161))
+        path.addQuadCurve(to: point(34, 136), control: point(32, 152))
+        path.addQuadCurve(to: point(41, 119), control: point(36, 120))
+        path.addLine(to: point(44, 118))
+        path.addQuadCurve(to: point(48, 135), control: point(48, 123))
+        path.addQuadCurve(to: point(45, 162), control: point(48, 147))
+        path.closeSubpath()
+        path.addPath(polygon([(61, 161), (58, 99), (74, 86), (74, 161)]))
+        path.addPath(polygon([(78, 161), (78, 97), (87, 105), (87, 161)]))
+        path.addPath(polygon([(90, 161), (93, 115), (98, 113), (99, 161)]))
+        path.addPath(polygon([(135, 161), (134, 135), (145, 138), (147, 161)]))
+        path.move(to: point(153, 161))
+        path.addLine(to: point(153, 146))
+        path.addQuadCurve(to: point(161, 99), control: point(151, 119))
+        path.addLines([point(161, 99), point(164, 93), point(166, 109), point(170, 114),
+                       point(167, 148), point(167, 162), point(153, 161)])
+        path.closeSubpath()
+        path.move(to: point(179, 161))
+        path.addLine(to: point(179, 151))
+        path.addCurve(to: point(190, 131), control1: point(179, 140), control2: point(183, 133))
+        path.addLine(to: point(190, 161))
+        path.closeSubpath()
+        path.addPath(polygon([(197, 161), (194, 130), (203, 133), (204, 161)]))
+    }
+    static let windows = strokes([(64, 102, 64, 140), (69, 97, 69, 141), (82, 110, 82, 144),
+                                  (161, 113, 158, 135), (163, 117, 160, 140)])
+    static let bay = Path { path in
+        path.move(to: point(0, 155))
+        path.addQuadCurve(to: point(228, 157), control: point(110, 146))
+        path.addLine(to: point(390, 196))
+        path.addLine(to: point(390, 239))
+        path.addLine(to: point(0, 239))
+        path.closeSubpath()
+    }
+    static let reflections = strokes([(72, 158, 135, 158), (100, 164, 150, 164), (60, 170, 131, 170),
+                                      (119, 176, 187, 176), (139, 183, 191, 183)])
+    static let shore = Path { path in
+        path.move(to: point(371, 208))
+        path.addQuadCurve(to: point(103, 184), control: point(171, 154))
+        path.addQuadCurve(to: point(0, 184), control: point(35, 214))
+        path.addLine(to: point(0, 235))
+        path.addLine(to: point(390, 235))
+        path.closeSubpath()
+    }
+
+    static let edge = Path { path in
+        path.move(to: point(0, 17))
+        path.addQuadCurve(to: point(143, 27), control: point(58, 1))
+        path.addQuadCurve(to: point(317, 32), control: point(228, 53))
+        path.addQuadCurve(to: point(413, 32), control: point(406, 11))
+        path.addLine(to: point(413, 59))
+        path.addLine(to: point(0, 59))
+        path.closeSubpath()
+    }
+    static let ledge = Path { path in
+        path.move(to: point(0, 32))
+        path.addQuadCurve(to: point(137, 33), control: point(56, 9))
+        path.addQuadCurve(to: point(308, 39), control: point(218, 57))
+        path.addQuadCurve(to: point(413, 32), control: point(398, 21))
+        path.addLine(to: point(413, 59))
+        path.addLine(to: point(0, 59))
+        path.closeSubpath()
+    }
+    static let trail = Path { path in
+        path.move(to: point(29, 40))
+        path.addQuadCurve(to: point(111, 36), control: point(61, 25))
+        path.addCurve(to: point(246, 53), control1: point(192, 56), control2: point(212, 58))
+    }
+    static let leaves = Path { path in
+        path.move(to: point(2, 37))
+        path.addQuadCurve(to: point(12, 5), control: point(0, 20))
+        path.addQuadCurve(to: point(14, 29), control: point(20, 14))
+        path.addQuadCurve(to: point(36, 11), control: point(26, 9))
+        path.addQuadCurve(to: point(9, 35), control: point(34, 27))
+        path.closeSubpath()
+        path.move(to: point(158, 46))
+        path.addQuadCurve(to: point(157, 23), control: point(152, 32))
+        path.addQuadCurve(to: point(166, 43), control: point(168, 29))
+        path.addQuadCurve(to: point(186, 23), control: point(175, 21))
+        path.addQuadCurve(to: point(165, 47), control: point(186, 39))
+        path.closeSubpath()
+    }
+
+    static let cargo = Path { path in
+        path.move(to: point(4, 8))
+        path.addQuadCurve(to: point(9, 3), control: point(4, 3))
+        path.addLine(to: point(36, 3))
+        path.addQuadCurve(to: point(40, 7), control: point(40, 3))
+        path.addLine(to: point(40, 27))
+        path.addLine(to: point(3, 27))
+        path.closeSubpath()
+    }
+    static let cab = polygon([(39, 11), (48, 11), (57, 22), (57, 28), (39, 28)])
+    static let windshield = polygon([(42, 14), (47, 14), (53, 21), (42, 21)])
+    static let bumper = strokes([(3, 27, 57, 27)])
+    static let wheels = Path { path in
+        path.addEllipse(in: CGRect(x: 8, y: 23, width: 12, height: 12))
+        path.addEllipse(in: CGRect(x: 39, y: 23, width: 12, height: 12))
+    }
+    static let paw = Path { path in
+        path.addEllipse(in: CGRect(x: 17.6, y: 7.6, width: 3.3, height: 4.6))
+        path.addEllipse(in: CGRect(x: 22.9, y: 7.6, width: 3.3, height: 4.6))
+        path.addEllipse(in: CGRect(x: 14.7, y: 11.7, width: 3, height: 4))
+        path.addEllipse(in: CGRect(x: 26.1, y: 11.7, width: 3, height: 4))
+        path.move(to: point(18, 16))
+        path.addCurve(to: point(22, 13), control1: point(20, 14), control2: point(20, 13))
+        path.addCurve(to: point(26, 16), control1: point(24, 13), control2: point(24, 14))
+        path.addCurve(to: point(23.5, 20.5), control1: point(29, 19), control2: point(26, 22))
+        path.addQuadCurve(to: point(20.5, 20.5), control: point(22, 20))
+        path.addCurve(to: point(18, 16), control1: point(17.5, 22), control2: point(15, 19))
+        path.closeSubpath()
     }
 }

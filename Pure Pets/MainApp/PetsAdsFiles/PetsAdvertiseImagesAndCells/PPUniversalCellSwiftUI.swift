@@ -2638,6 +2638,87 @@ private struct PPUniversalServiceNote {
     let reviewAccessibility: String
     let ownerID: String
 
+    private static let formatterLock = NSLock()
+    private static let currencyFormatters: NSCache<NSString, NumberFormatter> = {
+        let cache = NSCache<NSString, NumberFormatter>()
+        cache.countLimit = 24
+        return cache
+    }()
+    private static let decimalFormatters: NSCache<NSString, NumberFormatter> = {
+        let cache = NSCache<NSString, NumberFormatter>()
+        cache.countLimit = 12
+        return cache
+    }()
+
+    private static func formatCurrency(
+        _ number: NSNumber,
+        locale: Locale,
+        currencyCode: String
+    ) -> String? {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        let key = "\(locale.identifier)|\(currencyCode)" as NSString
+        let formatter: NumberFormatter
+        if let cached = currencyFormatters.object(forKey: key) {
+            formatter = cached
+        } else {
+            let created = NumberFormatter()
+            created.locale = locale
+            created.numberStyle = .currency
+            created.currencyCode = currencyCode
+            created.minimumFractionDigits = 2
+            created.maximumFractionDigits = 2
+            currencyFormatters.setObject(created, forKey: key)
+            formatter = created
+        }
+        return formatter.string(from: number)
+    }
+
+    private static func formatDecimal(
+        _ number: NSNumber,
+        locale: Locale,
+        fractionDigits: Int
+    ) -> String? {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        let key = "\(locale.identifier)|\(fractionDigits)" as NSString
+        let formatter: NumberFormatter
+        if let cached = decimalFormatters.object(forKey: key) {
+            formatter = cached
+        } else {
+            let created = NumberFormatter()
+            created.locale = locale
+            created.numberStyle = .decimal
+            created.minimumFractionDigits = fractionDigits
+            created.maximumFractionDigits = fractionDigits
+            decimalFormatters.setObject(created, forKey: key)
+            formatter = created
+        }
+        return formatter.string(from: number)
+    }
+
+    private static func parseDecimal(
+        _ string: String,
+        locale: Locale
+    ) -> Double? {
+        guard !string.isEmpty else { return nil }
+        if let fast = Double(string) { return fast }
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        let key = "\(locale.identifier)|parse" as NSString
+        let formatter: NumberFormatter
+        if let cached = decimalFormatters.object(forKey: key) {
+            formatter = cached
+        } else {
+            let created = NumberFormatter()
+            created.locale = locale
+            created.numberStyle = .decimal
+            decimalFormatters.setObject(created, forKey: key)
+            formatter = created
+        }
+        return formatter.number(from: string)?.doubleValue
+    }
+
     init(model: PPUniversalCardModel, service: ServiceModel?, isRightToLeft: Bool) {
         id = model.id
         let locale = Locale(identifier: isRightToLeft ? "ar_QA" : "en_QA")
@@ -2656,13 +2737,8 @@ private struct PPUniversalServiceNote {
         let currencyCode = Self.currencyCode(service?.currency ?? model.currencyCode)
         if let priceNumber, priceNumber.doubleValue.isFinite, priceNumber.doubleValue >= 0,
            let currencyCode {
-            let formatter = NumberFormatter()
-            formatter.locale = locale
-            formatter.numberStyle = .currency
-            formatter.currencyCode = currencyCode
-            formatter.minimumFractionDigits = 2
-            formatter.maximumFractionDigits = 2
-            price = formatter.string(from: priceNumber) ?? Self.text("service_cell_price_unavailable")
+            price = Self.formatCurrency(priceNumber, locale: locale, currencyCode: currencyCode)
+                ?? Self.text("service_cell_price_unavailable")
         } else {
             let legacyPrice = Self.clean(model.priceText)
             price = priceNumber == nil && !legacyPrice.isEmpty
@@ -2687,15 +2763,8 @@ private struct PPUniversalServiceNote {
         let value = service?.ratingValue?.doubleValue ?? 0
         let count = max(0, service?.reviewCount ?? 0)
         if value.isFinite, (1...5).contains(value), count > 0 {
-            let formatter = NumberFormatter()
-            formatter.locale = locale
-            formatter.numberStyle = .decimal
-            formatter.minimumFractionDigits = 1
-            formatter.maximumFractionDigits = 1
-            let valueText = formatter.string(from: NSNumber(value: value)) ?? ""
-            formatter.minimumFractionDigits = 0
-            formatter.maximumFractionDigits = 0
-            let countText = formatter.string(from: NSNumber(value: count)) ?? ""
+            let valueText = Self.formatDecimal(NSNumber(value: value), locale: locale, fractionDigits: 1) ?? ""
+            let countText = Self.formatDecimal(NSNumber(value: count), locale: locale, fractionDigits: 0) ?? ""
             rating = valueText
             reviews = count == 1 ? Self.text("service_cell_one_review")
                 : String(format: Self.text("service_cell_review_count"), locale: locale, countText)
@@ -2707,16 +2776,11 @@ private struct PPUniversalServiceNote {
             // The public card API can provide a rating without a review count.
             // Preserve that number without inventing an aggregate or claiming
             // that missing metadata means there are no reviews.
-            let formatter = NumberFormatter()
-            formatter.locale = locale
-            formatter.numberStyle = .decimal
             let metadata = Self.clean(model.availability?.metaText)
-            let metadataValue = Double(metadata) ?? formatter.number(from: metadata)?.doubleValue
+            let metadataValue = Self.parseDecimal(metadata, locale: locale)
             if model.availability?.metaSystemImage?.hasPrefix("star") == true,
                let metadataValue, metadataValue.isFinite, (1...5).contains(metadataValue) {
-                formatter.minimumFractionDigits = 1
-                formatter.maximumFractionDigits = 1
-                rating = formatter.string(from: NSNumber(value: metadataValue))
+                rating = Self.formatDecimal(NSNumber(value: metadataValue), locale: locale, fractionDigits: 1)
             } else {
                 rating = nil
             }
@@ -2729,11 +2793,7 @@ private struct PPUniversalServiceNote {
                 reviewAccessibility = details
             }
         } else if count > 0 {
-            let formatter = NumberFormatter()
-            formatter.locale = locale
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 0
-            let countText = formatter.string(from: NSNumber(value: count)) ?? ""
+            let countText = Self.formatDecimal(NSNumber(value: count), locale: locale, fractionDigits: 0) ?? ""
             rating = nil
             reviews = count == 1 ? Self.text("service_cell_one_review")
                 : String(format: Self.text("service_cell_review_count"), locale: locale, countText)
@@ -7896,6 +7956,8 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
     var adaptiveProductMedia = false
     let imageLoader: PPImageLoader?
     @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
+    @Environment(\.homeVerticalScrollActive) private var homeVerticalScrollActive
+    @Environment(\.homeShelfCardOrdinal) private var homeShelfCardOrdinal
     @Environment(\.marketplaceThumbnailSize) private var marketplaceThumbnailSize
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -8044,7 +8106,13 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         )
         let requestChanged = context.coordinator.signature != requestSignature
         let appearanceChanged = context.coordinator.appearance != appearance
-        guard requestChanged || appearanceChanged else { return }
+        let deferOffscreenShelfLoad = isHomeFeedShelf &&
+            homeShelfCardOrdinal >= 4 &&
+            homeVerticalScrollActive &&
+            imageLoader == nil &&
+            imageURL?.isEmpty == false
+        let resumeDeferredLoad = context.coordinator.deferredForVerticalScroll && !deferOffscreenShelfLoad
+        guard requestChanged || appearanceChanged || resumeDeferredLoad else { return }
         if isHomeFeedShelf { container.setNeedsLayout() }
         let resolvedPlaceholder = placeholder ?? UIImage(systemName: placeholderSystemImage)
         if appearanceChanged {
@@ -8067,18 +8135,27 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                 imageView.image = resolvedPlaceholder
             }
         }
-        guard requestChanged else { return }
-        context.coordinator.signature = requestSignature
-        context.coordinator.generation &+= 1
+        guard requestChanged || resumeDeferredLoad else { return }
+        if requestChanged {
+            context.coordinator.signature = requestSignature
+            context.coordinator.generation &+= 1
+            context.coordinator.task?.cancel()
+            context.coordinator.task = nil
+            context.coordinator.imageView = imageView
+            let waitingForProduct = isHomeFeedShelf && adaptiveProductMedia &&
+                imageLoader == nil && imageURL?.isEmpty == false
+            // The reserved canvas is the loading state. A missing-photo glyph
+            // belongs only to a missing URL or a completed failure.
+            imageView.image = waitingForProduct ? nil : resolvedPlaceholder
+            if deferOffscreenShelfLoad {
+                context.coordinator.deferredForVerticalScroll = true
+                return
+            }
+        }
+        context.coordinator.deferredForVerticalScroll = false
         let generation = context.coordinator.generation
-        context.coordinator.task?.cancel()
-        context.coordinator.task = nil
-        context.coordinator.imageView = imageView
         let waitingForProduct = isHomeFeedShelf && adaptiveProductMedia &&
             imageLoader == nil && imageURL?.isEmpty == false
-        // The reserved canvas is the loading state. A missing-photo glyph
-        // belongs only to a missing URL or a completed failure.
-        imageView.image = waitingForProduct ? nil : resolvedPlaceholder
 
         if let imageLoader, !adaptiveProductMedia || imageURL?.isEmpty != false {
             imageLoader(imageView, imageURL, placeholder, container)
@@ -8097,7 +8174,8 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
             coordinator.task = AppRemoteImagePipeline.load(
                 urlString: imageURL,
                 cacheKey: cacheKey,
-                displaySize: targetSize
+                displaySize: targetSize,
+                isPrefetch: isHomeFeedShelf && homeShelfCardOrdinal >= 6
             ) { [weak coordinator] image in
                 guard let coordinator,
                       coordinator.signature == requestSignature,
@@ -8151,6 +8229,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         coordinator.task = nil
         coordinator.signature = nil
         coordinator.appearance = nil
+        coordinator.deferredForVerticalScroll = false
         coordinator.imageView?.adaptiveProductMedia = false
         coordinator.imageView?.adaptivePlaceholder = nil
         coordinator.imageView = nil
@@ -8170,6 +8249,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         }
         var appearance: Appearance?
         var signature: String?
+        var deferredForVerticalScroll = false
         var generation: UInt = 0
         var task: AppRemoteImageTask?
         var placeholder: UIImage?
