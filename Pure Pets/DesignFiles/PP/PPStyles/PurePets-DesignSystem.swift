@@ -1765,3 +1765,48 @@ extension View {
             .contentShape(shape)
     }
 }
+
+/// Passive sheet dismissal, matching PPAuthScaffoldView.navigationBackButton().
+/// The presenter owns any discard prompt, edit state or in-flight lock.
+struct PPSheetBackButton: View {
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Color.ppTextPrimary)
+                .frame(width: 44, height: 44)
+                .ppNavigationControlSurface()
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.45)
+        .accessibilityLabel(Text(NSLocalizedString("Back", comment: "")))
+    }
+}
+
+extension View {
+    /// Keep system navigation titles and trailing actions, with a single leading surface.
+    @ViewBuilder
+    func ppSheetBackToolbar(
+        label: String = NSLocalizedString("Back", comment: ""),
+        visible: Bool = true,
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        let back = PPSheetBackButton(action: action)
+            .accessibilityLabel(Text(label))
+            .disabled(disabled)
+        if #available(iOS 26.0, *) {
+            toolbar {
+                ToolbarItem(placement: .topBarLeading) { if visible { back } }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        } else {
+            toolbar {
+                ToolbarItem(placement: .navigationBarLeading) { if visible { back } }
+            }
+        }
+    }
+}

@@ -7,6 +7,8 @@
 //
 
 import AVKit
+import FirebaseAuth
+import FirebaseFirestore
 import SwiftUI
 import UIKit
 
@@ -1390,6 +1392,108 @@ private final class PPUniversalUIKitReferences {
     weak var tapHaloLayer: CAGradientLayer?
 }
 
+// Feed cards are transient. Remember when a document was checked, never a
+// second copy of its value. Detail-screen writes also update Firestore's local
+// cache, even when no card is mounted to receive favorite notifications.
+@available(iOS 16.0, *)
+@MainActor
+private final class PPFeedFavoriteReads {
+    static let shared = PPFeedFavoriteReads()
+    typealias Reply = (Bool, Bool) -> Void
+    private struct Key: Hashable {
+        let uid: String
+        let collection: String
+        let item: String
+    }
+    private final class Flight {
+        var replies: [Reply] = []
+    }
+    private var checked: [Key: TimeInterval] = [:]
+    private var pending: [Key: Flight] = [:]
+    private var account = PPUniversalCellSwiftUIBridge.favoriteUserID()
+    private var authHandle: AuthStateDidChangeListenerHandle?
+    private let uptime: () -> TimeInterval
+
+    private init(uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.uptime = uptime
+        authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            self?.switchAccount(user?.uid ?? "")
+        }
+        let center = NotificationCenter.default
+        _ = center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) {
+            [weak self] _ in MainActor.assumeIsolated { self?.reset() }
+        }
+        _ = center.addObserver(forName: Notification.Name("PPUniversalFavoriteChanged"), object: nil, queue: .main) {
+            [weak self] note in
+            guard let info = note.userInfo, let uid = info["userID"] as? String,
+                  let collection = info["collection"] as? String, let item = info["itemID"] as? String,
+                  let saved = info["saved"] as? Bool else { return }
+            MainActor.assumeIsolated {
+                guard let self, uid == self.account else { return }
+                let key = Key(uid: uid, collection: collection, item: item)
+                self.checked.removeValue(forKey: key)
+                self.pending.removeValue(forKey: key)?.replies.forEach { $0(true, saved) }
+            }
+        }
+    }
+
+    private func switchAccount(_ uid: String) {
+        guard account != uid else { return }
+        account = uid
+        reset()
+    }
+
+    private func reset() {
+        checked.removeAll()
+        pending.removeAll()
+    }
+
+    func read(itemID: String, collection: String, force: Bool, reply: @escaping Reply) {
+        let uid = PPUniversalCellSwiftUIBridge.favoriteUserID()
+        switchAccount(uid)
+        guard !uid.isEmpty, !itemID.isEmpty, !itemID.contains("/"), !collection.isEmpty,
+              collection != "favoritesAdoptPets" else {
+            // Adoption combines Community and legacy records, not one document.
+            PPUniversalCellSwiftUIBridge.readFavorite(itemID: itemID, collection: collection, completion: reply)
+            return
+        }
+        let key = Key(uid: uid, collection: collection, item: itemID)
+        if !force, let flight = pending[key] {
+            flight.replies.append(reply)
+            return
+        }
+        let flight = Flight()
+        flight.replies = (pending[key]?.replies ?? []) + [reply]
+        pending[key] = flight
+        func finish(_ known: Bool, _ saved: Bool) {
+            guard pending[key] === flight else { return }
+            pending.removeValue(forKey: key)
+            guard uid == PPUniversalCellSwiftUIBridge.favoriteUserID() else { return }
+            flight.replies.forEach { $0(known, saved) }
+        }
+        func refresh() {
+            checked.removeValue(forKey: key)
+            PPUniversalCellSwiftUIBridge.readFavorite(itemID: itemID, collection: collection) { [self] known, saved in
+                guard pending[key] === flight, uid == PPUniversalCellSwiftUIBridge.favoriteUserID() else { return }
+                if known {
+                    if checked.count >= 256 { checked.removeAll(keepingCapacity: true) }
+                    checked[key] = uptime()
+                }
+                finish(known, saved)
+            }
+        }
+        guard !force, let last = checked[key], uptime() - last < 30 else { refresh(); return }
+        Firestore.firestore().collection(kUsersCollection).document(uid).collection(collection).document(itemID)
+            .getDocument(source: .cache) { [self] snapshot, error in
+                DispatchQueue.main.async {
+                    guard self.pending[key] === flight, uid == PPUniversalCellSwiftUIBridge.favoriteUserID() else { return }
+                    guard error == nil, let snapshot else { refresh(); return }
+                    finish(true, snapshot.exists)
+                }
+            }
+    }
+}
+
 @available(iOS 16.0, *)
 @MainActor
 private final class PPUniversalCardStore: ObservableObject {
@@ -1424,7 +1528,13 @@ private final class PPUniversalCardStore: ObservableObject {
     @Published var showsOwnerRow = false
     @Published var isContextFocused = false
     @Published var isSavedForLater = false
-    @Published private(set) var favoriteStatus: Bool?
+    // Retain unknown vs. confirmed negative for reconciliation. Only a saved
+    // heart (including a changed identity) or its removal changes the view.
+    private(set) var favoriteStatus: Bool? {
+        willSet {
+            if favoriteStatus == true || newValue == true { objectWillChange.send() }
+        }
+    }
     @Published private(set) var favoriteBusy = false
     private var favoriteGeneration: UInt = 0
     private var loadedFavoriteIdentity = ""
@@ -1890,23 +2000,29 @@ private final class PPUniversalCardStore: ObservableObject {
 
     var isFavoriteSelected: Bool {
         isFavoritesLibrary || (viewModel == nil && model.favoriteDocumentID == nil
-            ? model.isFavorite : (loadedFavoriteIdentity == favoriteIdentity && favoriteStatus == true))
+            ? model.isFavorite : (favoriteStatus == true && loadedFavoriteIdentity == favoriteIdentity))
     }
 
-    func refreshFavorite(force: Bool = false) {
+    func refreshFavorite(force: Bool = false, feed: Bool = false) {
         guard canShowFavorite, !isFavoritesLibrary, let itemID = favoriteDocumentID, !itemID.isEmpty else { return }
         let identity = favoriteIdentity
-        if !force && loadedFavoriteIdentity == identity { return }
+        if !force && loadedFavoriteIdentity == identity && (!feed || favoriteCollection == "favoritesAdoptPets") { return }
         if loadedFavoriteIdentity != identity {
-            favoriteBusy = false
-            favoriteStatus = nil
+            if favoriteBusy { favoriteBusy = false }
+            if favoriteStatus != nil { favoriteStatus = nil }
         }
         loadedFavoriteIdentity = identity
         favoriteGeneration &+= 1
         let generation = favoriteGeneration
-        PPUniversalCellSwiftUIBridge.readFavorite(itemID: itemID, collection: favoriteCollection) { [weak self] known, saved in
+        let reply: (Bool, Bool) -> Void = { [weak self] known, saved in
             guard let self, self.favoriteGeneration == generation, self.favoriteIdentity == identity else { return }
-            self.favoriteStatus = known ? saved : nil
+            let next: Bool? = known ? saved : nil
+            if self.favoriteStatus != next { self.favoriteStatus = next }
+        }
+        if feed {
+            PPFeedFavoriteReads.shared.read(itemID: itemID, collection: favoriteCollection, force: force, reply: reply)
+        } else {
+            PPUniversalCellSwiftUIBridge.readFavorite(itemID: itemID, collection: favoriteCollection, completion: reply)
         }
     }
 
@@ -1917,7 +2033,9 @@ private final class PPUniversalCardStore: ObservableObject {
               info["itemID"] as? String == favoriteDocumentID,
               let saved = info["saved"] as? Bool else { return }
         favoriteGeneration &+= 1
-        loadedFavoriteIdentity = favoriteIdentity
+        let identity = favoriteIdentity
+        guard loadedFavoriteIdentity != identity || favoriteStatus != saved else { return }
+        loadedFavoriteIdentity = identity
         favoriteStatus = saved
     }
 
@@ -1936,7 +2054,7 @@ private final class PPUniversalCardStore: ObservableObject {
                 guard let self, self.favoriteIdentity == identity else { return }
                 self.favoriteBusy = false
                 if changed {
-                    self.favoriteStatus = saved
+                    if self.favoriteStatus != saved { self.favoriteStatus = saved }
                 } else {
                     self.refreshFavorite(force: true)
                 }
@@ -2229,7 +2347,7 @@ private final class PPUniversalCardStore: ObservableObject {
     func cartVisibilityChanged(_ visible: Bool) {
         cartIsVisible = visible
         // Scrolling cancels feedback. The host still owns a pending write.
-        if !visible && !cartPhase.pending { cartPhase = .idle }
+        if !visible && !cartPhase.pending && cartPhase != .idle { cartPhase = .idle }
     }
 
     func clearConfirmation(_ id: UUID) {
@@ -3254,17 +3372,18 @@ private struct PPUniversalServiceCard: View {
         if isMeasuring {
             Color.clear.frame(width: 44, height: 44)
         } else {
+            let selected = store.isFavoriteSelected
             Button { perform(note) { store.tapFavorite() } } label: {
-                Image(systemName: store.isFavoriteSelected ? "heart.fill" : "heart")
+                Image(systemName: selected ? "heart.fill" : "heart")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(store.isFavoriteSelected ? Color.ppBrandPrimary : Color.ppTextSecondary)
+                    .foregroundStyle(selected ? Color.ppBrandPrimary : Color.ppTextSecondary)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(PPUniversalServicePressStyle())
             .disabled(store.favoriteBusy)
             .accessibilityLabel(PPUniversalCardStore.localized(
-                store.isFavoriteSelected ? "myitems_orion_remove" : "universal_favorite_add",
-                fallback: store.isFavoriteSelected ? "Remove from favorites" : "Add to favorites"))
+                selected ? "myitems_orion_remove" : "universal_favorite_add",
+                fallback: selected ? "Remove from favorites" : "Add to favorites"))
         }
     }
 
@@ -3446,7 +3565,7 @@ private struct PPUniversalServiceEntrance: ViewModifier {
     }
 
     private func settleImmediately() {
-        var transaction = Transaction(animation: nil)
+        var transaction = SwiftUI.Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             isStopped = true
@@ -3484,6 +3603,34 @@ private struct PPUniversalServicePressStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.82 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.988 : 1, anchor: .center)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+// Reuse the four fixed locale and precision combinations on the rendering actor.
+// Fractional amounts keep two digits. Currency order and isolation stay at the call sites.
+@MainActor
+private enum PPUniversalPriceNumber {
+    private static let arabicWhole = make("ar_QA", minimum: 0)
+    private static let arabicFraction = make("ar_QA", minimum: 2)
+    private static let englishWhole = make("en_QA", minimum: 0)
+    private static let englishFraction = make("en_QA", minimum: 2)
+
+    private static func make(_ locale: String, minimum: Int) -> NumberFormatter {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: locale)
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 2
+        formatter.minimumFractionDigits = minimum
+        return formatter
+    }
+
+    static func format(_ value: Decimal, arabic: Bool) -> String {
+        let number = NSDecimalNumber(decimal: value)
+        let whole = number.doubleValue.truncatingRemainder(dividingBy: 1) == 0
+        let formatter = arabic
+            ? (whole ? arabicWhole : arabicFraction)
+            : (whole ? englishWhole : englishFraction)
+        return formatter.string(from: number) ?? number.stringValue
     }
 }
 
@@ -3838,20 +3985,20 @@ private struct PPUniversalCardRenderer: View {
         .onAppear {
             if !isMeasuring {
                 store.cartVisibilityChanged(true)
-                store.refreshFavorite()
+                store.refreshFavorite(feed: isHomeFeedShelf || marketplaceThumbnailSize != nil)
             }
             if !isMeasuring && (store.showsOwnerRow || showsCardIdentityEntry) {
                 fetchOwnerIfNeeded()
             }
         }
         .onChange(of: store.favoriteIdentity) { _ in
-            if !isMeasuring { store.refreshFavorite() }
+            if !isMeasuring { store.refreshFavorite(feed: isHomeFeedShelf || marketplaceThumbnailSize != nil) }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PPUniversalFavoriteChanged"))) { note in
             if !isMeasuring { store.receiveFavoriteChange(note) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            if !isMeasuring { store.refreshFavorite(force: true) }
+            if !isMeasuring { store.refreshFavorite(force: true, feed: isHomeFeedShelf || marketplaceThumbnailSize != nil) }
         }
         .onChange(of: showProductProviders) { enabled in
             guard !isMeasuring, enabled, showsCardIdentityEntry else { return }
@@ -4803,13 +4950,7 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private func discoveryFormattedNumber(_ value: Decimal) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: store.isRightToLeft ? "ar_QA" : "en_QA")
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 2
-        let number = NSDecimalNumber(decimal: value)
-        formatter.minimumFractionDigits = number.doubleValue.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 2
-        return formatter.string(from: number) ?? number.stringValue
+        PPUniversalPriceNumber.format(value, arabic: store.isRightToLeft)
     }
 
     private func discoveryFormattedPrice(_ value: Decimal) -> String {
@@ -5104,7 +5245,7 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var mediaFocusesPetFace: Bool {
-        store.context.isAdvertisement || store.isSuggestionsAd
+        store.context.isAdvertisement || store.isSuggestionsAd || store.context == .adopt
     }
 
     private var emptyMedia: some View {
@@ -6250,15 +6391,16 @@ private struct PPUniversalCardRenderer: View {
                 height: PPUniversalCardMetrics.minimumTouchTarget
             )
         } else {
+            let selected = store.isFavoriteSelected
             Button { store.tapFavorite() } label: {
                 ZStack {
                     PPUniversalCardUtilitySurface(
-                        selected: store.isFavoriteSelected,
+                        selected: selected,
                         tint: primaryActionAccent
                     )
-                    Image(systemName: store.isFavoriteSelected ? "heart.fill" : "heart")
+                    Image(systemName: selected ? "heart.fill" : "heart")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(store.isFavoriteSelected ? primaryActionAccent : Color.ppTextPrimary)
+                        .foregroundStyle(selected ? primaryActionAccent : Color.ppTextPrimary)
                 }
                 .frame(
                     width: PPUniversalCardMetrics.utilityVisualSize,
@@ -6274,8 +6416,8 @@ private struct PPUniversalCardRenderer: View {
             .buttonStyle(PPUniversalScaleButtonStyle())
             .disabled(store.favoriteBusy)
             .accessibilityLabel(PPUniversalCardStore.localized(
-                store.isFavoriteSelected ? "myitems_orion_remove" : "universal_favorite_add",
-                fallback: store.isFavoriteSelected ? "Remove from favorites" : "Add to favorites"))
+                selected ? "myitems_orion_remove" : "universal_favorite_add",
+                fallback: selected ? "Remove from favorites" : "Add to favorites"))
         }
     }
 
@@ -7150,17 +7292,7 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private func formattedNumber(_ value: Decimal) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = Locale(identifier: store.isHomePresentation && store.isRightToLeft ? "ar_QA" : "en_QA")
-        formatter.maximumFractionDigits = 2
-        let decimalNumber = NSDecimalNumber(decimal: value)
-        formatter.minimumFractionDigits =
-            decimalNumber.doubleValue.truncatingRemainder(dividingBy: 1) == 0
-            ? 0
-            : 2
-        return formatter.string(from: decimalNumber) ??
-            decimalNumber.stringValue
+        PPUniversalPriceNumber.format(value, arabic: store.isHomePresentation && store.isRightToLeft)
     }
 
     private var normalizedCurrency: String {
@@ -7948,6 +8080,8 @@ extension EnvironmentValues {
 
 @available(iOS 16.0, *)
 private struct PPUniversalImageRepresentable: UIViewRepresentable {
+    // Rebind the existing UIKit view on sign-in/out even when the URL is unchanged.
+    @ObservedObject private var imageAccount = AppFeedImageScopeObserver.shared
     let references: PPUniversalUIKitReferences
     let signature: String
     // Service artwork's presentation signature includes geometry and theme.
@@ -8101,9 +8235,8 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         } else {
             baseRequestSignature = "\(signature)|\(String(describing: marketplaceThumbnailSize))"
         }
-        // Preserve existing non-Home bindings. A Home cell must rebind if
-        // the account changes even when the displayed URL is unchanged.
-        let requestScope = isHomeFeedShelf ? AppRemoteImagePipeline.bindingScope : nil
+        // Both feeds may keep the same cell and URL across an account change.
+        let requestScope = (isHomeFeedShelf || marketplaceThumbnailSize != nil) ? AppRemoteImagePipeline.bindingScope : nil
         let requestSignature = requestScope.map { "\($0.utf8.count):\($0)|\(baseRequestSignature)" } ?? baseRequestSignature
         let appearance = Coordinator.Appearance(
             signature: signature,
@@ -8146,12 +8279,31 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
             }
         }
         guard requestChanged || resumeDeferredLoad else { return }
+        // A new lazy row can appear during a fling. Resolve the exact variant
+        // before clearing pixels or deferring any cold work until scroll end.
+        let targetSize = isHomeFeedShelf
+            ? CGSize(width: dynamicTypeSize.isAccessibilitySize ? 320 : 240, height: 144)
+            : (marketplaceThumbnailSize ?? container.bounds.size)
         if requestChanged {
             context.coordinator.signature = requestSignature
             context.coordinator.generation &+= 1
             context.coordinator.task?.cancel()
             context.coordinator.task = nil
             context.coordinator.imageView = imageView
+        }
+        if let requestScope, imageLoader == nil,
+           let warm = AppRemoteImagePipeline.cachedThumbnail(urlString: imageURL, displaySize: targetSize),
+           requestScope == AppRemoteImagePipeline.bindingScope {
+            context.coordinator.deferredForVerticalScroll = false
+            if adaptiveProductMedia { imageView.adaptivePlaceholder = nil }
+            UIView.performWithoutAnimation {
+                if imageView.image !== warm { imageView.image = warm }
+                if let background = context.coordinator.backgroundImageView,
+                   !background.isHidden, background.image !== warm { background.image = warm }
+            }
+            return
+        }
+        if requestChanged {
             let waitingForProduct = isHomeFeedShelf && adaptiveProductMedia &&
                 imageLoader == nil && imageURL?.isEmpty == false
             // The reserved canvas is the loading state. A missing-photo glyph
@@ -8176,11 +8328,6 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
 
         if let imageURL, !imageURL.isEmpty {
             let coordinator = context.coordinator
-            // A representable's first update can precede UIKit layout.
-            // Use bounded, stable Home thumbnail variants even in that case.
-            let targetSize = isHomeFeedShelf
-                ? CGSize(width: dynamicTypeSize.isAccessibilitySize ? 320 : 240, height: 144)
-                : (marketplaceThumbnailSize ?? container.bounds.size)
             coordinator.task = AppRemoteImagePipeline.load(
                 urlString: imageURL,
                 cacheKey: cacheKey,
@@ -9452,6 +9599,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         guard bridgeViewModel != nil else {
             return
         }
+        bridgeViewModel?.refreshLocalizedContent()
         configureStore()
     }
 
@@ -9638,16 +9786,18 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
                 }
             }
         )
-        observers.append(
-            center.addObserver(
-                forName: Notification.Name("PPLanguageDidChangeNotification"),
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                self?.refreshThemeAppearance()
-                self?.reconfigureIfNeeded()
-            }
-        )
+        for name in ["LanguageDidChangeNotification", "PPLanguageDidChangeNotification"] {
+            observers.append(
+                center.addObserver(
+                    forName: Notification.Name(name),
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    self?.refreshThemeAppearance()
+                    self?.reconfigureIfNeeded()
+                }
+            )
+        }
     }
 }
 

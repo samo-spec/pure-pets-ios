@@ -243,15 +243,109 @@ PPPetCareHelperInline BOOL PPPetCareMedicinePurchaseEligible(VetMedicineModel *m
         && PPPetCareMedicineItemIdentifier(medicine).length > 0 && isfinite(medicine.price);
 }
 
+PPPetCareHelperInline BOOL PPPetCareTextContainsArabicScript(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 0x0600 && ch <= 0x06FF) ||
+            (ch >= 0x0750 && ch <= 0x077F) ||
+            (ch >= 0x08A0 && ch <= 0x08FF) ||
+            (ch >= 0xFB50 && ch <= 0xFDFF) ||
+            (ch >= 0xFE70 && ch <= 0xFEFF)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+PPPetCareHelperInline BOOL PPPetCareTextContainsLatinLetters(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+PPPetCareHelperInline NSString *PPPetCareLocalizedMedicineCategory(VetMedicineModel *medicine)
+{
+    if (![medicine isKindOfClass:VetMedicineModel.class]) return @"";
+    NSString *catID = [PPPetCareSafeString(medicine.accessoryCategoryID)
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *rawCat = [PPPetCareSafeString(medicine.category)
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSArray<NSString *> *candidates = catID.length > 0 && rawCat.length > 0
+        ? @[catID, rawCat]
+        : (catID.length > 0 ? @[catID] : (rawCat.length > 0 ? @[rawCat] : @[]));
+
+    for (NSString *candidate in candidates) {
+        for (MainKindsModel *kind in MainKindsArrayManager.shared.MainKindsArray ?: @[]) {
+            PPAccessoryCategoryModel *catModel = [kind accessoryCategoryForID:candidate];
+            NSString *display = [PPPetCareSafeString([catModel displayName])
+                stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (display.length > 0) {
+                BOOL hasAr = PPPetCareTextContainsArabicScript(display);
+                BOOL hasEn = PPPetCareTextContainsLatinLetters(display);
+                if ((Language.isRTL && hasAr) || (!Language.isRTL && !hasAr && hasEn)) {
+                    return display;
+                }
+            }
+        }
+    }
+
+    if (rawCat.length > 0 && ![rawCat containsString:@"_"]) {
+        BOOL hasAr = PPPetCareTextContainsArabicScript(rawCat);
+        BOOL hasEn = PPPetCareTextContainsLatinLetters(rawCat);
+        if ((Language.isRTL && hasAr) || (!Language.isRTL && !hasAr && hasEn)) {
+            return rawCat;
+        }
+    }
+    return @"";
+}
+
 // Only the listing supplies these names. A selected browsing filter cannot
 // establish which animals the seller has listed for a medicine.
 PPPetCareHelperInline NSArray<NSString *> *PPPetCareListedSpecies(VetMedicineModel *medicine)
 {
     NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
+    NSArray<MainKindsModel *> *catalogKinds = MainKindsArrayManager.shared.MainKindsArray ?: @[];
     for (id value in medicine.animalTypes) {
-        NSString *name = [PPPetCareSafeString(value)
+        NSString *raw = [PPPetCareSafeString(value)
             stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (name.length > 0) { [names addObject:name]; }
+        if (raw.length == 0) continue;
+
+        NSString *resolved = nil;
+        NSInteger numericID = [raw integerValue];
+        if (numericID > 0) {
+            MainKindsModel *byID = [MainKindsModel mainKindModelForID:numericID];
+            resolved = Language.isRTL ? PPPetCareSafeString(byID.KindNameAr) : PPPetCareSafeString(byID.KindNameEn);
+        }
+        if (resolved.length == 0) {
+            NSString *lower = raw.lowercaseString;
+            for (MainKindsModel *kind in catalogKinds) {
+                NSString *ar = PPPetCareSafeString(kind.KindNameAr);
+                NSString *en = PPPetCareSafeString(kind.KindNameEn);
+                if ((ar.length > 0 && [ar.lowercaseString isEqualToString:lower]) ||
+                    (en.length > 0 && [en.lowercaseString isEqualToString:lower])) {
+                    resolved = Language.isRTL ? ar : en;
+                    break;
+                }
+            }
+        }
+        if (resolved.length == 0) {
+            BOOL hasAr = PPPetCareTextContainsArabicScript(raw);
+            BOOL hasEn = PPPetCareTextContainsLatinLetters(raw);
+            if ((Language.isRTL && hasAr) || (!Language.isRTL && !hasAr && hasEn)) {
+                resolved = raw;
+            }
+        }
+        if (resolved.length > 0) {
+            [names addObject:resolved];
+        }
     }
     return names.array;
 }
@@ -281,9 +375,11 @@ PPPetCareHelperInline CartItem * _Nullable PPPetCareCartItemForMedicine(VetMedic
 
     CartItem *item = [[CartItem alloc] init];
     item.itemID = itemID;
-    item.name = PPPetCareSafeString(medicine.title).length > 0
-        ? PPPetCareSafeString(medicine.title)
-        : PPPetCareLocalized(@"pet_care_medicine_untitled", @"Medicine");
+    item.nameAr = PPPetCareSafeString(medicine.titleAr);
+    item.nameEn = PPPetCareSafeString(medicine.titleEn);
+    if (item.nameAr.length == 0 && item.nameEn.length == 0) {
+        item.name = PPPetCareSafeString(medicine.title);
+    }
     item.quantity = MAX(quantity, 0);
     item.stockQuantity = MAX(medicine.stockQuantity, 0);
     item.price = MAX(medicine.price, 0.0);

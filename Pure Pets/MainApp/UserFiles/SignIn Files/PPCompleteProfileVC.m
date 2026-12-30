@@ -143,11 +143,10 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.tableView.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
     [PPAuthScaffoldView applyNavigationTitleTypographyToBar:self.navigationController.navigationBar];
 
-    UIButton *cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [cancelButton setTitle:kLang(@"Cancel") forState:UIControlStateNormal];
-    cancelButton.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    self.navigationController.navigationBar.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    UIButton *cancelButton = [PPAuthScaffoldView navigationBackButton];
+    cancelButton.accessibilityLabel = kLang(@"Cancel");
     [cancelButton addTarget:self action:@selector(pp_cancelTapped) forControlEvents:UIControlEventTouchUpInside];
-    [PPAuthScaffoldView applyNavigationButtonStyleToButton:cancelButton];
     self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:cancelButton];
 
     UISearchController *searchController = [[UISearchController alloc] initWithSearchResultsController:nil];

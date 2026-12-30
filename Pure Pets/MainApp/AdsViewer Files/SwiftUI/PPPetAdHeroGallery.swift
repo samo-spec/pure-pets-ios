@@ -657,7 +657,7 @@ private struct PPPetAdHeroImageView: View {
     }
 
     private func rendered(_ image: UIImage) -> some View {
-        PPPetAdTopAnchoredFillImage(image: image)
+        PPPetAdTopAnchoredFillImage(image: image, verticalAnchor: 0.42, ignoresTopSafeArea: true)
             .scaleEffect(
                 reduceMotion ? 1 : interactionState.heroScale,
                 anchor: .top
@@ -736,10 +736,14 @@ private struct PPPetAdHeroImageView: View {
 
 final class PPPetFaceFocusDetector {
     static let shared = PPPetFaceFocusDetector()
-    private var cache = NSCache<UIImage, NSValue>()
+    private let cache = NSCache<UIImage, NSValue>()
 
     private init() {
-        cache.countLimit = 60
+        cache.countLimit = 120
+    }
+
+    func cachedFocusPoint(for image: UIImage) -> CGPoint? {
+        cache.object(forKey: image)?.cgPointValue
     }
 
     func detectFocusPoint(for image: UIImage, completion: @escaping (CGPoint) -> Void) {
@@ -749,31 +753,50 @@ final class PPPetFaceFocusDetector {
         }
 
         guard let cgImage = image.cgImage else {
-            completion(CGPoint(x: 0.5, y: 0.38))
+            completion(CGPoint(x: 0.5, y: 0.5))
             return
         }
 
+        let orientation = Self.cgImageOrientation(for: image.imageOrientation)
+
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var detectedPoint: CGPoint?
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
 
-            // Attempt animal body detection (iOS 15+)
+            // 1. Animal detection (dogs & cats) — target face/eyes/mouth center rather than top of ears.
             if #available(iOS 15.0, *) {
                 let animalRequest = VNRecognizeAnimalsRequest()
-                let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
                 try? handler.perform([animalRequest])
 
-                if let topObservation = animalRequest.results?.first {
-                    let box = topObservation.boundingBox
-                    // Vision uses bottom-left origin; convert to top-left for UIKit
-                    let focusY = 1.0 - (box.origin.y + box.size.height * 0.75)
+                if let observations = animalRequest.results, !observations.isEmpty {
+                    let primary = observations.max { lhs, rhs in
+                        (lhs.boundingBox.width * lhs.boundingBox.height) < (rhs.boundingBox.width * rhs.boundingBox.height)
+                    } ?? observations[0]
+                    let box = primary.boundingBox
+                    // Vision uses bottom-left origin; 0.58 up the animal box frames eyes, nose, and mouth cleanly.
+                    let focusY = 1.0 - (box.origin.y + box.size.height * 0.58)
                     detectedPoint = CGPoint(x: box.midX, y: focusY)
                 }
             }
 
-            // Fallback: human face detection (iOS 11+)
+            // 2. Attention-based saliency fallback (birds, rabbits, reptiles, close-ups).
+            if detectedPoint == nil {
+                let saliencyRequest = VNGenerateAttentionBasedSaliencyImageRequest()
+                try? handler.perform([saliencyRequest])
+
+                if let salientObjects = saliencyRequest.results?.first?.salientObjects, !salientObjects.isEmpty {
+                    let primary = salientObjects.max { lhs, rhs in
+                        (lhs.boundingBox.width * lhs.boundingBox.height) < (rhs.boundingBox.width * rhs.boundingBox.height)
+                    } ?? salientObjects[0]
+                    let box = primary.boundingBox
+                    let focusY = 1.0 - (box.origin.y + box.size.height * 0.55)
+                    detectedPoint = CGPoint(x: box.midX, y: focusY)
+                }
+            }
+
+            // 3. Human face fallback.
             if detectedPoint == nil {
                 let faceRequest = VNDetectFaceRectanglesRequest()
-                let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
                 try? handler.perform([faceRequest])
 
                 if let topFace = faceRequest.results?.first {
@@ -783,8 +806,7 @@ final class PPPetFaceFocusDetector {
                 }
             }
 
-            // Default: upper-third sweet spot
-            let finalPoint = detectedPoint ?? CGPoint(x: 0.5, y: 0.38)
+            let finalPoint = detectedPoint ?? CGPoint(x: 0.5, y: 0.5)
             self?.cache.setObject(NSValue(cgPoint: finalPoint), forKey: image)
 
             DispatchQueue.main.async {
@@ -792,14 +814,61 @@ final class PPPetFaceFocusDetector {
             }
         }
     }
+
+    private static func cgImageOrientation(for orientation: UIImage.Orientation) -> CGImagePropertyOrientation {
+        switch orientation {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
+        }
+    }
 }
 
 struct PPPetAdTopAnchoredFillImage: View {
     let image: UIImage
-    @State private var focusPoint = CGPoint(x: 0.5, y: 0.38)
+    let verticalAnchor: CGFloat
+    let ignoresTopSafeArea: Bool
+    @State private var focusPoint: CGPoint
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(
+        image: UIImage,
+        verticalAnchor: CGFloat = 0.5,
+        ignoresTopSafeArea: Bool = false
+    ) {
+        self.image = image
+        self.verticalAnchor = verticalAnchor
+        self.ignoresTopSafeArea = ignoresTopSafeArea
+        _focusPoint = State(
+            initialValue: PPPetFaceFocusDetector.shared.cachedFocusPoint(for: image) ?? CGPoint(x: 0.5, y: 0.5)
+        )
+    }
+
     var body: some View {
+        Group {
+            if ignoresTopSafeArea {
+                framedImage.ignoresSafeArea(edges: .top)
+            } else {
+                framedImage
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .onAppear {
+            refreshFocus(for: image)
+        }
+        .onChange(of: ObjectIdentifier(image)) { _ in
+            refreshFocus(for: image)
+        }
+    }
+
+    private var framedImage: some View {
         GeometryReader { proxy in
             let imageSize = image.size
             let widthScale = proxy.size.width / max(imageSize.width, 1)
@@ -808,15 +877,12 @@ struct PPPetAdTopAnchoredFillImage: View {
             let renderedW = imageSize.width * scale
             let renderedH = imageSize.height * scale
 
-            // Where the detected focus sits in rendered-pixel space
-            let focalX = renderedW * focusPoint.x
-            let focalY = renderedH * focusPoint.y
+            let focalX = renderedW * min(max(focusPoint.x, 0), 1)
+            let focalY = renderedH * min(max(focusPoint.y, 0), 1)
 
-            // Desired: place that focal point at the viewport's visual center
-            let rawOffsetX = (proxy.size.width / 2) - focalX
-            let rawOffsetY = (proxy.size.height * 0.40) - focalY
+            let rawOffsetX = (proxy.size.width * 0.5) - focalX
+            let rawOffsetY = (proxy.size.height * verticalAnchor) - focalY
 
-            // Clamp so the image always fully covers the viewport
             let clampedX = min(0, max(proxy.size.width - renderedW, rawOffsetX))
             let clampedY = min(0, max(proxy.size.height - renderedH, rawOffsetY))
 
@@ -825,17 +891,21 @@ struct PPPetAdTopAnchoredFillImage: View {
                 .frame(width: renderedW, height: renderedH)
                 .offset(x: clampedX, y: clampedY)
         }
-        .ignoresSafeArea(edges: .top)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .onAppear {
-            PPPetFaceFocusDetector.shared.detectFocusPoint(for: image) { point in
-                if reduceMotion {
+    }
+
+    private func refreshFocus(for targetImage: UIImage) {
+        if let cached = PPPetFaceFocusDetector.shared.cachedFocusPoint(for: targetImage) {
+            focusPoint = cached
+            return
+        }
+        let targetID = ObjectIdentifier(targetImage)
+        PPPetFaceFocusDetector.shared.detectFocusPoint(for: targetImage) { point in
+            guard ObjectIdentifier(self.image) == targetID else { return }
+            if reduceMotion {
+                self.focusPoint = point
+            } else {
+                withAnimation(.easeOut(duration: 0.22)) {
                     self.focusPoint = point
-                } else {
-                    withAnimation(.easeOut(duration: 0.28)) {
-                        self.focusPoint = point
-                    }
                 }
             }
         }

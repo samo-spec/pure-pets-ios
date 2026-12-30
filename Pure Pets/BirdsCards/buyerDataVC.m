@@ -7,6 +7,7 @@
 //
 
 #import "buyerDataVC.h"
+#import "PPAuthScaffoldView.h"
 #import "AppDelegate.h"
 #import "BKCircularLoadingButton.h"
 #import "FileUploadManager.h"
@@ -175,22 +176,19 @@ UIBarButtonItem *addbuttonBuyer;
     _topTitle.font = [GM MidFontWithSize:17];
     [_topView addSubview:_topTitle];
 
-    _closeBtnIB = [UIButton buttonWithType:UIButtonTypeSystem];
-    _closeBtnIB.translatesAutoresizingMaskIntoConstraints = NO;
-    [_closeBtnIB setImage:[UIImage systemImageNamed:@"multiply"] forState:UIControlStateNormal];
-    [_closeBtnIB setTintColor:[UIColor whiteColor]];
+    self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    _closeBtnIB = [PPAuthScaffoldView navigationBackButton];
+    _closeBtnIB.hidden = self.navigationController && !self.navigationController.navigationBarHidden;
     [_closeBtnIB addTarget:self action:@selector(closeBTN:) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:_closeBtnIB];
 
     [NSLayoutConstraint activateConstraints:@[
         [_topTitle.centerXAnchor constraintEqualToAnchor:_topView.centerXAnchor],
-        [_topTitle.bottomAnchor constraintEqualToAnchor:_topView.bottomAnchor constant:-8],
-        [_topTitle.leadingAnchor constraintGreaterThanOrEqualToAnchor:_topView.leadingAnchor constant:50],
-        [_topTitle.trailingAnchor constraintLessThanOrEqualToAnchor:_topView.trailingAnchor constant:-50],
+        [_topTitle.centerYAnchor constraintEqualToAnchor:_topView.centerYAnchor],
+        [_topTitle.leadingAnchor constraintGreaterThanOrEqualToAnchor:_topView.leadingAnchor constant:68],
+        [_topTitle.trailingAnchor constraintLessThanOrEqualToAnchor:_topView.trailingAnchor constant:-68],
         [_closeBtnIB.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
         [_closeBtnIB.centerYAnchor constraintEqualToAnchor:_topTitle.centerYAnchor],
-        [_closeBtnIB.widthAnchor constraintEqualToConstant:30],
-        [_closeBtnIB.heightAnchor constraintEqualToConstant:30],
     ]];
 }
 
@@ -1077,9 +1075,8 @@ commitEditingStyle:(UITableViewCellEditingStyle)editingStyle
 
     //[self setTopGard:_topView];
 
-    UIButton *closeBtn = [self pp_ButtonWithSystemName:@"xmark" action:@selector(closeForm:)];
-    UIBarButtonItem *closebutton = [[UIBarButtonItem alloc] initWithCustomView:closeBtn];
-    self.navigationItem.leftBarButtonItem = closebutton;
+    self.navigationController.navigationBar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView sheetBackItemWithTarget:self action:@selector(closeBTN:)];
 
     UIButton *savBtn = [PPButtonHelper pp_buttonWithTitle:kLang(@"save") font:[GM fontWithSize:17] imageName:@"" target:self config:[UIButtonConfiguration tintedButtonConfiguration] action:@selector(saveForm:)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:savBtn];

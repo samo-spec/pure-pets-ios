@@ -27,8 +27,8 @@ class MarketplaceOmegaScroll(unittest.TestCase):
 
     def test_media_configuration_and_masks_are_guarded(self):
         self.assertIn("guard lastMaskGeometry != geometry else { return }", CARD)
-        self.assertIn("guard requestChanged || appearanceChanged else { return }", CARD)
-        self.assertIn("guard requestChanged else { return }", CARD)
+        self.assertIn("guard requestChanged || appearanceChanged || resumeDeferredLoad else { return }", CARD)
+        self.assertIn("guard requestChanged || resumeDeferredLoad else { return }", CARD)
         self.assertIn("coordinator.appearance = nil", CARD)
         self.assertIn("marketplaceThumbnailSize != nil", CARD)
         self.assertIn("if animated && !UIAccessibility.isReduceMotionEnabled", CARD)
@@ -51,7 +51,9 @@ class MarketplaceOmegaScroll(unittest.TestCase):
         self.assertIn("self.prefetchFailures[key] = Date()", part)
         self.assertIn("now.timeIntervalSince($0.value) < 15", part)
         self.assertIn("self.prefetchOrder.count > 256", part)
-        self.assertIn("record.ordinal + $0 * prefetchDirection", part)
+        self.assertIn("record.ordinal + offset * prefetchDirection", part)
+        self.assertIn("PPMarketplaceCompatibilityCard.imageSize(for: layout)", part)
+        self.assertIn("prefetchScope != scope", part)
         self.assertIn("previousDirection != prefetchDirection || jump", part)
         self.assertIn("didReceiveMemoryWarningNotification", STORE)
 
@@ -75,6 +77,9 @@ class MarketplaceOmegaScroll(unittest.TestCase):
         self.assertIn("guard !cancelled, !finished else", PIPELINE)
         self.assertIn("guard request.finish() else", PIPELINE)
         self.assertIn("request.install(download)", PIPELINE)
+        self.assertIn("owner.acceptsDownload && PPImageIdentity.scope == scope", PIPELINE)
+        self.assertIn("owner.install(download)", PIPELINE)
+        self.assertIn("options.append(.asyncCacheTypeCheck)", PIPELINE)
         self.assertIn("PPImageIdentity.scope == scope", PIPELINE)
 
     def test_complete_merge_policy_example(self):

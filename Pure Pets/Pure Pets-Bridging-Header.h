@@ -1,7 +1,10 @@
 #import <UIKit/UIKit.h>
 #import "Language.h"
+#import "PPAuthScaffoldView.h"
 #import "EnumValues.h"
 #import "CartItem.h"
+// Use the order request currency for amounts shown before the server returns an order.
+FOUNDATION_EXPORT NSString * _Nonnull PPOrderResolvedCurrencyCode(void);
 #import "CartManager.h"
 #import "PetAd.h"
 #import "PetAccessory.h"

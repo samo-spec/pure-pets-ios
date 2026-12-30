@@ -1147,10 +1147,12 @@ struct AdoptPetRemoteImageView: View {
     var body: some View {
         Group {
             if let loadedImage {
-                Image(uiImage: loadedImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .accessibilityHidden(true)
+                PPPetAdTopAnchoredFillImage(
+                    image: loadedImage,
+                    verticalAnchor: 0.5,
+                    ignoresTopSafeArea: false
+                )
+                .accessibilityHidden(true)
             } else if didFailToLoad || url == nil {
                 if didFailToLoad && allowsRetry {
                     retryView

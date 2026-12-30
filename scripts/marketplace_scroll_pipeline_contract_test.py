@@ -8,7 +8,14 @@ card=(r/'MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI
 assert '@StateObject private var seamDriver' not in screen
 assert 'PPMarketplaceSeamLifetime' in screen
 assert 'discoveryFittingHeight(' not in screen
-assert 'cachedColumns' in screen and 'ObjectIdentifier' in screen
+# A replacement that retains a model ID must still invalidate the columns.
+assert 'didSet { recordsRevision = UUID() }' in store
+assert 'revision: store.recordsRevision' in screen
+assert 'if geometryKey == key, cachedRevision == revision { return cachedColumns }' in screen
+assert screen.index('cachedRevision == revision') < screen.index('let incomingIDs = records.map')
+assert 'recordObjects' not in screen
+assert 'bridge.hydrateProviderIdentities(' not in store
+assert bridge.count('[self hydrateProviderIdentitiesForItems:self.viewModel.items') == 2
 assert 'marketplaceThumbnailSize' in screen and 'marketplaceThumbnailSize' in card
 assert 'prefetchMarketplaceImages' in store and 'cancelMarketplacePrefetch' in store
 assert 'isHomeFeedShelf || marketplaceThumbnailSize != nil' in card

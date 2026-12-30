@@ -6,6 +6,7 @@
 //
 
 #import "NewCageVC.h"
+#import "PPAuthScaffoldView.h"
 #import "AppDelegate.h"
 #import "eggDatesCell.h"
 @import Firebase;
@@ -146,17 +147,8 @@
                                backgroundColor:AppPrimaryClr
                                      textColor:AppForgroundColr
                                         action:@selector(click:)];
-    self.closeBTN = [self headerButtonWithTitle:kLang(@"cancel")
-                                backgroundColor:AppBackgroundClrDarker
-                                      textColor:AppPrimaryClrDarker
-                                         action:@selector(dismissBTN:)];
-    UIButtonConfiguration *config;
-    if (@available(iOS 26.0, *)) {
-        config = [UIButtonConfiguration glassButtonConfiguration];
-    } else {
-        config = [UIButtonConfiguration filledButtonConfiguration];
-    }
-    self.closeBTN.configuration = config;
+    self.closeBTN = [PPAuthScaffoldView navigationBackButton];
+    [self.closeBTN addTarget:self action:@selector(dismissBTN:) forControlEvents:UIControlEventTouchUpInside];
     self.scrollView = [[UIScrollView alloc] initWithFrame:CGRectZero];
     self.scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     self.scrollView.alwaysBounceVertical = YES;
@@ -210,8 +202,6 @@
         self.RingID = [[UITextField alloc] initWithFrame:CGRectZero];
         self.tempSaveBTN = [UIButton buttonWithType:UIButtonTypeSystem];
         self.DNAImageViw = [[UIImageView alloc] initWithFrame:CGRectZero];
-        self.closeBTN.backgroundColor = AppForgroundColr;
-
     }
 
     [self.view addSubview:self.scrollView];
@@ -248,6 +238,7 @@
     self.headerView.translatesAutoresizingMaskIntoConstraints = NO;
     self.headerTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
+    self.headerView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [self.headerView addSubview:self.saveBTN];
     [self.headerView addSubview:self.closeBTN];
     [self.headerView addSubview:self.headerTitleLabel];
@@ -255,18 +246,16 @@
     [NSLayoutConstraint activateConstraints:@[
         [self.headerView.heightAnchor constraintEqualToConstant:56.0],
 
-        [self.saveBTN.leadingAnchor constraintEqualToAnchor:self.headerView.leadingAnchor],
+        [self.saveBTN.trailingAnchor constraintEqualToAnchor:self.headerView.trailingAnchor],
         [self.saveBTN.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
         [self.saveBTN.heightAnchor constraintGreaterThanOrEqualToConstant:44.0],
         [self.saveBTN.widthAnchor constraintGreaterThanOrEqualToConstant:72.0],
 
-        [self.closeBTN.trailingAnchor constraintEqualToAnchor:self.headerView.trailingAnchor],
+        [self.closeBTN.leadingAnchor constraintEqualToAnchor:self.headerView.leadingAnchor],
         [self.closeBTN.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.closeBTN.heightAnchor constraintGreaterThanOrEqualToConstant:44.0],
-        [self.closeBTN.widthAnchor constraintGreaterThanOrEqualToConstant:72.0],
 
-        [self.headerTitleLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.saveBTN.trailingAnchor constant:12.0],
-        [self.headerTitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.closeBTN.leadingAnchor constant:-12.0],
+        [self.headerTitleLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.closeBTN.trailingAnchor constant:12.0],
+        [self.headerTitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.saveBTN.leadingAnchor constant:-12.0],
         [self.headerTitleLabel.centerXAnchor constraintEqualToAnchor:self.headerView.centerXAnchor],
         [self.headerTitleLabel.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor]
     ]];

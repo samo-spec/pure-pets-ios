@@ -8013,3 +8013,7 @@
 "checkout_user_choose_another" = "Choose another method";
 "checkout_review_fee_change" = "Previous delivery fee %@. New delivery fee %@.";
 "cart_review_remaining_total" = "Total after removal";
+
+"partner_shop_checking" = "Checking store availability…";
+"partner_shop_closed" = "This store isn’t accepting orders right now.";
+"partner_shop_offline" = "Couldn’t check store availability. Check your connection and try again.";

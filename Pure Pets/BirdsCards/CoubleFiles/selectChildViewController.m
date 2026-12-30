@@ -6,6 +6,7 @@
 //
 
 #import "selectChildViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "AppDelegate.h"
 #import "JGProgressHUD.h"
 #import "ImageModel.h"
@@ -91,10 +92,9 @@ UITextFieldDelegate,PPChildCellDelegate
         self.headerCountLabel.textColor = AppSecondaryTextClr;
         self.headerCountLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
-        UIButton *closeBtn = [PPButtonHelper buttonWithSystemName:@"multiply"
-                                                           target:self
-                                                           action:@selector(onDissmiss)];
-        closeBtn.translatesAutoresizingMaskIntoConstraints = NO;
+        self.headerCntainer.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+        UIButton *closeBtn = [PPAuthScaffoldView navigationBackButton];
+        [closeBtn addTarget:self action:@selector(onDissmiss) forControlEvents:UIControlEventTouchUpInside];
 
         self.cageImageView = [[UIImageView alloc] initWithImage:PPImage(@"love-birdsCus.fill")];
         self.cageImageView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -123,7 +123,7 @@ UITextFieldDelegate,PPChildCellDelegate
             [self.headerCntainer.heightAnchor constraintEqualToConstant:60],
 
             [self.cageImageView.centerYAnchor constraintEqualToAnchor:self.headerCntainer.centerYAnchor constant:-5],
-            [self.cageImageView.leadingAnchor constraintEqualToAnchor:self.headerCntainer.leadingAnchor constant:12],
+            [self.cageImageView.leadingAnchor constraintEqualToAnchor:closeBtn.trailingAnchor constant:12],
             [self.cageImageView.heightAnchor constraintEqualToConstant:34],
             [self.cageImageView.widthAnchor constraintEqualToConstant:34],
 
@@ -131,9 +131,7 @@ UITextFieldDelegate,PPChildCellDelegate
             [topRow.leadingAnchor constraintEqualToAnchor:self.cageImageView.trailingAnchor constant:12],
             [topRow.trailingAnchor constraintEqualToAnchor:self.headerCntainer.trailingAnchor constant:-12],
 
-            [closeBtn.widthAnchor constraintEqualToConstant:44],
-            [closeBtn.heightAnchor constraintEqualToConstant:44],
-            [closeBtn.trailingAnchor constraintEqualToAnchor:self.headerCntainer.trailingAnchor constant:-12],
+            [closeBtn.leadingAnchor constraintEqualToAnchor:self.headerCntainer.leadingAnchor constant:12],
             [closeBtn.centerYAnchor constraintEqualToAnchor:self.headerCntainer.centerYAnchor],
         ]];
 

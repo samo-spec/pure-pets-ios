@@ -130,14 +130,9 @@ struct PPServiceViewerMedia: View {
         pages(full: false)
             .sheet(isPresented: $viewing) {
                 VStack(spacing: 0) {
-                    Button { viewing = false } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .accessibilityLabel(PPServiceViewerL10n.text("ppsvc_close"))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    PPSheetBackButton { viewing = false }
+                        .accessibilityLabel(PPServiceViewerL10n.text("ppsvc_close"))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, PPSpace.base)
                     .padding(.top, PPSpace.sm)
                     pages(full: true)
@@ -656,22 +651,17 @@ struct PPServiceViewerReviewComposer: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: PPSpace.base) {
+                PPSheetBackButton {
+                    commentFocused = false
+                    onClose()
+                }
+                .disabled(store.isSubmittingReview)
+                .accessibilityLabel(PPServiceViewerL10n.text("Close"))
                 Text(PPServiceViewerL10n.text(titleKey))
                     .font(PPAccessoryTypography.title)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                    commentFocused = false
-                    onClose()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .disabled(store.isSubmittingReview)
-                .accessibilityLabel(PPServiceViewerL10n.text("Close"))
             }
             .padding(.horizontal, PPSpace.lg)
             .padding(.top, PPSpace.md)

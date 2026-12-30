@@ -360,6 +360,8 @@ struct PPStickerPickerSheet: View {
 
     private var header: some View {
         HStack(spacing: PPSpace.sm) {
+            PPSheetBackButton { dismiss() }
+                .accessibilityLabel(Text(localized("cancel")))
             VStack(alignment: .leading, spacing: 2.0) {
                 Text(localized("chat_stickers_title"))
                     .font(.ppBeirutiBold(size: 22, relativeTo: .title3))
@@ -383,17 +385,6 @@ struct PPStickerPickerSheet: View {
             }
             .buttonStyle(PPStickerIconButtonStyle(reduceMotion: reduceMotion))
             .accessibilityLabel(Text(localized("chat_stickers_retry")))
-
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13.0, weight: .bold))
-                    .frame(width: 36.0, height: 36.0)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PPStickerIconButtonStyle(reduceMotion: reduceMotion))
-            .accessibilityLabel(Text(localized("cancel")))
         }
         .padding(.horizontal, PPSpace.lg)
         .padding(.top, PPSpace.lg)
@@ -742,6 +733,9 @@ struct PPMessageStickerStage: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
+            PPSheetBackButton { dismiss() }
+                .disabled(isSending || didSend)
+                .accessibilityLabel(copy("Close"))
             VStack(alignment: .leading, spacing: 3) {
                 Text(copy("chat_stickers_title"))
                     .font(.ppBeirutiBold(size: 26, relativeTo: .title2))
@@ -775,17 +769,6 @@ struct PPMessageStickerStage: View {
             .disabled(store.isRefreshing || isSending || didSend)
             .accessibilityLabel(copy("chat_stickers_retry"))
             .accessibilityIdentifier("pp.sticker.refresh")
-
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .frame(width: 42, height: 42)
-                    .background(Color.ppSurface, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PPStickerGalleryPressStyle())
-            .disabled(isSending || didSend)
-            .accessibilityLabel(copy("Close"))
         }
         .foregroundStyle(Color.ppTextPrimary)
         .padding(.horizontal, 20)

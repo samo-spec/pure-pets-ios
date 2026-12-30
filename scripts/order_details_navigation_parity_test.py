@@ -69,7 +69,10 @@ class OrderDetailsNavigationParity(unittest.TestCase):
 
     def test_address_buttons_preserve_save_and_close(self):
         nav = section(read("UserFiles/Adressess/AddressFormVC.m"), "- (UIButton *)pp_semiSquareSaveNavButtonWithTitle:", "- (void)pp_handleLeadingAction")
-        for token in ("applyNavigationButtonStyleToButton:button", "applyNavigationButtonStyleToButton:leadingBtn", "standaloneNavigationItemWithButton:leadingBtn", "standaloneNavigationItemWithButton:sav", "@selector(saveButtonPressed:)", "@selector(pp_handleLeadingAction)", '@"xmark"', '@"chevron.right"', '@"chevron.left"', "pp_setSavingState:self.isSaving"):
+        for token in ("applyNavigationButtonStyleToButton:button", "[PPAuthScaffoldView navigationBackButton]",
+                      "standaloneNavigationItemWithButton:leadingBtn", "standaloneNavigationItemWithButton:sav",
+                      "self.navigationItem.leftBarButtonItem = self.leadingBarButtonItem", 'kLang(@"Cancel")',
+                      "@selector(saveButtonPressed:)", "@selector(pp_handleLeadingAction)", "pp_setSavingState:self.isSaving"):
             self.assertIn(token, nav)
         self.assertNotIn("glassButtonConfiguration", nav)
 
@@ -81,8 +84,46 @@ class OrderDetailsNavigationParity(unittest.TestCase):
 
     def test_checkout_preserves_header_and_back(self):
         nav = section(read("PAYMENTS/PPPaymentsFiles/PPSelectPaymentVC.m"), "- (void)pp_applyPaymentHeroNavBar\n{", "- (CGFloat)pp_paymentSectionHeightForKind:")
-        for token in ("applyNavigationButtonStyleToButton:self.heroBackButton", "@selector(onBack)", "paymentSelection.back", "navTitleSubtitleStack", "heroBackButton.leadingAnchor", '@"chevron.right"', '@"chevron.left"'):
+        for token in ("self.heroBackButton = [PPAuthScaffoldView navigationBackButton]", "@selector(onBack)",
+                      "paymentSelection.back", "navTitleSubtitleStack", "heroBackButton.leadingAnchor"):
             self.assertIn(token, nav)
+
+    def test_shared_sheet_button_preserves_payment_style_and_direction(self):
+        source = read("UserFiles/SignIn Files/PPAuthScaffoldView.m")
+        button = section(source, "+ (UIButton *)navigationBackButton", "+ (UIBarButtonItem *)sheetBackItemWithTarget:")
+        for token in ("applyNavigationButtonStyleToButton:button", 'kLang(@"Back")',
+                      "Language.semanticAttributeForCurrentLanguage", 'Language.isRTL ? @"chevron.right" : @"chevron.left"'):
+            self.assertIn(token, button)
+        style = section(source, "+ (void)applyNavigationButtonStyleToButton:", "+ (UIButton *)navigationBackButton")
+        for token in ("controlSize = 44.0", "cornerRadius = 13.0", "configurationWithPointSize:17.0",
+                      "UIImageSymbolWeightBold", "UIColor.ppSurfaceElevated", "UIColor.ppSurfaceBorder"):
+            self.assertIn(token, style)
+        item = section(source, "+ (UIBarButtonItem *)sheetBackItemWithTarget:", "+ (UIButton *)installSheetBackButtonInView:")
+        for token in ("[self navigationBackButton]", "addTarget:target action:action", "standaloneNavigationItemWithButton:button"):
+            self.assertIn(token, item)
+        bare = section(source, "+ (UIButton *)installSheetBackButtonInView:", "+ (UIBarButtonItem *)standaloneNavigationItemWithButton:")
+        for token in ("[self navigationBackButton]", "addTarget:target action:action", "view.safeAreaLayoutGuide", "safe.leadingAnchor"):
+            self.assertIn(token, bare)
+        design = read("../DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift")
+        swift = section(design, "struct PPSheetBackButton: View", "func ppSheetBackToolbar(")
+        for token in ('"chevron.backward"', "size: 17, weight: .bold", "width: 44, height: 44",
+                      ".ppNavigationControlSurface()", 'NSLocalizedString("Back"', "Button(action: action)"):
+            self.assertIn(token, swift)
+
+    def test_cart_and_checkout_sheets_keep_existing_exit_actions(self):
+        cart = read("PAYMENTS/CartAndOrdersFiles/CartViewController.m")
+        self.assertIn("leftBarButtonItem = [PPAuthScaffoldView sheetBackItemWithTarget:self action:@selector(doneTapped)]", cart)
+        summary = read("../DesignFiles/PP/PPNAV/PPContextAwareCheckoutView.swift")
+        self.assertIn("closeButton = PPAuthScaffoldView.navigationBackButton()", summary)
+        self.assertIn("closeButton.addTarget(self, action: #selector(closeSheet)", summary)
+        self.assertIn("headerStack.addArrangedSubview(closeButton)", summary)
+        self.assertIn("headerStack.addArrangedSubview(headerTitleLabel)", summary)
+        checkout = read("PAYMENTS/PPPaymentsFiles/PPSelectPaymentVC.m")
+        self.assertIn("UIButton *close = [PPAuthScaffoldView navigationBackButton]", checkout)
+        self.assertIn("initWithArrangedSubviews:@[cancelButton, titleLabel]", checkout)
+        methods = read("PAYMENTS/PPPaymentsFiles/PPSelectPaymentVC+Helper.m")
+        self.assertIn("initWithArrangedSubviews:@[close, title]", methods)
+        self.assertIn("[close addTarget:self action:@selector(closeList)", methods)
 
 if __name__ == "__main__":
     unittest.main()

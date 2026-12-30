@@ -430,7 +430,7 @@ static BOOL PPHomePromoApplyResolvedAction(PPHomePromoCarouselCard *card,
     card.primaryButtonTapAction = card.cardTapAction;
     card.primaryButtonTapValue = card.cardTapValue;
     card.hidePrimaryButton = !supported ||
-        (card.localizedPrimaryButtonTitle.length == 0);
+        (card.primaryButtonTitleEn.length == 0 && card.primaryButtonTitleAr.length == 0);
     card.secondaryButtonTapAction = PPBannerOnTapOpenUrl;
     card.secondaryButtonTapValue = @"";
     card.hideSecondaryButton = YES;
@@ -450,7 +450,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     PPHomePromoCarouselCard *card = [PPHomePromoCarouselCard new];
     card.cardID = PPHomePromoSafeString(rawCard[@"id"]);
     card.visible = YES;
-    card.sortOrder = MAX(0, [rawCard[@"position"] integerValue]);
+    card.sortOrder = MAX(0, PPHomePromoIntegerValue(rawCard[@"position"], 0));
     card.badgeTextEn = PPHomePromoLocalizedContentValue(content, @"en", @"eyebrow");
     card.badgeTextAr = PPHomePromoLocalizedContentValue(content, @"ar", @"eyebrow");
     card.titleTextEn = titleEn;
@@ -466,7 +466,8 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
         card.characterImageURL = [NSURL URLWithString:imageURLString];
     }
 
-    NSTimeInterval autoAdvance = [surface[@"autoAdvanceSeconds"] doubleValue];
+    id interval = surface[@"autoAdvanceSeconds"];
+    NSTimeInterval autoAdvance = [interval respondsToSelector:@selector(doubleValue)] ? [interval doubleValue] : 0.0;
     card.autoScrollInterval = MAX(2.0, autoAdvance > 0.0 ? autoAdvance : 6.0);
     PPHomePromoApplyResolvedAction(card,
                                    PPHomePromoDictionaryValue(rawCard[@"action"]));
@@ -477,6 +478,8 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 @property (nonatomic, strong, nullable) NSURLSessionDataTask *contentTask;
 @property (nonatomic, assign) NSUInteger requestGeneration;
 @property (nonatomic, assign) BOOL requestInFlight;
+@property (nonatomic, assign) BOOL hasLoadedProjection;
+@property (nonatomic, assign) NSUInteger deliveryEpoch;
 @property (nonatomic, assign) NSTimeInterval retryNotBefore;
 @property (nonatomic, assign) NSTimeInterval lastSuccessfulFetchAt;
 @property (nonatomic, copy) NSString *identityKey;
@@ -545,6 +548,8 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     [self.pendingCompletions removeAllObjects];
     self.retryNotBefore = 0.0;
     self.etag = nil;
+    self.deliveryEpoch += 1;
+    self.hasLoadedProjection = NO;
     self.cards = @[];
     self.identityKey = currentIdentityKey;
 
@@ -558,6 +563,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 
 - (void)recordSuccessfulFetch
 {
+    self.hasLoadedProjection = YES;
     self.lastSuccessfulFetchAt = NSDate.date.timeIntervalSince1970;
     self.retryNotBefore = 0.0;
     NSString *successKey = PPHomePromoScopedDefaultsKey(
@@ -735,8 +741,22 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
                       completionHandler:^(NSData * _Nullable data,
                                           NSURLResponse * _Nullable response,
                                           NSError * _Nullable error) {
-                __strong typeof(weakSelf) taskSelf = weakSelf;
+                // NSURLSession already owns a background completion queue. Only
+                // project immutable response data here. State stays on main.
+                NSHTTPURLResponse *httpResponse = [response isKindOfClass:NSHTTPURLResponse.class]
+                    ? (NSHTTPURLResponse *)response : nil;
+                NSInteger statusCode = httpResponse.statusCode;
+                NSString *responseETag = [httpResponse valueForHTTPHeaderField:@"ETag"];
+                NSError *jsonError = nil;
+                NSArray<PPHomePromoCarouselCard *> *projectedCards = nil;
+                if (!error && statusCode >= 200 && statusCode < 300 && data.length > 0) {
+                    id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
+                    if ([object isKindOfClass:NSDictionary.class]) {
+                        projectedCards = [weakSelf cardsFromRemotePayload:object];
+                    }
+                }
                 dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) taskSelf = weakSelf;
                     if (!taskSelf || generation != taskSelf.requestGeneration) {
                         return;
                     }
@@ -756,17 +776,8 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
                         return;
                     }
 
-                    NSHTTPURLResponse *httpResponse =
-                        [response isKindOfClass:NSHTTPURLResponse.class]
-                            ? (NSHTTPURLResponse *)response
-                            : nil;
-                    NSInteger statusCode = httpResponse.statusCode;
-                    NSString *responseETag =
-                        [httpResponse valueForHTTPHeaderField:@"ETag"];
-                    if (responseETag.length > 0) {
-                        taskSelf.etag = responseETag;
-                    }
                     if (statusCode == 304) {
+                        if (responseETag.length > 0) taskSelf.etag = responseETag;
                         if (completion) {
                             completion(taskSelf.cards ?: @[], nil);
                         }
@@ -793,13 +804,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
                         return;
                     }
 
-                    NSError *jsonError = nil;
-                    id object = data.length > 0
-                        ? [NSJSONSerialization JSONObjectWithData:data
-                                                           options:0
-                                                             error:&jsonError]
-                        : nil;
-                    if (![object isKindOfClass:NSDictionary.class]) {
+                    if (!projectedCards) {
                         if (completion) {
                             completion(nil,
                                        [PPFirebaseSessionBridge
@@ -809,8 +814,10 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
                         return;
                     }
 
+                    // Never revalidate a failed response or an older payload.
+                    taskSelf.etag = responseETag.length > 0 ? responseETag : nil;
                     if (completion) {
-                        completion([taskSelf cardsFromRemotePayload:object], nil);
+                        completion(projectedCards, nil);
                     }
                 });
             }];
@@ -828,35 +835,32 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     // one identity-scoped in-flight/freshness/backoff owner. Manual
     // fetchOnceWithCompletion: remains the explicit retry path.
     [self synchronizeIdentityContext];
-    self.cards = [self loadCardsFromCache];
+    // The manager is the only writer. An empty result is a valid projection.
+    if (!self.hasLoadedProjection) {
+        self.cards = [self loadCardsFromCache];
+        self.hasLoadedProjection = YES;
+    }
     NSArray<PPHomePromoCarouselCard *> *cachedCards = self.cards;
 
+    // A queued cache hit belongs to this account and listening lifetime.
+    // Starting the network revalidation must not invalidate that cache hit.
+    NSString *identity = self.identityKey;
+    NSUInteger epoch = self.deliveryEpoch;
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     BOOL hasFreshProjection = self.lastSuccessfulFetchAt > 0.0 &&
         now - self.lastSuccessfulFetchAt < kPPHomePromoCarouselFreshInterval;
-    if (hasFreshProjection) {
-        if (completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(cachedCards ?: @[], nil);
-            });
-        }
-        return;
-    }
-
-    if (cachedCards.count > 0 && completion) {
+    BOOL coolingDown = !hasFreshProjection && self.retryNotBefore > now;
+    if (completion && (hasFreshProjection || cachedCards.count > 0 || coolingDown)) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(cachedCards, nil);
+            if (epoch != self.deliveryEpoch || ![identity isEqualToString:PPHomePromoIdentityKey()]) return;
+            if (hasFreshProjection || cachedCards.count > 0) completion(cachedCards ?: @[], nil);
+            // A callback can synchronously stop listening or switch accounts.
+            if (coolingDown && epoch == self.deliveryEpoch && [identity isEqualToString:PPHomePromoIdentityKey()]) {
+                completion(nil, PPHomePromoCooldownError());
+            }
         });
     }
-
-    if (self.retryNotBefore > now) {
-        if (completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, PPHomePromoCooldownError());
-            });
-        }
-        return;
-    }
+    if (hasFreshProjection || coolingDown) return;
 
     [self enqueueCompletion:completion];
     if (self.requestInFlight) {
@@ -921,6 +925,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 
 - (void)stopListening
 {
+    self.deliveryEpoch += 1;
     self.requestGeneration += 1;
     [self.contentTask cancel];
     self.contentTask = nil;

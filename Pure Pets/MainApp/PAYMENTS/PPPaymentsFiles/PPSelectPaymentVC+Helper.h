@@ -1,6 +1,7 @@
 #import "PPSelectPaymentVC.h"
 #import "PPPaymentFormViewController.h"
 #import "PPPaymentMethodCell.h"
+#import "PPDesignTokens.h"
  
 
 NS_ASSUME_NONNULL_BEGIN
@@ -9,6 +10,13 @@ NS_ASSUME_NONNULL_BEGIN
 @class UserPaymentInstrumentManager;
 @class PaymentMethod;
 @class PPPaymentSectionHeaderView;
+
+// Measurement, collection rows and supplementary views use the same column.
+static const CGFloat PPPaymentColumnMaxWidth = 680.0;
+
+NS_INLINE CGFloat PPPaymentColumnInset(CGFloat width) {
+    return MAX(PPScreenMargin, (width - PPPaymentColumnMaxWidth) / 2.0);
+}
 
 @interface PPSelectPaymentVC ()
 

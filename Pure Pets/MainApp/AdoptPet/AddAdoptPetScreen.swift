@@ -3547,13 +3547,8 @@ private struct AdoptSpeciesPickerSheet: View {
             }
             .navigationTitle(PPAdoptLang("adopt_form_select_species"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                    .font(AdoptFont.medium(15))
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }
@@ -3642,13 +3637,8 @@ private struct AdoptBreedPickerSheet: View {
             }
             .navigationTitle(PPAdoptLang("adopt_form_select_breed"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                    .font(AdoptFont.medium(15))
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }
@@ -3728,13 +3718,8 @@ private struct AdoptGenderPickerSheet: View {
             .padding(20)
             .navigationTitle(PPAdoptLang("adopt_form_select_gender"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                    .font(AdoptFont.medium(15))
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }
@@ -3824,13 +3809,8 @@ private struct AdoptCityPickerSheet: View {
             }
             .navigationTitle(PPAdoptLang("adopt_form_select_city"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                    .font(AdoptFont.medium(15))
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }
@@ -3929,13 +3909,8 @@ private struct AdoptAreaPickerSheet: View {
             }
             .navigationTitle(cityName.isEmpty ? PPAdoptLang("adopt_form_select_area") : "\(PPAdoptLang("adopt_form_select_area")) (\(cityName))")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                    .font(AdoptFont.medium(15))
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }

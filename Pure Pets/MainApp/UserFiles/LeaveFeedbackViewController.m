@@ -1,6 +1,7 @@
 //  LeaveFeedbackViewController.m
 //  Pure Pets — native, optional exit feedback.
 #import "LeaveFeedbackViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "PPFormEngine.h"
 #import "PPDesignTokens.h"
 #import <Pure_Pets-Swift.h>
@@ -286,28 +287,10 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 }
 
 - (UIButton *)pp_cancelButton {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-    UIImage *closeSymbol = [UIImage systemImageNamed:@"xmark"
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold]];
-    config.image = [closeSymbol imageFlippedForRightToLeftLayoutDirection];
-    config.imagePlacement = NSDirectionalRectEdgeLeading;
-    config.imagePadding = PPSpaceXS;
-    config.attributedTitle = [[NSAttributedString alloc] initWithString:kLang(@"logout_stay_signed_in")
-        attributes:@{NSFontAttributeName:PPExitFont(15, UIFontTextStyleBody, YES)}];
-    config.baseForegroundColor = UIColor.ppAccentText;
-    config.background.backgroundColor = UIColor.clearColor;
-    config.background.strokeColor = UIColor.clearColor;
-    config.background.strokeWidth = 0.0;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceXS, 0, PPSpaceXS, 0);
-    config.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
-    config.titleLineBreakMode = NSLineBreakByWordWrapping;
-    button.configuration = config;
-    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    UIButton *button = [PPAuthScaffoldView navigationBackButton];
     button.accessibilityIdentifier = @"logout.cancel";
     button.accessibilityLabel = kLang(@"logout_stay_signed_in");
     button.accessibilityHint = kLang(@"logout_cancel_hint");
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin].active = YES;
     [button addTarget:self action:@selector(cancelTapped) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }

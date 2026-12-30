@@ -534,7 +534,7 @@ static PPUniversalCellViewModel *PPSavedForLaterViewModelForItem(CartItem *item,
     PPUniversalCellViewModel *viewModel = [[PPUniversalCellViewModel alloc] initWithModel:item
                                                                                    context:PPCellForSavedForLater];
     viewModel.ModelID = item.itemID ?: @"";
-    viewModel.title = item.name ?: @"";
+    viewModel.title = item.name.length > 0 ? item.name : kLang(@"cart_cell_unnamed_item");
     viewModel.subtitle = @"";
     viewModel.imageURL = item.imageURL ?: @"";
     viewModel.imageSize = CGSizeMake(1.0, 1.0);
@@ -1147,8 +1147,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     self.tableView.allowsSelection = NO;
     self.tableView.estimatedRowHeight = 136;
     [self.tableView registerClass:PPCartTableCell.class forCellReuseIdentifier:kPPCartTableCellIdentifier];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:kLang(@"Done")
-        style:UIBarButtonItemStyleDone target:self action:@selector(doneTapped)];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView sheetBackItemWithTarget:self action:@selector(doneTapped)];
 }
 
 - (void)viewWillLayoutSubviews
@@ -1234,6 +1233,7 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     nav.navigationBar.tintColor = UIColor.ppAccentText;
     nav.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    nav.navigationBar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     BOOL large = expanded || UIContentSizeCategoryIsAccessibilityCategory(owner.traitCollection.preferredContentSizeCategory);
     nav.sheetPresentationController.detents = large ? @[UISheetPresentationControllerDetent.largeDetent]
         : @[UISheetPresentationControllerDetent.mediumDetent, UISheetPresentationControllerDetent.largeDetent];
@@ -1462,6 +1462,14 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
                                              selector:@selector(pp_handleCartStoreBranchChangedNotification:)
                                                  name:kCartStoreBranchChangedNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_handleCartLanguageDidChangeNotification:)
+                                                 name:@"LanguageDidChangeNotification"
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_handleCartLanguageDidChangeNotification:)
+                                                 name:PPLanguageDidChangeNotification
+                                               object:nil];
     
     // Initial UI
     [self setupFormFooterFrom:@"LOAD"];
@@ -1485,6 +1493,20 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
             [self.cartTableView beginUpdates];
             [self.cartTableView endUpdates];
         }];
+    });
+}
+
+- (void)pp_handleCartLanguageDidChangeNotification:(NSNotification *)notification
+{
+    (void)notification;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.isViewLoaded) return;
+        self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+        self.cartTableView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+        [[CartManager sharedManager] refreshCartStockAvailabilityIfNeededWithCompletion:nil];
+        [self setupFormFooterFrom:@"LANG"];
+        [self updateViewFromSync];
+        [self pp_updateSavedForLaterFooter];
     });
 }
 
@@ -2165,7 +2187,11 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
     if (!item) return nil;
     CartItem *copy = [[CartItem alloc] init];
     copy.itemID = item.itemID ?: @"";
-    copy.name = item.name ?: @"";
+    copy.nameAr = item.nameAr;
+    copy.nameEn = item.nameEn;
+    if (copy.nameAr.length == 0 && copy.nameEn.length == 0 && item.name.length > 0) {
+        copy.name = item.name;
+    }
     copy.quantity = item.quantity;
     copy.price = item.price;
     copy.originalPrice = item.originalPrice;
@@ -2563,10 +2589,15 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
         intro.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceSM, 20, PPSpaceSM, 20);
         self.cartHeading = PPCartStack(@[intro], UILayoutConstraintAxisVertical, PPSpaceXS);
     }
-    self.branchText.text = branch;
+    if (![self.branchText.text isEqualToString:branch]) {
+        self.branchText.text = branch;
+    }
     if (!branch.length) [self.storeLine removeFromSuperview];
     else if (!self.storeLine.superview) [self.shoppingMetadata insertArrangedSubview:self.storeLine atIndex:0];
-    self.countText.text = [NSString stringWithFormat:kLang(@"cart_items_count"), (long)summary.totalQuantity];
+    NSString *updatedCount = [NSString stringWithFormat:kLang(@"cart_items_count"), (long)summary.totalQuantity];
+    if (![self.countText.text isEqualToString:updatedCount]) {
+        self.countText.text = updatedCount;
+    }
     self.shoppingMetadata.hidden = summary.uniqueItems == 0;
     [self pp_sizeBranchBannerForWidth:CGRectGetWidth(self.cartTableView.bounds)];
 }
@@ -2574,16 +2605,36 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
 - (void)pp_sizeBranchBannerForWidth:(CGFloat)tableWidth
 {
     if (!self.cartHeading || tableWidth <= 0) return;
-    BOOL stack = tableWidth < 330 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ||
-        self.branchText.intrinsicContentSize.width + self.countText.intrinsicContentSize.width > tableWidth - 80;
-    self.shoppingMetadata.axis = stack ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
-    self.shoppingMetadata.alignment = stack ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
-    if (self.branchBannerView) {
-        if (self.branchBannerView.superview != self.cartHeading) [self.cartHeading addArrangedSubview:self.branchBannerView];
-        [self.branchBannerView prepareForAvailableWidth:tableWidth];
-    }
-    self.headingWidth = tableWidth;
-    PPCartSizeTableAccessory(self.cartTableView, self.cartHeading, YES);
+    // Measure unwrapped text widths instead of intrinsicContentSize, which for
+    // multi-line UILabels inside a stretched UIStackView reflects the laid-out
+    // width and causes shoppingMetadata.axis to oscillate between horizontal
+    // and vertical whenever the quantity label updates.
+    CGFloat branchWidth = self.branchText.text.length > 0
+        ? ceil([self.branchText sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width) + 18.0 + PPSpaceXS
+        : 0.0;
+    CGFloat countWidth = self.countText.text.length > 0
+        ? ceil([self.countText sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width)
+        : 0.0;
+    CGFloat availableWidth = MAX(0.0, tableWidth - 40.0);
+    BOOL stack = tableWidth < 330 ||
+        UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ||
+        (branchWidth > 0.0 && (branchWidth + PPSpaceSM + countWidth > availableWidth));
+    UILayoutConstraintAxis targetAxis = stack ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    UIStackViewAlignment targetAlignment = stack ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    [UIView performWithoutAnimation:^{
+        if (self.shoppingMetadata.axis != targetAxis) {
+            self.shoppingMetadata.axis = targetAxis;
+        }
+        if (self.shoppingMetadata.alignment != targetAlignment) {
+            self.shoppingMetadata.alignment = targetAlignment;
+        }
+        if (self.branchBannerView) {
+            if (self.branchBannerView.superview != self.cartHeading) [self.cartHeading addArrangedSubview:self.branchBannerView];
+            [self.branchBannerView prepareForAvailableWidth:tableWidth];
+        }
+        self.headingWidth = tableWidth;
+        PPCartSizeTableAccessory(self.cartTableView, self.cartHeading, YES);
+    }];
 }
 
 - (CartItem *)pp_firstLineOverAvailableQuantity
@@ -3392,7 +3443,11 @@ static void PPCartSizeTableAccessory(UITableView *table, UIView *view, BOOL head
 {
     CartItem *copy = [[CartItem alloc] init];
     copy.itemID = item.itemID ?: @"";
-    copy.name = item.name ?: @"";
+    copy.nameAr = item.nameAr;
+    copy.nameEn = item.nameEn;
+    if (copy.nameAr.length == 0 && copy.nameEn.length == 0 && item.name.length > 0) {
+        copy.name = item.name;
+    }
     copy.quantity = MAX(1, item.quantity);
     copy.stockQuantity = item.stockQuantity;
     copy.price = item.price;

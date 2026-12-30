@@ -52,19 +52,46 @@ final class PPProviderCompaniesStore: ObservableObject {
         case failed
     }
 
-    // Index the catalog once per load, independently of keystrokes and favorites.
-    private(set) var availableBrowseKinds = Set<Int>()
-    @Published private(set) var records: [PPProviderStorefrontProviderRecord] = [] {
-        didSet {
-            var kinds = Set<Int>()
-            for record in records {
-                for item in record.items where !item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    kinds.insert(item.petMainCategoryID)
-                }
-            }
-            availableBrowseKinds = kinds
-        }
+    // Index the catalog once per load or language change.
+    private var indexedKinds = Set<Int>()
+    private var indexedLanguage: String?
+    var availableBrowseKinds: Set<Int> {
+        ensureBrowseIndex(for: Language.currentLanguageCode())
+        return indexedKinds
     }
+    private struct DirectoryFilter: Equatable {
+        let query: String
+        let category: Int?
+        let mode: DiscoveryMode
+        let locale: String
+        let language: String?
+    }
+    private var cachedDirectory: (filter: DirectoryFilter, results: [PPProviderStorefrontProviderRecord])?
+    private var categoriesByRow: [Set<Int>] = []
+    @Published private(set) var records: [PPProviderStorefrontProviderRecord] = [] {
+        didSet { rebuildBrowseIndex(for: Language.currentLanguageCode()) }
+    }
+
+    private func ensureBrowseIndex(for language: String?) {
+        if indexedLanguage != language { rebuildBrowseIndex(for: language) }
+    }
+
+    private func rebuildBrowseIndex(for language: String?) {
+        // The ObjC name getter selects the localized string, which can be blank.
+        indexedLanguage = language
+        cachedDirectory = nil
+        var kinds = Set<Int>()
+        categoriesByRow = records.map { record in
+            var rowKinds = Set<Int>()
+            for item in record.items where !item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                rowKinds.insert(item.petMainCategoryID)
+            }
+            kinds.formUnion(rowKinds)
+            return rowKinds
+        }
+        indexedKinds = kinds
+    }
+
     @Published var searchQuery = ""
     @Published var discoveryMode: DiscoveryMode = .recommended
     @Published var selectedBrowseCategoryID: Int?
@@ -89,31 +116,25 @@ final class PPProviderCompaniesStore: ObservableObject {
     }
 
     var visibleRecords: [PPProviderStorefrontProviderRecord] {
-        var candidates = records
-        let query = normalized(searchQuery)
-        if !query.isEmpty {
-            candidates = candidates.filter { record in
-                [record.displayName, record.aboutText, record.cityText]
-                    .map(normalized)
-                    .contains { $0.contains(query) }
-            }
-        }
+        let filter = DirectoryFilter(query: normalized(searchQuery), category: selectedBrowseCategoryID,
+                                     mode: discoveryMode, locale: Locale.current.identifier,
+                                     language: Language.currentLanguageCode())
+        ensureBrowseIndex(for: filter.language)
+        if let cachedDirectory, cachedDirectory.filter == filter { return cachedDirectory.results }
 
-        if let selectedBrowseCategoryID {
-            let categoryIDs = browseCategoryIDs(for: selectedBrowseCategoryID)
-            candidates = candidates.filter { record in
-                record.items.contains { item in
-                    categoryIDs.contains(item.petMainCategoryID) &&
-                    !item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                }
-            }
-        }
-
-        if discoveryMode == .featured {
-            candidates = candidates.filter(\.verified)
-        }
-
-        return candidates.sorted(by: isOrderedBefore)
+        let kinds = selectedBrowseCategoryID.map { browseCategoryIDs(for: $0) }
+        let results = records.indices.compactMap { index -> PPProviderStorefrontProviderRecord? in
+            let record = records[index]
+            if filter.mode == .featured && !record.verified { return nil }
+            if let kinds, categoriesByRow[index].isDisjoint(with: kinds) { return nil }
+            if !filter.query.isEmpty,
+               ![record.displayName, record.aboutText, record.cityText].contains(where: {
+                   normalized($0).contains(filter.query)
+               }) { return nil }
+            return record
+        }.sorted(by: isOrderedBefore)
+        cachedDirectory = (filter, results)
+        return results
     }
 
     var hasActiveFilter: Bool {
@@ -1018,9 +1039,10 @@ private struct PPProviderCompanySwiftUICard: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (isCompact ? 1 : 3))
             }
 
-            if !isCompact && !dynamicTypeSize.isAccessibilitySize && !previewItems.isEmpty {
+            let previews = isCompact || dynamicTypeSize.isAccessibilitySize ? [] : previewItems
+            if !previews.isEmpty {
                 HStack(alignment: .top, spacing: 8) {
-                        ForEach(previewItems, id: \.accessoryID) { item in
+                        ForEach(previews, id: \.accessoryID) { item in
                             VStack(alignment: .leading, spacing: 4) {
                                 ZStack(alignment: .topLeading) {
                                     artwork(item.imageURLsArray.first ?? "", width: nil, height: 92)
@@ -1043,7 +1065,7 @@ private struct PPProviderCompanySwiftUICard: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(PPProviderStorefrontL10n.text("provider_atlas_catalog_preview"))
-                .accessibilityValue(previewItems.map { $0.name }.joined(separator: ", "))
+                .accessibilityValue(previews.map { $0.name }.joined(separator: ", "))
             } else if !isCompact && !dynamicTypeSize.isAccessibilitySize && !record.coverURLString.isEmpty {
                 artwork(record.coverURLString, width: nil, height: 108)
                     .accessibilityHidden(true)
@@ -1137,6 +1159,8 @@ public final class PPProviderCompaniesViewController: UIViewController {
 
     private let store = PPProviderCompaniesStore()
     private var hostingController: UIHostingController<AnyView>?
+    private var hostedLanguage: String?
+    private var requestedCategory: String?
     private var inheritedNavigationBarHidden: Bool?
     private var inheritedInteractivePopGestureEnabled: Bool?
 
@@ -1191,7 +1215,9 @@ public final class PPProviderCompaniesViewController: UIViewController {
             gesture.isEnabled = true
         }
         navigationItem.title = store.categoryTitle
-        hostingController?.rootView = rootView()
+        if hostedLanguage != (Language.currentLanguageCode() ?? "ar") {
+            hostingController?.rootView = rootView()
+        }
     }
 
     public override func viewWillDisappear(_ animated: Bool) {
@@ -1220,12 +1246,14 @@ public final class PPProviderCompaniesViewController: UIViewController {
             categorySubtitleKey: selectedProviderCategorySubtitleKey
         )
         navigationItem.title = store.categoryTitle
-        guard isViewLoaded else { return }
+        guard isViewLoaded, requestedCategory != store.categoryIdentifier else { return }
+        requestedCategory = store.categoryIdentifier
         store.load()
     }
 
     private func rootView() -> AnyView {
         let languageCode = Language.currentLanguageCode() ?? "ar"
+        hostedLanguage = languageCode
         return AnyView(
             PPProviderCompaniesScreen(
                 store: store,

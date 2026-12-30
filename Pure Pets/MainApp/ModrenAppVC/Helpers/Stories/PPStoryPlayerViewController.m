@@ -100,8 +100,8 @@ static CAMediaTimingFunction *PPPremiumEaseIn(void)
     self.view.backgroundColor = editorBackgroundColor;
     self.title = kLang(@"story_edit_title");
     [self pp_applyNavigationAppearance];
-    UIButton *cancelBtn = [self pp_ButtonWithSystemName:@"xmark" action:@selector(pp_cancelTapped)];
-    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:cancelBtn];
+    self.navigationController.navigationBar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView sheetBackItemWithTarget:self action:@selector(pp_cancelTapped)];
 
     UIButton *saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [saveButton setTitle:kLang(@"story_edit_save") forState:UIControlStateNormal];

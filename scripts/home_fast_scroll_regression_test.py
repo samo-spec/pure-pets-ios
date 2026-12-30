@@ -8,6 +8,15 @@ view=(home/"Views/HomeView.swift").read_text()
 components=(home/"Views/HomeComponents.swift").read_text()
 images=(root/"Shared/Components/AppRemoteImage.swift").read_text()
 class FastScroll(unittest.TestCase):
+    def test_active_order_marker_respects_scroll_and_idle(self):
+        order = components.split("struct HomeOrderCard: View {", 1)[1].split("private var statusJourney:", 1)
+        self.assertIn(r"@Environment(\.homeVerticalScrollActive) private var verticalScrollActive", order[0])
+        journey = order[1].split(".id(order.id)", 1)[0]
+        self.assertIn("presentation: .compact", journey)
+        self.assertIn("animatesContinuously: !verticalScrollActive", journey)
+        self.assertIn(r".environment(\.homeVerticalScrollActive, verticalScrollActive)", view)
+        self.assertIn("allowsOrderMotion: isInitialPresentationReady && !verticalScrollActive", view)
+
     def test_catalog_batch_waits_for_idle_and_urgent_events_bypass(self):
         self.assertNotIn("publicScrollBatchDelay",store)
         self.assertIn("if !active { flushPublicEvents() }",store)

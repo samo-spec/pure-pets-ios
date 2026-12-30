@@ -2608,7 +2608,7 @@ struct PPAccessoryPersistentDecisionBar: View {
 
     private var cartBar: some View {
         Group {
-            if store.checkoutPhase == .routeFailed {
+            if store.checkoutPhase == .routeFailed && store.canOpenPreparedCheckout {
                 checkoutRouteRecoveryBar
             } else if showsCommerceCartHolder {
                 commerceCartHolder
@@ -2706,7 +2706,7 @@ struct PPAccessoryPersistentDecisionBar: View {
                 ),
                 symbol: "creditcard.fill",
                 isPrimary: true,
-                isEnabled: true,
+                isEnabled: store.canOpenPreparedCheckout,
                 showsProgress: false,
                 handler: store.payNow
             ),
@@ -2861,6 +2861,16 @@ struct PPAccessoryPersistentDecisionBar: View {
                     handler: store.retryLiveUpdates
                 )
             )
+        } else if store.shopState == .offline && store.livePhase == .current {
+            result.append(PPAccessoryRecoveryAction(
+                id: "retry-availability",
+                title: PPAccessoryViewerL10n.text("Retry"),
+                symbol: "arrow.clockwise",
+                isPrimary: true,
+                isEnabled: true,
+                showsProgress: false,
+                handler: store.retryShop
+            ))
         } else if snapshot.canRequestStockNotification &&
             store.livePhase != .deleted {
             result.append(
@@ -2944,6 +2954,7 @@ struct PPAccessoryPersistentDecisionBar: View {
     }
 
     private var recoveryTitle: String {
+        if store.livePhase == .current, let message = store.shopMessage { return message }
         switch store.livePhase {
         case .stale, .refreshing:
             return PPAccessoryViewerL10n.text(
@@ -2963,6 +2974,9 @@ struct PPAccessoryPersistentDecisionBar: View {
     }
 
     private var recoveryMessage: String {
+        if store.livePhase == .current && store.shopMessage != nil {
+            return PPAccessoryViewerL10n.text("accessory_view_options_check_availability")
+        }
         switch store.livePhase {
         case .stale, .refreshing:
             return PPAccessoryViewerL10n.text(
@@ -2984,6 +2998,14 @@ struct PPAccessoryPersistentDecisionBar: View {
     }
 
     private var recoverySymbol: String {
+        if store.livePhase == .current {
+            switch store.shopState {
+            case .checking: return "clock"
+            case .closed: return "storefront"
+            case .offline: return "wifi.exclamationmark"
+            case .open: break
+            }
+        }
         switch store.livePhase {
         case .stale, .refreshing:
             return "wifi.exclamationmark"
@@ -3327,7 +3349,7 @@ struct PPAccessoryPersistentDecisionBar: View {
     /// bare layout that still needs the shared surface and content padding.
     private var childOwnsSurface: Bool {
         snapshot.showsCart &&
-            store.checkoutPhase != .routeFailed &&
+            !(store.checkoutPhase == .routeFailed && store.canOpenPreparedCheckout) &&
             showsCommerceCartHolder
     }
 
@@ -5306,7 +5328,7 @@ private struct PPAccessoryCommerceDock: View {
     }
 
     private var canIncrease: Bool {
-        isInteractive && quantity < maximumQuantity
+        isInteractive && store.isPurchaseDataCurrent && quantity < maximumQuantity
     }
 
     private var canDecrease: Bool {
@@ -5679,6 +5701,11 @@ private struct PPAccessoryCommerceDock: View {
             )
         }
 
+        if editsCartLine, let message = store.shopMessage {
+            return RibbonState(id: "availability", symbol: "info.circle.fill", text: message,
+                               tone: .caution, opensCart: false)
+        }
+
         if !editsCartLine, let reason = blockedReason {
             return RibbonState(
                 id: "blocked",
@@ -5731,7 +5758,7 @@ private struct PPAccessoryCommerceDock: View {
             )
         }
         if !store.isPurchaseDataCurrent {
-            return PPAccessoryViewerL10n.text(
+            return store.shopMessage ?? PPAccessoryViewerL10n.text(
                 "accessory_view_options_check_availability"
             )
         }
@@ -5761,7 +5788,10 @@ private struct PPAccessoryCommerceDock: View {
 
             Spacer(minLength: PPSpace.xs)
 
-            if state.opensCart {
+            if state.id == "availability" && store.shopState == .offline {
+                Button(PPAccessoryViewerL10n.text("Retry"), action: store.retryShop)
+                    .frame(minHeight: 44)
+            } else if state.opensCart {
                 Button(action: store.openCart) {
                     HStack(spacing: 3) {
                         Text(
@@ -5883,7 +5913,11 @@ private struct PPAccessoryPaymentOptions: View {
                 }
                 .disabled(store.cartPhase == .processing || store.isCheckoutProcessing)
             } else if !snapshot.isAvailableForPurchase || !store.isPurchaseDataCurrent {
-                Text(PPAccessoryViewerL10n.text("accessory_view_options_check_availability"))
+                Text(store.shopMessage ?? PPAccessoryViewerL10n.text("accessory_view_options_check_availability"))
+                if store.shopState == .offline {
+                    Button(PPAccessoryViewerL10n.text("Retry"), action: store.retryShop)
+                        .frame(minHeight: 44)
+                }
             } else if !store.isVariantSelectionConfirmed {
                 Text(PPAccessoryViewerL10n.text("accessory_view_selection_needed"))
             } else {

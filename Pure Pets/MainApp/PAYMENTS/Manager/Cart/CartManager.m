@@ -214,7 +214,11 @@ static CartItem *PPCartCopyItem(CartItem *source)
     if (![source isKindOfClass:CartItem.class]) { return nil; }
     CartItem *copy = [CartItem new];
     copy.itemID = source.itemID ?: @"";
-    copy.name = source.name ?: @"";
+    copy.nameAr = source.nameAr;
+    copy.nameEn = source.nameEn;
+    if (copy.nameAr.length == 0 && copy.nameEn.length == 0 && source.name.length > 0) {
+        copy.name = source.name;
+    }
     copy.quantity = source.quantity;
     copy.stockQuantity = source.stockQuantity;
     copy.price = source.price;
@@ -239,6 +243,8 @@ static CartItem *PPCartCopyItem(CartItem *source)
 static void PPCartMergeVariantMetadata(CartItem *source, CartItem *target)
 {
     if (![source.itemID isEqualToString:target.itemID]) { return; }
+    if (source.nameAr.length > 0 && target.nameAr.length == 0) { target.nameAr = source.nameAr; }
+    if (source.nameEn.length > 0 && target.nameEn.length == 0) { target.nameEn = source.nameEn; }
     if (source.productFamilyId.length > 0) { target.productFamilyId = source.productFamilyId; }
     if (source.sellableUnitId.length > 0) { target.sellableUnitId = source.sellableUnitId; }
     if (source.variantId.length > 0) { target.variantId = source.variantId; }
@@ -1825,8 +1831,15 @@ presentingViewController:(UIViewController *)presentingViewController
 
     NSMutableOrderedSet<NSString *> *targetIDs = [NSMutableOrderedSet orderedSet];
     BOOL hasUnknownStock = NO;
+    BOOL hasMissingLocalizedNames = NO;
+    BOOL activeIsRTL = Language.isRTL;
     for (CartItem *item in self.cartItems) {
         if (!PPCartIsValidDocumentID(item.itemID)) { continue; }
+        BOOL missingActiveName = activeIsRTL ? (item.nameAr.length == 0) : (item.nameEn.length == 0);
+        if (missingActiveName) {
+            hasMissingLocalizedNames = YES;
+            [targetIDs addObject:item.itemID];
+        }
         if ([self availableQuantityForItem:item] == NSNotFound) {
             hasUnknownStock = YES;
             [targetIDs addObject:item.itemID];
@@ -1836,7 +1849,7 @@ presentingViewController:(UIViewController *)presentingViewController
     }
 
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    if (!hasUnknownStock && forced && (now - self.lastStockRefreshTimestamp) < 5.0) {
+    if (!hasUnknownStock && !hasMissingLocalizedNames && forced && (now - self.lastStockRefreshTimestamp) < 5.0) {
         PPCartCompleteSync(completion, NO);
         return;
     }
@@ -1859,27 +1872,60 @@ presentingViewController:(UIViewController *)presentingViewController
     NSArray<NSString *> *requestedIDs = targetIDs.array;
     FIRFirestore *db = [FIRFirestore firestore];
     NSMutableDictionary<NSString *, NSNumber *> *resolvedStockByID = [NSMutableDictionary dictionaryWithCapacity:requestedIDs.count];
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *resolvedNamesByID =
+        [NSMutableDictionary dictionaryWithCapacity:requestedIDs.count];
     dispatch_group_t group = dispatch_group_create();
 
     for (NSString *itemID in requestedIDs) {
         dispatch_group_enter(group);
         [[[db collectionWithPath:@"petAccessories"] documentWithPath:itemID]
          getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
-            if (!error) {
-                NSNumber *resolvedStock = @0;
-                if (snapshot.exists && snapshot.data) {
-                    PetAccessory *accessory = [[PetAccessory alloc] initWithDictionary:snapshot.data
-                                                                            documentID:snapshot.documentID];
-                    accessory.accessoryID = snapshot.documentID;
-                    [[PetAccessoryManager sharedManager] cacheAccessory:accessory];
-                    NSInteger qty = accessory.isPurchasable ? MAX(0, accessory.quantity) : 0;
-                    resolvedStock = @(qty);
-                }
+            if (!error && snapshot.exists && snapshot.data) {
+                PetAccessory *accessory = [[PetAccessory alloc] initWithDictionary:snapshot.data
+                                                                        documentID:snapshot.documentID];
+                accessory.accessoryID = snapshot.documentID;
+                [[PetAccessoryManager sharedManager] cacheAccessory:accessory];
+                NSInteger qty = accessory.isPurchasable ? MAX(0, accessory.quantity) : 0;
                 @synchronized (resolvedStockByID) {
-                    resolvedStockByID[itemID] = resolvedStock;
+                    resolvedStockByID[itemID] = @(qty);
+                    resolvedNamesByID[itemID] = @{
+                        @"nameAr": accessory.nameAr ?: @"",
+                        @"nameEn": accessory.nameEn ?: @""
+                    };
                 }
+                dispatch_group_leave(group);
+                return;
             }
-            dispatch_group_leave(group);
+
+            [[[db collectionWithPath:@"petMedicines"] documentWithPath:itemID]
+             getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable medSnapshot, NSError * _Nullable medError) {
+                if (!medError && medSnapshot.exists && medSnapshot.data) {
+                    NSDictionary *medData = medSnapshot.data;
+                    NSString *rawTitle = [medData[@"title"] isKindOfClass:NSString.class] ? medData[@"title"] : ([medData[@"name"] isKindOfClass:NSString.class] ? medData[@"name"] : @"");
+                    NSString *rawAr = [medData[@"titleAr"] isKindOfClass:NSString.class] ? medData[@"titleAr"] : ([medData[@"nameAr"] isKindOfClass:NSString.class] ? medData[@"nameAr"] : @"");
+                    NSString *rawEn = [medData[@"titleEn"] isKindOfClass:NSString.class] ? medData[@"titleEn"] : ([medData[@"nameEn"] isKindOfClass:NSString.class] ? medData[@"nameEn"] : @"");
+                    PetAccessory *parsed = [[PetAccessory alloc] initWithDictionary:@{
+                        @"name": rawTitle,
+                        @"nameAr": rawAr,
+                        @"nameEn": rawEn
+                    } documentID:medSnapshot.documentID];
+                    NSInteger medStock = [medData[@"stockQuantity"] respondsToSelector:@selector(integerValue)]
+                        ? MAX(0, [medData[@"stockQuantity"] integerValue]) : 0;
+                    BOOL isAvailable = medData[@"isAvailable"] == nil || [medData[@"isAvailable"] boolValue];
+                    @synchronized (resolvedStockByID) {
+                        resolvedStockByID[itemID] = @(isAvailable ? medStock : 0);
+                        resolvedNamesByID[itemID] = @{
+                            @"nameAr": parsed.nameAr ?: @"",
+                            @"nameEn": parsed.nameEn ?: @""
+                        };
+                    }
+                } else if (!error) {
+                    @synchronized (resolvedStockByID) {
+                        resolvedStockByID[itemID] = @0;
+                    }
+                }
+                dispatch_group_leave(group);
+            }];
         }];
     }
 
@@ -1889,20 +1935,42 @@ presentingViewController:(UIViewController *)presentingViewController
         if (!self) { return; }
 
         NSDictionary<NSString *, NSNumber *> *stockSnapshot = nil;
+        NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *namesSnapshot = nil;
         @synchronized (resolvedStockByID) {
             stockSnapshot = [resolvedStockByID copy];
+            namesSnapshot = [resolvedNamesByID copy];
         }
 
         BOOL didUpdate = NO;
+        BOOL didHydrateNames = NO;
         for (CartItem *item in [self.cartItems copy]) {
             if (!item.itemID.length) { continue; }
             NSNumber *resolved = stockSnapshot[item.itemID];
-            if (!resolved) { continue; }
-            NSInteger newStock = MAX(0, resolved.integerValue);
-            if (item.stockQuantity != newStock) {
-                item.stockQuantity = newStock;
-                didUpdate = YES;
+            if (resolved) {
+                NSInteger newStock = MAX(0, resolved.integerValue);
+                if (item.stockQuantity != newStock) {
+                    item.stockQuantity = newStock;
+                    didUpdate = YES;
+                }
             }
+            NSDictionary<NSString *, NSString *> *names = namesSnapshot[item.itemID];
+            if (names) {
+                NSString *hydratedAr = names[@"nameAr"] ?: @"";
+                NSString *hydratedEn = names[@"nameEn"] ?: @"";
+                if (hydratedAr.length > 0 && ![hydratedAr isEqualToString:(item.nameAr ?: @"")]) {
+                    item.nameAr = hydratedAr;
+                    didUpdate = YES;
+                    didHydrateNames = YES;
+                }
+                if (hydratedEn.length > 0 && ![hydratedEn isEqualToString:(item.nameEn ?: @"")]) {
+                    item.nameEn = hydratedEn;
+                    didUpdate = YES;
+                    didHydrateNames = YES;
+                }
+            }
+        }
+        if (didHydrateNames) {
+            [self saveCart];
         }
 
         self.lastStockRefreshTimestamp = NSDate.date.timeIntervalSince1970;

@@ -1,4 +1,5 @@
 import CoreLocation
+import FirebaseAuth
 import Foundation
 import Network
 
@@ -15,16 +16,16 @@ private enum HomeRepositoryError: LocalizedError {
 
 enum HomeRepositoryEvent {
     case mainKinds([NSObject])
-    case promotions([NSObject])
+    case promotions([NSObject], ownerUID: String?)
     case accessories([PetAccessory])
     case food([PetAccessory])
     case medicines([PetAccessory])
     case advertisements([PetAd])
     case nearbyAdvertisements([PetAd], showingRecentFallback: Bool)
     case services([ServiceModel])
-    case petProfiles([NSObject])
-    case petReminders([NSObject])
-    case orders([NSObject])
+    case petProfiles([NSObject], ownerUID: String?)
+    case petReminders([NSObject], ownerUID: String?)
+    case orders([NSObject], ownerUID: String?)
     case homeConfig(
         sections: [[AnyHashable: Any]],
         titleViewMode: String,
@@ -43,11 +44,24 @@ enum HomeRepositoryEvent {
     )
     case connectivity(HomeConnectivityState)
     case failure(sourceRawValue: Int, error: Error)
+
+    // A callback may outlive its account in either the async drain or the scroll buffer.
+    func belongs(to currentUID: String?) -> Bool {
+        switch self {
+        case let .promotions(_, owner), let .orders(_, owner),
+             let .petProfiles(_, owner), let .petReminders(_, owner):
+            return owner == currentUID
+        default:
+            return true
+        }
+    }
 }
 
 @MainActor
 final class HomeRepository {
-    var onEvent: ((HomeRepositoryEvent) -> Void)?
+    var onEvents: (([HomeRepositoryEvent]) -> Void)?
+    var onRefreshAccepted: (() -> Void)?
+    private var queuedBridgeEvents: [HomeRepositoryEvent] = []
 
     private let bridge: PPHomeDataBridge
     private var pathMonitor: NWPathMonitor?
@@ -77,12 +91,12 @@ final class HomeRepository {
 
         let monitor = pathMonitor ?? NWPathMonitor()
         pathMonitor = monitor
-        monitor.pathUpdateHandler = { [weak self] path in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.onEvent?(
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+            DispatchQueue.main.async { [weak self, weak monitor] in
+                guard let self, self.isStarted, let monitor, self.pathMonitor === monitor else { return }
+                self.onEvents?([
                     .connectivity(path.status == .satisfied ? .online : .offline)
-                )
+                ])
             }
         }
         monitor.start(queue: pathQueue)
@@ -97,6 +111,7 @@ final class HomeRepository {
     func stop() {
         guard isStarted else { return }
         isStarted = false
+        queuedBridgeEvents.removeAll()
         pathMonitor?.cancel()
         pathMonitor = nil
         bridge.stop()
@@ -201,11 +216,14 @@ final class HomeRepository {
     }
 
     private func bindBridge() {
+        bridge.refreshDidBegin = { [weak self] in
+            self?.onRefreshAccepted?()
+        }
         bridge.mainKindsDidChange = { [weak self] models in
             self?.forward(.mainKinds(models))
         }
         bridge.promotionsDidChange = { [weak self] models in
-            self?.forward(.promotions(models))
+            self?.forward(.promotions(models, ownerUID: Auth.auth().currentUser?.uid))
         }
         bridge.accessoriesDidChange = { [weak self] models in
             self?.forward(.accessories(models))
@@ -228,13 +246,13 @@ final class HomeRepository {
             self?.forward(.services(models))
         }
         bridge.petProfilesDidChange = { [weak self] models in
-            self?.forward(.petProfiles(models))
+            self?.forward(.petProfiles(models, ownerUID: Auth.auth().currentUser?.uid))
         }
         bridge.petRemindersDidChange = { [weak self] models in
-            self?.forward(.petReminders(models))
+            self?.forward(.petReminders(models, ownerUID: Auth.auth().currentUser?.uid))
         }
         bridge.ordersDidChange = { [weak self] models in
-            self?.forward(.orders(models))
+            self?.forward(.orders(models, ownerUID: Auth.auth().currentUser?.uid))
         }
         bridge.homeConfigDidChange = {
             [weak self] sections,
@@ -280,9 +298,21 @@ final class HomeRepository {
         }
     }
 
-    nonisolated private func forward(_ event: HomeRepositoryEvent) {
+    // Bridge callbacks already arrive on main. Preserve their order and the
+    // existing asynchronous delivery boundary with one drain per burst.
+    private func forward(_ event: HomeRepositoryEvent) {
+        guard isStarted else { return }
+        queuedBridgeEvents.append(event)
+        guard queuedBridgeEvents.count == 1 else { return }
         DispatchQueue.main.async { [weak self] in
-            self?.onEvent?(event)
+            self?.drainPendingEvents()
         }
+    }
+
+    func drainPendingEvents() {
+        guard isStarted, !queuedBridgeEvents.isEmpty else { return }
+        let events = queuedBridgeEvents
+        queuedBridgeEvents = []
+        onEvents?(events)
     }
 }

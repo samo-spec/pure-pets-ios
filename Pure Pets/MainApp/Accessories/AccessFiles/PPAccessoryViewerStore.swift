@@ -1,6 +1,148 @@
 import Foundation
 import FirebaseFunctions
+import FirebaseFirestore
+import CoreFoundation
 import UIKit
+
+enum PPPartnerShopState: Equatable, Sendable {
+    case checking, open, closed, offline
+
+    var message: String? {
+        switch self {
+        case .open: return nil
+        case .checking: return PPAccessoryViewerL10n.text("partner_shop_checking")
+        case .closed: return PPAccessoryViewerL10n.text("partner_shop_closed")
+        case .offline: return PPAccessoryViewerL10n.text("partner_shop_offline")
+        }
+    }
+}
+
+/// The public projection only describes whether new orders can be placed.
+/// Checkout always validates the private agreement again on the server.
+@MainActor
+final class PPPartnerShopMonitor {
+    private var listener: ListenerRegistration?
+    private var expiry: Task<Void, Never>?
+    private var generation = UUID()
+    private var profile: String?
+    private var expiresAt: Date?
+    private var state: PPPartnerShopState = .checking
+
+    deinit {
+        listener?.remove()
+        expiry?.cancel()
+    }
+
+    static func needsCheck(_ item: PetAccessory, pharmacy: Bool) -> Bool {
+        (item.source == "provider_marketplace" || item.ownerType == "partner" || pharmacy) &&
+            PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: item.ownerID) == nil
+    }
+
+    private static func key(_ seller: String, pharmacy: Bool) -> String? {
+        guard !seller.isEmpty, !seller.contains("/") else { return nil }
+        return seller + (pharmacy ? "_pharmacy" : "_marketplace")
+    }
+
+    private nonisolated static func availability(_ doc: DocumentSnapshot?, error: Error?) -> (PPPartnerShopState, Date?) {
+        guard error == nil, let doc, !doc.metadata.isFromCache, !doc.metadata.hasPendingWrites else {
+            return (.offline, nil)
+        }
+        guard let data = doc.data(), let flag = data["available"] as? NSNumber,
+              CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue else { return (.closed, nil) }
+        if data["until"] is NSNull { return (.open, nil) }
+        guard let value = data["until"] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+              value.doubleValue.isFinite else { return (.closed, nil) }
+        let deadline = Date(timeIntervalSince1970: value.doubleValue / 1_000)
+        return (deadline > Date() ? .open : .closed, deadline)
+    }
+
+    func acceptsOrders(seller: String, pharmacy: Bool) -> Bool {
+        guard let key = Self.key(seller, pharmacy: pharmacy), profile == key else { return false }
+        return state == .open && (expiresAt.map { $0 > Date() } ?? true)
+    }
+
+    // Suggestions can belong to an entirely different business. Reuse a live
+    // projection only for the exact activity, and never attach a listener per card.
+    func checkCartChange(_ item: PetAccessory, quantity: Int, providerStore: Bool = false,
+                         completion: @escaping @MainActor (PPPartnerShopState) -> Void) {
+        guard quantity >= 0 else { completion(.closed); return }
+        let existing = PPAccessoryViewerLegacyBridge.cartQuantity(for: item)
+        if quantity <= existing { completion(.open); return }
+        let medicine = PPAccessoryViewerSnapshot(accessory: item).isMedicine
+        guard providerStore || Self.needsCheck(item, pharmacy: medicine) else { completion(.open); return }
+        let seller = item.ownerID
+        guard let key = Self.key(seller, pharmacy: medicine) else { completion(.closed); return }
+        if key == profile {
+            completion(acceptsOrders(seller: seller, pharmacy: medicine) ? .open : state == .open ? .closed : state)
+            return
+        }
+        let token = generation
+        let product = item.accessoryID
+        let viewer = PPAccessoryViewerLegacyBridge.currentUserID()
+        Firestore.firestore().collection("PartnerAvailability").document(key)
+            .getDocument(source: .server) { [weak self] doc, error in
+                let (result, deadline) = Self.availability(doc, error: error)
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == token, item.ownerID == seller,
+                          item.accessoryID == product, PPAccessoryViewerSnapshot(accessory: item).isMedicine == medicine,
+                          PPAccessoryViewerLegacyBridge.currentUserID() == viewer,
+                          PPAccessoryViewerLegacyBridge.cartQuantity(for: item) == existing else {
+                        completion(.closed)
+                        return
+                    }
+                    completion(deadline.map { $0 <= Date() } == true ? .closed : result)
+                }
+            }
+    }
+
+    func stop() {
+        generation = UUID()
+        listener?.remove()
+        listener = nil
+        expiry?.cancel()
+        expiry = nil
+        profile = nil
+        expiresAt = nil
+        state = .checking
+    }
+
+    func observe(seller: String, pharmacy: Bool, retry: Bool = false,
+                 changed: @escaping @MainActor (PPPartnerShopState) -> Void) {
+        let key = Self.key(seller, pharmacy: pharmacy)
+        if !retry && profile == key && listener != nil { return }
+        stop()
+        guard let key else {
+            state = .closed
+            changed(.closed)
+            return
+        }
+        profile = key
+        changed(.checking)
+        let token = generation
+        listener = Firestore.firestore().collection("PartnerAvailability").document(key)
+            .addSnapshotListener(includeMetadataChanges: true) { [weak self] doc, error in
+                let (result, deadline) = Self.availability(doc, error: error)
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == token else { return }
+                    self.expiry?.cancel()
+                    self.expiresAt = deadline
+                    self.state = deadline.map { $0 <= Date() } == true ? .closed : result
+                    changed(self.state)
+                    guard self.state == .open, let deadline = self.expiresAt else { return }
+                    self.expiry = Task { @MainActor [weak self] in
+                        while deadline > Date() {
+                            let seconds = max(0.05, min(86_400, deadline.timeIntervalSinceNow))
+                            do { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+                            catch { return }
+                        }
+                        guard !Task.isCancelled, let self, self.generation == token else { return }
+                        self.state = .closed
+                        changed(.closed)
+                    }
+                }
+            }
+    }
+}
 
 @MainActor
 final class PPAccessoryViewerStore: ObservableObject {
@@ -26,7 +168,7 @@ final class PPAccessoryViewerStore: ObservableObject {
     @Published private(set) var cartPhase: PPAccessoryViewerCartPhase = .ready
     @Published private(set) var checkoutPhase:
         PPAccessoryViewerCheckoutPhase = .ready
-    @Published private(set) var livePhase: PPAccessoryViewerLivePhase = .current
+    @Published private(set) var livePhase: PPAccessoryViewerLivePhase = .refreshing
     @Published private(set) var stockNotificationPhase:
         PPAccessoryViewerStockNotificationPhase = .idle
     @Published private(set) var quantity = 1
@@ -75,7 +217,32 @@ final class PPAccessoryViewerStore: ObservableObject {
     private var didStartSupplementaryLoads = false
     private var successResetTask: Task<Void, Never>?
     private var checkoutTask: Task<Void, Never>?
-    private var preparedCheckoutCartQuantity: Int?
+    private struct CheckoutIdentity: Equatable {
+        let product: String
+        let seller: String
+        let pharmacy: Bool
+        let partner: Bool
+        let viewer: String?
+    }
+    private var checkoutIdentity: CheckoutIdentity? {
+        guard let accessory, let snapshot else { return nil }
+        return CheckoutIdentity(product: accessory.accessoryID, seller: accessory.ownerID,
+                                pharmacy: snapshot.isMedicine, partner: needsPartnerCheck,
+                                viewer: PPAccessoryViewerLegacyBridge.currentUserID())
+    }
+    private var preparedIdentity: CheckoutIdentity?
+    private var preparedCheckoutCartQuantity: Int? {
+        didSet { if preparedCheckoutCartQuantity == nil { preparedIdentity = nil } }
+    }
+
+    var canOpenPreparedCheckout: Bool {
+        guard let accessory, let snapshot, snapshot.showsCart, !snapshot.isUnavailable,
+              let preparedIdentity, preparedIdentity == checkoutIdentity,
+              let expected = preparedCheckoutCartQuantity, expected > 0, expected == cartQuantity,
+              switchingVariantProductId == nil, isVariantSelectionConfirmed, isPurchaseDataCurrent,
+              PPAccessoryViewerLegacyBridge.isSignedIn() else { return false }
+        return PPAccessoryViewerLegacyBridge.cartQuantity(for: accessory) == expected
+    }
     private var liveRegistration: Any?
     private var cartObserver: NSObjectProtocol?
     private var accentPreferenceObserver: NSObjectProtocol?
@@ -242,6 +409,12 @@ final class PPAccessoryViewerStore: ObservableObject {
         startLiveListener()
     }
 
+    func refreshForLanguageChange() {
+        guard let accessory else { return }
+        snapshot = PPAccessoryViewerSnapshot(accessory: accessory)
+        refreshCartState()
+    }
+
     func retryOwner() {
         loadOwner()
     }
@@ -256,8 +429,33 @@ final class PPAccessoryViewerStore: ObservableObject {
             : checkoutSelectionTotalText
     }
 
+    private let shopMonitor = PPPartnerShopMonitor()
+    @Published private(set) var shopState: PPPartnerShopState = .checking
+
+    private var needsPartnerCheck: Bool {
+        guard let accessory else { return false }
+        return PPPartnerShopMonitor.needsCheck(accessory, pharmacy: snapshot?.isMedicine == true)
+    }
+
+    var shopMessage: String? { needsPartnerCheck ? shopState.message : nil }
+
     var isPurchaseDataCurrent: Bool {
-        livePhase == .current
+        guard livePhase == .current, let accessory, let snapshot else { return false }
+        return !needsPartnerCheck || shopMonitor.acceptsOrders(seller: accessory.ownerID, pharmacy: snapshot.isMedicine)
+    }
+
+    func retryShop() { observeShop(retry: true) }
+
+    private func observeShop(retry: Bool = false) {
+        guard needsPartnerCheck, let accessory else {
+            shopMonitor.stop()
+            shopState = .open
+            return
+        }
+        shopMonitor.observe(seller: accessory.ownerID, pharmacy: snapshot?.isMedicine == true,
+                            retry: retry) { [weak self] state in
+            self?.shopState = state
+        }
     }
 
     var isCheckoutProcessing: Bool {
@@ -498,6 +696,8 @@ final class PPAccessoryViewerStore: ObservableObject {
             throw CancellationError()
         }
 
+        preparedIdentity = checkoutIdentity
+        preparedCheckoutCartQuantity = cartQuantity
         guard PPAccessoryViewerLegacyBridge.openPaymentSelection(
             from: presenter
         ) else {
@@ -631,6 +831,7 @@ final class PPAccessoryViewerStore: ObservableObject {
             return
         }
 
+        preparedIdentity = checkoutIdentity
         checkoutPhase = .preparingCart
         checkoutTask?.cancel()
         checkoutTask = Task { [weak self] in
@@ -791,7 +992,17 @@ final class PPAccessoryViewerStore: ObservableObject {
     }
 
     private func openPreparedCheckout() {
-        guard isVariantSelectionConfirmed else { return }
+        // The merchant, agreement, variant or account may change during the
+        // cart write or while the payment route is waiting for a retry.
+        guard canOpenPreparedCheckout else {
+            checkoutPhase = .ready
+            cartPhase = .ready
+            checkoutTask = nil
+            preparedCheckoutCartQuantity = nil
+            bannerMessage = shopMessage ?? PPAccessoryViewerL10n.text("accessory_view_item_unavailable")
+            refreshCartState()
+            return
+        }
         guard let presenter,
               PPAccessoryViewerLegacyBridge.openPaymentSelection(
                 from: presenter
@@ -1015,7 +1226,7 @@ final class PPAccessoryViewerStore: ObservableObject {
     private func reconcilePreparedCheckoutState() {
         guard checkoutPhase == .routeFailed,
               let preparedCheckoutCartQuantity,
-              cartQuantity < preparedCheckoutCartQuantity else {
+              cartQuantity != preparedCheckoutCartQuantity || preparedIdentity != checkoutIdentity else {
             return
         }
         checkoutPhase = .ready
@@ -1035,9 +1246,18 @@ final class PPAccessoryViewerStore: ObservableObject {
         quantity: Int,
         completion: @escaping PPUniversalCartCompletion
     ) {
-        PPAccessoryViewerLegacyBridge.commitCartQuantity(
-            quantity, for: model, from: presenter, completion: completion
-        )
+        guard let item = model.modelObject as? PetAccessory else { completion(false, true); return }
+        shopMonitor.checkCartChange(item, quantity: quantity) { [weak self] result in
+            guard let self, let presenter = self.presenter, result == .open,
+                  let current = model.modelObject as? PetAccessory, current === item else {
+                self?.bannerMessage = result.message
+                completion(false, true)
+                return
+            }
+            PPAccessoryViewerLegacyBridge.commitCartQuantity(
+                quantity, for: model, from: presenter, completion: completion
+            )
+        }
     }
 
     func openSellerProfile() {
@@ -1137,9 +1357,7 @@ final class PPAccessoryViewerStore: ObservableObject {
                 guard let self, self.sellerRequestID == requestID,
                       self.accessory?.ownerID == sellerID else { return }
                 if let user {
-                    let isBusiness = (accessory.source == "provider_marketplace" || accessory.ownerType == "partner" ||
-                        self.snapshot?.isMedicine == true) &&
-                        PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: sellerID) == nil
+                    let isBusiness = PPPartnerShopMonitor.needsCheck(accessory, pharmacy: self.snapshot?.isMedicine == true)
                     if isBusiness {
                         self.loadCompanyIdentity(user: user, productID: accessory.accessoryID, sellerID: sellerID,
                             operation: requestID, isMedicine: self.snapshot?.isMedicine == true)
@@ -1302,9 +1520,9 @@ final class PPAccessoryViewerStore: ObservableObject {
                             colorValues.append(
                                 PPAccessoryViewerOptionValue(
                                     id: colorId,
-                                    canonicalValue: variant.name,
-                                    nameAr: variant.name,
-                                    nameEn: variant.name,
+                                    canonicalValue: variant.nameEn.isEmpty ? variant.nameAr : variant.nameEn,
+                                    nameAr: variant.nameAr,
+                                    nameEn: variant.nameEn,
                                     sortOrder: variant.sortOrder,
                                     hex: variant.hex.isEmpty ? nil : variant.hex
                                 )
@@ -1602,7 +1820,7 @@ final class PPAccessoryViewerStore: ObservableObject {
         refreshAccentColor()
         currentVariant = variant
         selectedOptions = variant.selectedOptions
-        livePhase = nextSnapshot.isUnavailable ? .deleted : .current
+        livePhase = nextSnapshot.isUnavailable ? .deleted : .refreshing
 
         // Quantity is per-product. Carrying "3" across a variant change would silently
         // request three of a variant that may only have one in stock.
@@ -1693,12 +1911,20 @@ final class PPAccessoryViewerStore: ObservableObject {
     }
 
     private func startLiveListener() {
-        guard let accessoryID = accessory?.accessoryID, !accessoryID.isEmpty else { return }
         stopLiveListener()
-        if contentScope == .quickAdd {
-            livePhase = .refreshing
+        guard let accessoryID = accessory?.accessoryID, !accessoryID.isEmpty else {
+            livePhase = .deleted
+            return
         }
+        livePhase = .refreshing
+        observeShop()
         let requestID = liveRequestID
+        // An initial cache event is normal while connecting. Keep purchases
+        // disabled and offer retry if the server never confirms this item.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, self.liveRequestID == requestID, self.livePhase == .refreshing else { return }
+            self.livePhase = .stale
+        }
         liveRegistration = PPAccessoryViewerLegacyBridge.listenToAccessory(
             accessoryID: accessoryID,
             onUpdate: { [weak self] status, updatedAccessory in
@@ -1708,6 +1934,9 @@ final class PPAccessoryViewerStore: ObservableObject {
                 switch status {
                 case .updated:
                     guard let updatedAccessory else { return }
+                    if self.bannerMessage == PPAccessoryViewerL10n.text("accessory_view_live_data_stale") {
+                        self.bannerMessage = nil
+                    }
                     let familyIdentityChanged =
                         self.accessory?.productFamilyId != updatedAccessory.productFamilyId ||
                         self.accessory?.variantCombinationKey != updatedAccessory.variantCombinationKey ||
@@ -1721,6 +1950,7 @@ final class PPAccessoryViewerStore: ObservableObject {
                     let sellerChanged = self.accessory?.ownerID != updatedAccessory.ownerID
                     self.accessory = updatedAccessory
                     self.snapshot = nextSnapshot
+                    self.observeShop()
                     if sellerChanged {
                         self.loadOwner()
                         self.loadSuggestions()
@@ -1765,6 +1995,7 @@ final class PPAccessoryViewerStore: ObservableObject {
                         "accessory_view_live_product_removed"
                     )
                 case .failed:
+                    guard self.livePhase != .refreshing else { return }
                     self.livePhase = .stale
                     self.bannerMessage = PPAccessoryViewerL10n.text(
                         "accessory_view_live_data_stale"
@@ -1777,6 +2008,7 @@ final class PPAccessoryViewerStore: ObservableObject {
     }
 
     private func stopLiveListener() {
+        shopMonitor.stop()
         liveRequestID = UUID()
         if let registration = liveRegistration as? NSObject {
             registration.perform(Selector(("remove")))

@@ -2238,18 +2238,14 @@ private struct PPServiceRequestComposerSheet: View {
             .font(PPAccessoryTypography.body)
             .multilineTextAlignment(.leading)
             .navigationBarTitleDisplayMode(.inline)
+            .ppSheetBackToolbar(
+                label: PPServiceViewerL10n.text("Cancel"),
+                visible: !stopped, disabled: submitting, action: onClose
+            )
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Text(PPServiceViewerL10n.text("service_request_title")).font(PPAccessoryTypography.headline)
                         .accessibilityAddTraits(.isHeader)
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    if !stopped {
-                        Button(action: onClose) {
-                            Text(PPServiceViewerL10n.text("Cancel")).font(PPAccessoryTypography.bodyBold)
-                        }
-                        .disabled(submitting)
-                    }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()

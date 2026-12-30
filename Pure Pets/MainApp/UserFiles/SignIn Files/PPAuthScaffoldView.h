@@ -33,6 +33,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)applyPrimaryButtonStyleToButton:(UIButton *)button enabled:(BOOL)enabled loading:(BOOL)loading;
 + (void)applySecondaryButtonStyleToButton:(UIButton *)button;
 + (void)applyNavigationButtonStyleToButton:(UIButton *)button;
++ (UIButton *)navigationBackButton NS_SWIFT_NAME(navigationBackButton());
++ (UIBarButtonItem *)sheetBackItemWithTarget:(id)target action:(SEL)action NS_SWIFT_NAME(sheetBackItem(target:action:));
++ (UIButton *)installSheetBackButtonInView:(UIView *)view target:(id)target action:(SEL)action;
 + (UIBarButtonItem *)standaloneNavigationItemWithButton:(UIButton *)button;
 + (void)applyInputStyleToView:(UIView *)view;
 + (void)applyFocusStyleToInputView:(UIView *)view focused:(BOOL)focused;

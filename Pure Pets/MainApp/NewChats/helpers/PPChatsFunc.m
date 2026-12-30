@@ -1,4 +1,5 @@
 #import "PPChatsFunc.h"
+#import "PPAuthScaffoldView.h"
 #import "CitiesManager.h"
 #import "CountryModel.h"
 
@@ -159,6 +160,18 @@ static UIColor *PPChatDynamicColor(CGFloat lightRed,
 + (NSString *)pp_forceLatinDigits:(NSString *)input
 {
     if (!input.length) return input;
+    // Only skip conversion for a known-safe price alphabet. Other scripts
+    // keep Foundation's exact replacement and normalization behavior.
+    static NSCharacterSet *outsideLatinPrice;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableCharacterSet *price = [NSMutableCharacterSet characterSetWithRange:NSMakeRange(0x20, 95)];
+        [price addCharactersInString:@"\u00A0\u202F"];
+        outsideLatinPrice = [price invertedSet];
+    });
+    if ([input rangeOfCharacterFromSet:outsideLatinPrice].location == NSNotFound) {
+        return [input copy];
+    }
     NSMutableString *result = [input mutableCopy];
     // Arabic-Indic digits ٠١٢٣٤٥٦٧٨٩ → 0123456789
     NSDictionary *map = @{
@@ -889,6 +902,7 @@ bubble.layer.mask = mask;
 {
     [super viewDidLoad];
     self.view.backgroundColor = PPBackgroundColorForIOS26(UIColor.systemBackgroundColor);
+    self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [self setupCollection];
 }
 
@@ -914,12 +928,17 @@ forCellWithReuseIdentifier:@"cell"];
     [self.view addSubview:cv];
     self.collectionView = cv;
 
+    UIButton *back = [PPAuthScaffoldView installSheetBackButtonInView:self.view target:self action:@selector(closeBackgroundPicker)];
     [NSLayoutConstraint activateConstraints:@[
-        [cv.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [cv.topAnchor constraintEqualToAnchor:back.bottomAnchor constant:PPSpaceXS],
         [cv.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [cv.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [cv.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
+}
+
+- (void)closeBackgroundPicker {
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 #pragma mark - UICollectionView

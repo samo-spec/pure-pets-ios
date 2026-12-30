@@ -60,11 +60,11 @@ static NSString *PPMainKindOptionalString(id value) {
 }
 
 - (NSString *)displayName {
-    NSString *primary = [Language languageVal] == 0 ? self.nameEn : self.nameAr;
-    NSString *fallback = [Language languageVal] == 0 ? self.nameAr : self.nameEn;
-    if (primary.length) return primary;
-    if (fallback.length) return fallback;
-    return self.categoryID.length ? self.categoryID : (self.documentID ?: @"");
+    NSString *primary = Language.isRTL ? self.nameAr : self.nameEn;
+    NSString *trimmed = [primary isKindOfClass:NSString.class]
+        ? [primary stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+        : @"";
+    return trimmed.length > 0 ? trimmed : @"";
 }
 
 - (id)formValue {
@@ -152,11 +152,11 @@ static NSString *PPMainKindOptionalString(id value) {
 
 -(NSString *)KindName
 {
-    NSString *primary = [Language languageVal] == 0 ? self.KindNameEn : self.KindNameAr;
-    NSString *fallback = [Language languageVal] == 0 ? self.KindNameAr : self.KindNameEn;
-    if (primary.length > 0) return primary;
-    if (fallback.length > 0) return fallback;
-    return @"";
+    NSString *primary = Language.isRTL ? self.KindNameAr : self.KindNameEn;
+    NSString *trimmed = [primary isKindOfClass:NSString.class]
+        ? [primary stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+        : @"";
+    return trimmed.length > 0 ? trimmed : @"";
 }
 -(id)formValue
 {

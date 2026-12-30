@@ -1,4 +1,5 @@
 #import "PPAvatarPhotoActionSheet.h"
+#import "PPAuthScaffoldView.h"
 #import "PPPermissionHelper.h"
 #import "GM.h"
 #import "Language.h"
@@ -160,26 +161,19 @@
     identity.spacing = 3;
     [identity setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
 
-    UIButtonConfiguration *closeConfig = [UIButtonConfiguration plainButtonConfiguration];
-    closeConfig.image = [UIImage systemImageNamed:@"xmark" withConfiguration:
-        [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold]];
-    closeConfig.baseForegroundColor = UIColor.ppTextSecondary;
-    closeConfig.background.backgroundColor = UIColor.ppBackground;
-    closeConfig.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-    closeConfig.background.cornerRadius = 22;
-    UIButton *close = [UIButton buttonWithConfiguration:closeConfig primaryAction:
-        [UIAction actionWithHandler:^(__unused UIAction *action) {
-            [weakSheet dismissViewControllerAnimated:YES completion:nil];
-        }]];
+    UIButton *close = [PPAuthScaffoldView navigationBackButton];
+    [close addAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
+        [weakSheet dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
     close.accessibilityLabel = kLang(@"Cancel");
     close.accessibilityIdentifier = @"profile.photo.actions.close";
-    [close.widthAnchor constraintEqualToConstant:44].active = YES;
-    [close.heightAnchor constraintEqualToConstant:44].active = YES;
 
     UIStackView *header = [UIStackView new];
     header.axis = UILayoutConstraintAxisHorizontal;
     header.alignment = UIStackViewAlignmentCenter;
     header.spacing = 12;
+    header.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    [header addArrangedSubview:close];
     if (!stacked) {
         UIView *previewView = nil;
         if (image || !isPet) {
@@ -201,7 +195,6 @@
         [header addArrangedSubview:previewView];
     }
     [header addArrangedSubview:identity];
-    [header addArrangedSubview:close];
     [content addArrangedSubview:header];
 
     if (!isPet && [presenter respondsToSelector:@selector(pp_chooseUserAvatar)]) {

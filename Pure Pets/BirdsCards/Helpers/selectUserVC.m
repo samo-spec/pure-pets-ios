@@ -6,6 +6,7 @@
 //
 
 #import "selectUserVC.h"
+#import "PPAuthScaffoldView.h"
 #import "UIView+XLFormAdditions.h"
 #import "UISearchBar+FMAdd.h"
 #import "ImageModel.h"
@@ -49,12 +50,13 @@
     _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [_topBarView addSubview:_titleLabel];
 
-    // Close button
-    UIButton *closeBTN = [self pp_ButtonWithSystemName:@"multiply" action:@selector(onDissmiss)];
+    _topBarView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    UIButton *closeBTN = [PPAuthScaffoldView navigationBackButton];
+    [closeBTN addTarget:self action:@selector(onDissmiss) forControlEvents:UIControlEventTouchUpInside];
     [_topBarView addSubview:closeBTN];
     [NSLayoutConstraint activateConstraints:@[
         [closeBTN.centerYAnchor constraintEqualToAnchor:_topBarView.centerYAnchor],
-        [closeBTN.trailingAnchor constraintEqualToAnchor:_topBarView.trailingAnchor constant:-16],
+        [closeBTN.leadingAnchor constraintEqualToAnchor:_topBarView.leadingAnchor constant:16],
     ]];
 
     // Search bar
@@ -80,8 +82,8 @@
 
         // titleLabel centered in topBarView
         [_titleLabel.centerYAnchor constraintEqualToAnchor:_topBarView.centerYAnchor],
-        [_titleLabel.leadingAnchor constraintEqualToAnchor:_topBarView.leadingAnchor constant:44],
-        [_titleLabel.trailingAnchor constraintEqualToAnchor:_topBarView.trailingAnchor constant:-44],
+        [_titleLabel.leadingAnchor constraintEqualToAnchor:_topBarView.leadingAnchor constant:68],
+        [_titleLabel.trailingAnchor constraintEqualToAnchor:_topBarView.trailingAnchor constant:-68],
 
         // searchBar below topBarView
         [_searchBar.topAnchor constraintEqualToAnchor:_topBarView.bottomAnchor],

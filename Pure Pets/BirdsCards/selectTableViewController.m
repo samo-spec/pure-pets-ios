@@ -6,6 +6,7 @@
 //
 
 #import "selectTableViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "selectTableViewCell.h"
 #import "PrefixHeader.pch"
 
@@ -47,11 +48,9 @@
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
     
-    UIBarButtonItem *closeItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"xmark.circle.fill"]
-                                                                  style:UIBarButtonItemStylePlain
-                                                                 target:self
-                                                                 action:@selector(dismissVC)];
-    self.navigationItem.rightBarButtonItem = closeItem;
+    self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.navigationController.navigationBar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView sheetBackItemWithTarget:self action:@selector(dismissVC)];
 }
 
 - (void)setupTableView {
@@ -65,8 +64,13 @@
     
     [self.view addSubview:_selectTableView];
     
+    NSLayoutYAxisAnchor *tableTop = self.view.topAnchor;
+    if (!self.navigationController) {
+        UIButton *back = [PPAuthScaffoldView installSheetBackButtonInView:self.view target:self action:@selector(dismissVC)];
+        tableTop = back.bottomAnchor;
+    }
     [NSLayoutConstraint activateConstraints:@[
-        [_selectTableView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [_selectTableView.topAnchor constraintEqualToAnchor:tableTop],
         [_selectTableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [_selectTableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [_selectTableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
@@ -190,7 +194,7 @@
 #pragma mark - Actions
 
 - (void)dismissVC {
-    if (self.navigationController.viewControllers.firstObject == self) {
+    if (!self.navigationController || self.navigationController.viewControllers.firstObject == self) {
         [self dismissViewControllerAnimated:YES completion:nil];
     } else {
         [self.navigationController popViewControllerAnimated:YES];

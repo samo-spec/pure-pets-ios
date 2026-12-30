@@ -808,6 +808,11 @@ private struct PPListingReportSheet<Store: PPListingReportSource>: View {
 
     private var listing: some View {
         HStack(alignment: .top, spacing: PPSpace.md) {
+            if !isFinished {
+                PPSheetBackButton(action: store.dismissReportSheet)
+                    .disabled(isSubmitting)
+                    .accessibilityLabel(localized("Cancel"))
+            }
             if !typeSize.isAccessibilitySize {
                 thumbnail
             }
@@ -822,19 +827,6 @@ private struct PPListingReportSheet<Store: PPListingReportSource>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-
-            if !isFinished {
-                Button(action: store.dismissReportSheet) {
-                    Image(systemName: "xmark")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.ppSurface, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(isSubmitting)
-                .accessibilityLabel(localized("Cancel"))
-            }
         }
     }
 

@@ -18,6 +18,8 @@
 #import "CountryModel.h"
 #import "PPS.h"
 #import "CartManager.h"
+#import "PetAccessory.h"
+#import "PetAccessoryManager.h"
 #import <Pure_Pets-Swift.h>
 #import "PPOrderSupportComposerViewController.h"
 #import "PPAlertHelper.h"
@@ -45,6 +47,71 @@ static NSString *PPOrderHistoryTrimmedString(id value)
 {
     if (![value isKindOfClass:NSString.class]) return @"";
     return [(NSString *)value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+static BOOL PPOrderHistoryContainsArabicScript(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 0x0600 && ch <= 0x06FF) ||
+            (ch >= 0x0750 && ch <= 0x077F) ||
+            (ch >= 0x08A0 && ch <= 0x08FF) ||
+            (ch >= 0xFB50 && ch <= 0xFDFF) ||
+            (ch >= 0xFE70 && ch <= 0xFEFF)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL PPOrderHistoryContainsLatinLetters(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void PPOrderHistorySplitBilingualName(NSDictionary *dict,
+                                             NSString **outAr,
+                                             NSString **outEn)
+{
+    if (![dict isKindOfClass:NSDictionary.class]) {
+        if (outAr) *outAr = @"";
+        if (outEn) *outEn = @"";
+        return;
+    }
+    NSString *ar = PPOrderHistoryTrimmedString(dict[@"nameAr"] ?: dict[@"titleAr"] ?: dict[@"name_ar"]);
+    NSString *en = PPOrderHistoryTrimmedString(dict[@"nameEn"] ?: dict[@"titleEn"] ?: dict[@"name_en"]);
+    NSString *primary = PPOrderHistoryTrimmedString(dict[@"name"] ?: dict[@"title"]);
+
+    if (ar.length > 0 && !PPOrderHistoryContainsArabicScript(ar) && PPOrderHistoryContainsLatinLetters(ar)) {
+        if (en.length == 0) en = ar;
+        ar = @"";
+    }
+    if (en.length > 0 && PPOrderHistoryContainsArabicScript(en)) {
+        if (ar.length == 0) ar = en;
+        en = @"";
+    }
+    if (primary.length > 0) {
+        BOOL hasAr = PPOrderHistoryContainsArabicScript(primary);
+        BOOL hasEn = PPOrderHistoryContainsLatinLetters(primary);
+        if (hasAr) {
+            if (ar.length == 0) ar = primary;
+        } else if (hasEn) {
+            if (en.length == 0) en = primary;
+        } else {
+            if (ar.length == 0) ar = primary;
+            if (en.length == 0) en = primary;
+        }
+    }
+    if (outAr) *outAr = ar ?: @"";
+    if (outEn) *outEn = en ?: @"";
 }
 
 static NSString *PPOrderHistoryNormalizedStatus(id value)
@@ -215,6 +282,14 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
                                              selector:@selector(pp_reduceMotionStatusDidChange)
                                                  name:UIAccessibilityReduceMotionStatusDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_handleOrderHistoryLanguageDidChange:)
+                                                 name:@"LanguageDidChangeNotification"
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_handleOrderHistoryLanguageDidChange:)
+                                                 name:PPLanguageDidChangeNotification
+                                               object:nil];
     [self fetchOrdersReset:YES];
     [self pp_startOrderHistoryAuthObservation];
 }
@@ -265,6 +340,24 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         return;
     }
     [self pp_applyHeroSurfaceWithAccent:[self pp_currentHeroAccentColor]];
+}
+
+- (void)pp_handleOrderHistoryLanguageDidChange:(NSNotification *)notification
+{
+    (void)notification;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *localeIdentifier = [Language isRTL] ? @"ar_QA" : @"en_QA";
+        NSLocale *locale = [[NSLocale alloc] initWithLocaleIdentifier:localeIdentifier];
+        self.orderDateFormatter.locale = locale;
+        [self.orderDateFormatter setLocalizedDateFormatFromTemplate:@"EEE d MMM yyyy h:mm a"];
+        self.orderAmountFormatter.locale = locale;
+        self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+        if (!self.orderHistorySurfaceController) {
+            [self refreshStatusFilterMenu];
+            [self refreshHeroHeader];
+        }
+        [self applyFiltersAndReload];
+    });
 }
 
 - (void)pp_reduceMotionStatusDidChange
@@ -1412,9 +1505,12 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
         NSString *imageURL = [self firstEmbeddedImageURLForOrder:order];
         NSString *firstItemID = [self firstItemIDForOrder:order];
-        if (imageURL.length == 0 && firstItemID.length > 0) {
-            imageURL = [self imageURLFromAccessoryData:self.accessoryCache[firstItemID]];
+        if (firstItemID.length > 0) {
+            NSDictionary *cached = self.accessoryCache[firstItemID];
             if (imageURL.length == 0) {
+                imageURL = [self imageURLFromAccessoryData:cached];
+            }
+            if (cached == nil && (imageURL.length == 0 || item.productTitle.length == 0)) {
                 [self fetchAccessoryPreviewForItemID:firstItemID orderID:order.orderId];
             }
         }
@@ -2111,12 +2207,18 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     cell.itemImageView.image = [UIImage imageNamed:@"placeholder"];
 
     NSString *embeddedImageURL = [self firstEmbeddedImageURLForOrder:order];
+    NSString *firstItemID = [self firstItemIDForOrder:order];
+    BOOL needsTitleHydration = firstItemID.length > 0 &&
+        self.accessoryCache[firstItemID] == nil &&
+        [self firstProductTitleForOrder:order].length == 0;
     if (embeddedImageURL.length > 0) {
         [GM setImageFromUrlString:embeddedImageURL imageView:cell.itemImageView phImage:@"placeholder"];
+        if (needsTitleHydration) {
+            [self fetchAccessoryPreviewForItemID:firstItemID orderID:order.orderId];
+        }
         return;
     }
 
-    NSString *firstItemID = [self firstItemIDForOrder:order];
     if (firstItemID.length == 0) return;
 
     NSDictionary *cached = self.accessoryCache[firstItemID];
@@ -2522,18 +2624,28 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
     FIRDocumentReference *primaryRef = [[db collectionWithPath:@"petAccessories"] documentWithPath:itemID];
 
     [primaryRef getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
-        if (!error && snapshot.exists) {
+        if (!error && snapshot.exists && snapshot.data) {
+            PetAccessory *parsed = [[PetAccessory alloc] initWithDictionary:snapshot.data
+                                                                 documentID:snapshot.documentID];
+            [[PetAccessoryManager sharedManager] cacheAccessory:parsed];
             if (completion) completion([self normalizedAccessoryDataFromSnapshotData:snapshot.data]);
             return;
         }
 
         FIRDocumentReference *fallbackRef = [[db collectionWithPath:@"Accessories"] documentWithPath:itemID];
         [fallbackRef getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable fallbackSnapshot, NSError * _Nullable fallbackError) {
-            if (fallbackError || !fallbackSnapshot.exists) {
-                if (completion) completion(nil);
+            if (!fallbackError && fallbackSnapshot.exists && fallbackSnapshot.data) {
+                if (completion) completion([self normalizedAccessoryDataFromSnapshotData:fallbackSnapshot.data]);
                 return;
             }
-            if (completion) completion([self normalizedAccessoryDataFromSnapshotData:fallbackSnapshot.data]);
+            FIRDocumentReference *medRef = [[db collectionWithPath:@"petMedicines"] documentWithPath:itemID];
+            [medRef getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable medSnapshot, NSError * _Nullable medError) {
+                if (medError || !medSnapshot.exists || !medSnapshot.data) {
+                    if (completion) completion(nil);
+                    return;
+                }
+                if (completion) completion([self normalizedAccessoryDataFromSnapshotData:medSnapshot.data]);
+            }];
         }];
     }];
 }
@@ -2542,10 +2654,10 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 {
     if (![data isKindOfClass:NSDictionary.class]) return nil;
 
-    NSString *name = PPOrderHistoryTrimmedString(data[@"name"]);
-    if (name.length == 0) {
-        name = PPOrderHistoryTrimmedString(data[@"title"]);
-    }
+    NSString *nameAr = nil;
+    NSString *nameEn = nil;
+    PPOrderHistorySplitBilingualName(data, &nameAr, &nameEn);
+    NSString *name = nameAr.length > 0 ? nameAr : (nameEn ?: @"");
 
     id rawPrice = data[@"finalPrice"] ?: data[@"price"];
     double price = [rawPrice respondsToSelector:@selector(doubleValue)] ? [rawPrice doubleValue] : 0.0;
@@ -2553,6 +2665,8 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
     return @{
         @"name": name ?: @"",
+        @"nameAr": nameAr ?: @"",
+        @"nameEn": nameEn ?: @"",
         @"price": @(MAX(0.0, price)),
         @"imageURL": imageURL ?: @""
     };
@@ -2675,17 +2789,34 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
 - (NSString *)firstProductTitleForOrder:(PPOrder *)order
 {
-    NSString *firstItemName = @"";
-    for (id item in order.items ?: @[]) {
-        if (![item isKindOfClass:NSDictionary.class]) continue;
-        NSDictionary *itemDict = (NSDictionary *)item;
-        firstItemName = PPOrderHistoryTrimmedString(itemDict[@"name"] ?: itemDict[@"title"]);
-        if (firstItemName.length > 0) {
-            break;
+    BOOL isRTL = Language.isRTL;
+    for (id rawItem in order.items ?: @[]) {
+        NSString *itemID = [self itemIDFromOrderItem:rawItem];
+        NSString *embeddedAr = @"";
+        NSString *embeddedEn = @"";
+        if ([rawItem isKindOfClass:NSDictionary.class]) {
+            PPOrderHistorySplitBilingualName((NSDictionary *)rawItem, &embeddedAr, &embeddedEn);
+        }
+
+        NSDictionary *cached = itemID.length > 0 ? self.accessoryCache[itemID] : nil;
+        NSString *cachedAr = PPOrderHistoryTrimmedString(cached[@"nameAr"]);
+        NSString *cachedEn = PPOrderHistoryTrimmedString(cached[@"nameEn"]);
+
+        PetAccessory *cachedAcc = itemID.length > 0
+            ? [[PetAccessoryManager sharedManager] cachedAccessoryForID:itemID]
+            : nil;
+        NSString *accAr = PPOrderHistoryTrimmedString(cachedAcc.nameAr);
+        NSString *accEn = PPOrderHistoryTrimmedString(cachedAcc.nameEn);
+
+        NSString *resolved = isRTL
+            ? (embeddedAr.length > 0 ? embeddedAr : (cachedAr.length > 0 ? cachedAr : accAr))
+            : (embeddedEn.length > 0 ? embeddedEn : (cachedEn.length > 0 ? cachedEn : accEn));
+        if (resolved.length > 0) {
+            return resolved;
         }
     }
 
-    return firstItemName;
+    return @"";
 }
 
 - (NSString *)primaryDescriptionForOrder:(PPOrder *)order

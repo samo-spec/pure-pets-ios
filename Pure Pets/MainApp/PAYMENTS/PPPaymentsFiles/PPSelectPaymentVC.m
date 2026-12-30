@@ -16,6 +16,8 @@
 #import "PPPaymentManager.h"
 #import "CartManager.h"
 #import "CartItem.h"
+#import "PetAccessory.h"
+#import "PetAccessoryManager.h"
 #import "PPCartCalculator.h"
 #import "PPAddressesManager.h"
 #import "UserModel.h"
@@ -32,6 +34,7 @@
 #import <os/signpost.h>
 
 @import FirebaseAuth;
+@import FirebaseFirestore;
 
 #define PPORDERLog(fmt, ...) NSLog((@"PPBackend > SELECT_PAYMENT : " fmt), ##__VA_ARGS__)
 
@@ -235,6 +238,8 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [[CartManager sharedManager] refreshPricingConfiguration];
+    [[CartManager sharedManager] refreshCartStockAvailabilityIfNeededWithCompletion:nil];
+    [self pp_hydrateExplicitCheckoutItemsIfNeeded];
     [self pp_applyPaymentHeroNavBar];
     [self pp_applyPaymentHeroTheme];
     [self.summaryView setCheckoutLoading:self.isCheckoutInProgress || self.isPreparingCheckout];
@@ -290,7 +295,8 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     self.instrumentManager = [UserPaymentInstrumentManager sharedManager];
     self.availableMethods = [PaymentMethod defaultMethods];
     self.userInstruments = @[];
-    self.initialPaymentSelectionID = PPCurrentUser.SelectedInstrument.instrumentID;
+    self.paymentSelectionWasExplicit = NO;
+    self.initialPaymentSelectionID = nil;
     self.view.backgroundColor = AppBackgroundClr;
     self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.navigationItem.title = nil;
@@ -322,6 +328,14 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(pp_handlePricingConfigurationDidChangeNotification:)
                                                  name:kCartUpdatedNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_handleLanguageDidChangeNotification:)
+                                                 name:@"LanguageDidChangeNotification"
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_handleLanguageDidChangeNotification:)
+                                                 name:PPLanguageDidChangeNotification
                                                object:nil];
     os_signpost_interval_end(PPPaymentPresentationLog(), constructionTraceID, "PaymentViewConstruction");
 }
@@ -448,9 +462,8 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
-    if (scrollView != self.paymentCollection) return;
-    CGFloat y = scrollView.contentOffset.y + scrollView.adjustedContentInset.top;
-    self.navTitleSubtitleStack.hidden = y < self.receiptHeading.font.lineHeight + PPSpaceBase;
+    (void)scrollView;
+    self.navTitleSubtitleStack.hidden = NO;
 }
 
 - (UIStackView *)pp_quoteLine:(NSString *)caption amountLabel:(UILabel *)amount
@@ -487,8 +500,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
                                                 style:UIFontTextStyleLargeTitle color:AppPrimaryTextClr];
     self.receiptHeading.accessibilityTraits = UIAccessibilityTraitHeader;
     self.receiptHeading.accessibilityIdentifier = @"checkout.orderHeading";
-    [self.paymentPreludeView addArrangedSubview:self.receiptHeading];
-    [self.paymentPreludeView setCustomSpacing:PPSpaceBase afterView:self.receiptHeading];
+    self.receiptHeading.hidden = YES;
 
     self.reviewButton = [UIControl new];
     self.reviewButton.isAccessibilityElement = YES;
@@ -587,12 +599,13 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
 - (void)pp_setupHeroSection
 {
     self.heroTitleLabel = [self pp_reviewLabelWithText:kLang(@"checkout_user_payment")
-                                                font:[GM boldFontWithSize:PPFontHeadline]
-                                               style:UIFontTextStyleHeadline color:AppPrimaryTextClr];
+                                                font:[GM boldFontWithSize:PPFontTitle1]
+                                               style:UIFontTextStyleTitle1 color:AppPrimaryTextClr];
     self.heroTitleLabel.numberOfLines = 1;
     self.heroTitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    self.heroTitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
-        scaledFontForFont:[GM boldFontWithSize:PPFontHeadline] maximumPointSize:22.0];
+    self.heroTitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
+    self.heroTitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1]
+        scaledFontForFont:[GM boldFontWithSize:PPFontTitle1]];
     self.heroTitleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     self.heroTitleLabel.accessibilityIdentifier = @"paymentSelection.title";
 
@@ -607,7 +620,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
 
     self.navTitleSubtitleStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.heroTitleLabel, self.heroSubtitleLabel]];
     self.heroSubtitleLabel.hidden = YES;
-    self.navTitleSubtitleStack.hidden = YES;
+    self.navTitleSubtitleStack.hidden = NO;
     self.navTitleSubtitleStack.translatesAutoresizingMaskIntoConstraints = NO;
     self.navTitleSubtitleStack.axis = UILayoutConstraintAxisVertical;
     self.navTitleSubtitleStack.alignment = UIStackViewAlignmentFill;
@@ -893,14 +906,12 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     if (!bar) return;
     bar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     if (!self.heroBackButton) {
-        self.heroBackButton = [UIButton buttonWithType:UIButtonTypeSystem];
-        [self.heroBackButton setImage:[UIImage systemImageNamed:([Language isRTL] ? @"chevron.right" : @"chevron.left")] forState:UIControlStateNormal];
-        [self.heroBackButton addTarget:self action:@selector(onBack) forControlEvents:UIControlEventTouchUpInside];
-        self.heroBackButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-        [PPAuthScaffoldView applyNavigationButtonStyleToButton:self.heroBackButton];
-        self.heroBackButton.accessibilityIdentifier = @"paymentSelection.back";
+        self.heroBackButton = [PPAuthScaffoldView navigationBackButton];
         self.heroBackButton.accessibilityLabel = kLang(@"Back");
+        [self.heroBackButton addTarget:self action:@selector(onBack) forControlEvents:UIControlEventTouchUpInside];
+        self.heroBackButton.accessibilityIdentifier = @"paymentSelection.back";
     }
+    self.navTitleSubtitleStack.hidden = NO;
     if (self.heroBackButton.superview != bar || self.navTitleSubtitleStack.superview != bar) {
         [self.heroBackButton removeFromSuperview];
         [self.navTitleSubtitleStack removeFromSuperview];
@@ -909,7 +920,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
         [NSLayoutConstraint activateConstraints:@[
             [self.heroBackButton.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor],
             [self.heroBackButton.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
-            [self.navTitleSubtitleStack.leadingAnchor constraintEqualToAnchor:self.heroBackButton.trailingAnchor constant:PPSpaceSM],
+            [self.navTitleSubtitleStack.leadingAnchor constraintEqualToAnchor:self.heroBackButton.trailingAnchor constant:PPSpaceMD],
             [self.navTitleSubtitleStack.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:-PPSpaceSM],
             [self.navTitleSubtitleStack.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor]
         ]];
@@ -925,7 +936,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
         resolvedWidth = viewWidth > 2.0 * PPScreenMargin ? viewWidth : CGRectGetWidth(UIScreen.mainScreen.bounds);
     }
     UIStackView *stack = [kind isEqualToString:UICollectionElementKindSectionHeader] ? self.paymentPreludeView : self.deliveryDetailsView;
-    CGFloat contentWidth = MAX(1.0, MIN(680.0, resolvedWidth - 2.0 * PPScreenMargin));
+    CGFloat contentWidth = MAX(1.0, resolvedWidth - 2.0 * PPPaymentColumnInset(resolvedWidth));
     CGSize size = [stack systemLayoutSizeFittingSize:CGSizeMake(contentWidth, UILayoutFittingCompressedSize.height)
                                       withHorizontalFittingPriority:UILayoutPriorityRequired
                                             verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
@@ -939,11 +950,13 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     [stack removeFromSuperview];
     [section addSubview:stack];
     NSLayoutConstraint *preferredWidth = [stack.widthAnchor constraintEqualToAnchor:section.widthAnchor constant:-2.0 * PPScreenMargin];
-    preferredWidth.priority = UILayoutPriorityDefaultHigh;
+    // Fill the same column used at measurement time. Only the wide-screen cap
+    // should win over this width, even when all the receipt labels are short.
+    preferredWidth.priority = UILayoutPriorityRequired - 1;
     [NSLayoutConstraint activateConstraints:@[
         [stack.topAnchor constraintEqualToAnchor:section.topAnchor constant:PPSpaceBase],
         [stack.centerXAnchor constraintEqualToAnchor:section.centerXAnchor],
-        [stack.widthAnchor constraintLessThanOrEqualToConstant:680.0],
+        [stack.widthAnchor constraintLessThanOrEqualToConstant:PPPaymentColumnMaxWidth],
         preferredWidth
     ]];
 }
@@ -970,7 +983,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     if (width <= 0 || fabs(width - self.paymentContentWidth) < 0.5) return;
     self.paymentContentWidth = width;
     UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)self.paymentCollection.collectionViewLayout;
-    CGFloat margin = MAX(PPScreenMargin, (width - 680.0) / 2.0);
+    CGFloat margin = PPPaymentColumnInset(width);
     layout.sectionInset = UIEdgeInsetsMake(PPSpaceXS, margin, 0, margin);
     [layout invalidateLayout];
 }
@@ -1224,6 +1237,71 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     [self pp_refreshCheckoutPricingPresentation];
 }
 
+- (void)pp_handleLanguageDidChangeNotification:(NSNotification *)notification
+{
+    (void)notification;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.isViewLoaded) return;
+        self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+        self.paymentCollection.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+        self.heroTitleLabel.text = kLang(@"checkout_user_payment");
+        self.heroTitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
+        self.heroBackButton.accessibilityLabel = kLang(@"Back");
+        [[CartManager sharedManager] refreshCartStockAvailabilityIfNeededWithCompletion:nil];
+        [self pp_hydrateExplicitCheckoutItemsIfNeeded];
+        [self pp_applyPaymentHeroNavBar];
+        [self pp_refreshCheckoutPricingPresentation];
+    });
+}
+
+- (void)pp_hydrateExplicitCheckoutItemsIfNeeded
+{
+    if (self.explicitCheckoutItems.count == 0) return;
+    BOOL activeIsRTL = Language.isRTL;
+    FIRFirestore *db = [FIRFirestore firestore];
+    __weak typeof(self) weakSelf = self;
+    for (CartItem *item in self.explicitCheckoutItems) {
+        if (item.itemID.length == 0 || [item.itemID containsString:@"/"]) continue;
+        BOOL missingActive = activeIsRTL ? (item.nameAr.length == 0) : (item.nameEn.length == 0);
+        if (!missingActive) continue;
+        PetAccessory *cached = [[PetAccessoryManager sharedManager] cachedAccessoryForID:item.itemID];
+        if (cached) {
+            if (item.nameAr.length == 0 && cached.nameAr.length > 0) item.nameAr = cached.nameAr;
+            if (item.nameEn.length == 0 && cached.nameEn.length > 0) item.nameEn = cached.nameEn;
+            if (!(activeIsRTL ? (item.nameAr.length == 0) : (item.nameEn.length == 0))) {
+                continue;
+            }
+        }
+        NSString *targetID = item.itemID;
+        [[[db collectionWithPath:@"petAccessories"] documentWithPath:targetID]
+         getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
+            if (error || !snapshot.exists || !snapshot.data) return;
+            PetAccessory *parsed = [[PetAccessory alloc] initWithDictionary:snapshot.data
+                                                                 documentID:snapshot.documentID];
+            [[PetAccessoryManager sharedManager] cacheAccessory:parsed];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                BOOL updated = NO;
+                for (CartItem *candidate in self.explicitCheckoutItems) {
+                    if (![candidate.itemID isEqualToString:targetID]) continue;
+                    if (candidate.nameAr.length == 0 && parsed.nameAr.length > 0) {
+                        candidate.nameAr = parsed.nameAr;
+                        updated = YES;
+                    }
+                    if (candidate.nameEn.length == 0 && parsed.nameEn.length > 0) {
+                        candidate.nameEn = parsed.nameEn;
+                        updated = YES;
+                    }
+                }
+                if (updated) {
+                    [self pp_refreshCheckoutPricingPresentation];
+                }
+            });
+        }];
+    }
+}
+
 - (void)pp_refreshCheckoutPricingPresentation
 {
     PPCartSummary *summary = [self pp_checkoutSummary];
@@ -1446,14 +1524,9 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
 
 - (UIButton *)pp_sheetCloseButton
 {
-    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButton *close = [PPAuthScaffoldView navigationBackButton];
     [close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
     close.accessibilityLabel = kLang(@"checkout_user_close");
-    close.tintColor = AppPrimaryTextClr;
-    close.backgroundColor = AppSurfColor;
-    PPApplyContinuousCorners(close, PPTouchTargetMin / 2);
-    [close.widthAnchor constraintEqualToConstant:PPTouchTargetMin].active = YES;
-    [close.heightAnchor constraintEqualToConstant:PPTouchTargetMin].active = YES;
     return close;
 }
 
@@ -1681,6 +1754,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     UIButton *cancelButton = [self pp_sheetCloseButton];
     UIButton *continueButton = [self pp_sheetAction:kLang(@"checkout_user_save") primary:YES];
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, cancelButton]];
+    header.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     header.alignment = UIStackViewAlignmentCenter;
     header.spacing = PPSpaceSM;
     UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[header, subtitleLabel, caption, phoneStack, errorLabel, disclosure, continueButton]];
@@ -2331,7 +2405,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     group.axis = UILayoutConstraintAxisVertical;
     group.spacing = PPSpaceXS;
     if (isfinite(order.totalAmount) && order.totalAmount > 0) {
-        UILabel *amount = [self pp_reviewLabelWithText:[self.summaryView formattedCheckoutAmount:order.totalAmount]
+        UILabel *amount = [self pp_reviewLabelWithText:[self.summaryView formattedCheckoutAmount:order.totalAmount currencyCode:order.currency]
             font:[GM boldFontWithSize:PPFontLargeTitle] style:UIFontTextStyleLargeTitle color:AppPrimaryTextClr];
         amount.textAlignment = NSTextAlignmentCenter;
         [group addArrangedSubview:amount];
@@ -2381,6 +2455,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     if (comparison && secondary.length) {
         UIButton *close = [self pp_sheetCloseButton];
         [close addAction:[UIAction actionWithHandler:^(UIAction *action) { resolve(nil); }] forControlEvents:UIControlEventTouchUpInside];
+        header.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
         [header addArrangedSubview:close];
     }
     UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[header, details]];

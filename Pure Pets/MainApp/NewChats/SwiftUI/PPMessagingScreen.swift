@@ -4098,15 +4098,9 @@ private struct PPMessagingReportSheet: View {
     private var header: some View {
         HStack(spacing: PPSpace.md) {
             if !finished {
-                Button {
+                PPSheetBackButton {
                     guard !sending else { return }
                     dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.ppAccentText)
-                        .frame(width: 44, height: 44)
-                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.medium))
                 }
                 .disabled(sending)
                 .accessibilityLabel(localized("chat.cancel"))
@@ -4372,6 +4366,8 @@ private struct PPMessagingConversationActionsSheet: View {
 
     private var sheetHeader: some View {
         HStack(spacing: 14) {
+            PPSheetBackButton { dismiss() }
+                .accessibilityLabel(localized("Close"))
             identityMark
 
             VStack(alignment: .leading, spacing: 1) {
@@ -4388,22 +4384,6 @@ private struct PPMessagingConversationActionsSheet: View {
             }
 
             Spacer(minLength: 10)
-
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(PPMessagingPalette.primaryText)
-                    .frame(width: 44, height: 44)
-                    .background(PPMessagingPalette.controlSurface, in: Circle())
-                    .overlay {
-                        Circle()
-                            .strokeBorder(PPMessagingPalette.controlStroke, lineWidth: 0.8)
-                    }
-            }
-            .buttonStyle(PPMessagingPressButtonStyle())
-            .accessibilityLabel(localized("Close"))
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 5)

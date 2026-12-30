@@ -7,6 +7,7 @@
 //
 
 #import "ArchiveManagerVC.h"
+#import "PPAuthScaffoldView.h"
 #import "PrefixHeader.pch"
 
 static NSString * const kFolderCellID = @"PPArchiveFolderCell";
@@ -235,11 +236,9 @@ typedef NS_ENUM(NSInteger, PPArchiveSection) {
     self.title = kLang(@"_archiveTitle");
     self.navigationController.navigationBar.prefersLargeTitles = NO;
 
-    UIBarButtonItem *closeItem = [[UIBarButtonItem alloc]
-        initWithImage:[UIImage systemImageNamed:@"xmark.circle.fill"]
-                style:UIBarButtonItemStylePlain target:self action:@selector(dismissVC)];
-    closeItem.tintColor = [UIColor secondaryLabelColor];
-    self.navigationItem.leftBarButtonItem = closeItem;
+    self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.navigationController.navigationBar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView sheetBackItemWithTarget:self action:@selector(dismissVC)];
 
     UIBarButtonItem *addItem = [[UIBarButtonItem alloc]
         initWithImage:[UIImage systemImageNamed:@"plus.circle.fill"]
@@ -303,8 +302,13 @@ typedef NS_ENUM(NSInteger, PPArchiveSection) {
     _ringIdLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [_headerCardView addSubview:_ringIdLabel];
 
+    NSLayoutYAxisAnchor *cardTop = self.view.safeAreaLayoutGuide.topAnchor;
+    if (!self.navigationController) {
+        UIButton *back = [PPAuthScaffoldView installSheetBackButtonInView:self.view target:self action:@selector(dismissVC)];
+        cardTop = back.bottomAnchor;
+    }
     [NSLayoutConstraint activateConstraints:@[
-        [_headerCardView.topAnchor      constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
+        [_headerCardView.topAnchor      constraintEqualToAnchor:cardTop constant:12],
         [_headerCardView.leadingAnchor  constraintEqualToAnchor:self.view.leadingAnchor  constant:16],
         [_headerCardView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
         [_headerCardView.heightAnchor   constraintEqualToConstant:110],

@@ -112,6 +112,64 @@ static NSString *PPAccessorySafeString(id value)
     return @"";
 }
 
+static BOOL PPAccessoryContainsArabicScript(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 0x0600 && ch <= 0x06FF) ||
+            (ch >= 0x0750 && ch <= 0x077F) ||
+            (ch >= 0x08A0 && ch <= 0x08FF) ||
+            (ch >= 0xFB50 && ch <= 0xFDFF) ||
+            (ch >= 0xFE70 && ch <= 0xFEFF)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL PPAccessoryContainsLatinLetters(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void PPAccessorySplitBilingualPair(NSString *explicitAr,
+                                          NSString *explicitEn,
+                                          NSString *genericPrimary,
+                                          NSString * __autoreleasing *outAr,
+                                          NSString * __autoreleasing *outEn)
+{
+    NSString *ar = PPAccessoryTrimmedString(explicitAr);
+    NSString *en = PPAccessoryTrimmedString(explicitEn);
+    NSString *primary = PPAccessoryTrimmedString(genericPrimary);
+
+    if (ar.length == 0 && primary.length > 0) {
+        if (PPAccessoryContainsArabicScript(primary) || !PPAccessoryContainsLatinLetters(primary)) {
+            ar = primary;
+        }
+    }
+    if (en.length == 0 && primary.length > 0 && !PPAccessoryContainsArabicScript(primary)) {
+        en = primary;
+    }
+    if (ar.length > 0 && !PPAccessoryContainsArabicScript(ar) && PPAccessoryContainsLatinLetters(ar) && en.length > 0 && [ar isEqualToString:en]) {
+        ar = @"";
+    }
+    if (en.length > 0 && PPAccessoryContainsArabicScript(en)) {
+        if (ar.length == 0) ar = en;
+        en = @"";
+    }
+
+    if (outAr) *outAr = ar ?: @"";
+    if (outEn) *outEn = en ?: @"";
+}
+
 static NSDictionary *PPAccessorySanitizedSelectedOptions(id value)
 {
     if (![value isKindOfClass:[NSDictionary class]]) {
@@ -154,17 +212,58 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
 @end
 
 
-@implementation PetAccessory
+@implementation PetAccessory {
+    NSString *_explicitName;
+    NSString *_explicitDesc;
+    NSString *_explicitColorName;
+}
+
+@dynamic name, desc, colorName;
+
+- (NSString *)name {
+    if (_explicitName != nil) return _explicitName;
+    return Language.isRTL ? (_nameAr ?: @"") : (_nameEn ?: @"");
+}
+
+- (void)setName:(NSString *)name {
+    _explicitName = [name copy];
+}
+
+- (NSString *)desc {
+    if (_explicitDesc != nil) return _explicitDesc;
+    return Language.isRTL ? (_descAr ?: @"") : (_descEn ?: @"");
+}
+
+- (void)setDesc:(NSString *)desc {
+    _explicitDesc = [desc copy];
+}
+
+- (NSString *)colorName {
+    if (_explicitColorName != nil) return _explicitColorName;
+    NSString *resolved = Language.isRTL ? _colorNameAr : _colorNameEn;
+    return resolved.length > 0 ? resolved : nil;
+}
+
+- (void)setColorName:(NSString *)colorName {
+    _explicitColorName = [colorName copy];
+}
+
 - (NSDictionary *)toFirestoreDictionary {
     NSMutableDictionary *dict = [NSMutableDictionary dictionary];
     
     // Basic info
-    if (self.name)
+    NSString *persistedArName = _explicitName ?: (_nameAr.length > 0 ? _nameAr : _nameEn);
+    if (persistedArName.length > 0)
     {
-        dict[@"name"] = self.name;
+        dict[@"name"] = persistedArName;
     }
-    dict[@"searchTitle"] = [ArabicNormalizer normalize:self.name ?: @""];
-    if (self.desc) dict[@"desc"] = self.desc;
+    if (_nameEn.length > 0) {
+        dict[@"nameEn"] = _nameEn;
+    }
+    dict[@"searchTitle"] = [ArabicNormalizer normalize:persistedArName ?: @""];
+    NSString *persistedArDesc = _explicitDesc ?: (_descAr.length > 0 ? _descAr : _descEn);
+    if (persistedArDesc) dict[@"desc"] = persistedArDesc;
+    if (_descEn.length > 0) dict[@"descEn"] = _descEn;
     if (self.price) dict[@"price"] = self.price;
     
     // Discount fields
@@ -457,12 +556,29 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
             dict = @{};
         }
         _accessoryID = PPAccessorySafeString(docID);
-        NSString *arName = PPAccessorySafeString(dict[@"name"]);
-        NSString *enName = PPAccessorySafeString(dict[@"nameEn"]);
-        _name = Language.isRTL
-            ? (arName.length > 0 ? arName : enName)
-            : (enName.length > 0 ? enName : arName);
-        _desc = PPAccessorySafeString(dict[@"desc"]);
+        NSString *parsedNameAr = @"";
+        NSString *parsedNameEn = @"";
+        PPAccessorySplitBilingualPair(
+            PPAccessoryStringValueForKeys(dict, @[@"nameAr", @"name_ar", @"titleAr", @"title_ar"]),
+            PPAccessoryStringValueForKeys(dict, @[@"nameEn", @"name_en", @"titleEn", @"title_en"]),
+            PPAccessoryStringValueForKeys(dict, @[@"name", @"title"]),
+            &parsedNameAr,
+            &parsedNameEn
+        );
+        _nameAr = parsedNameAr;
+        _nameEn = parsedNameEn;
+
+        NSString *parsedDescAr = @"";
+        NSString *parsedDescEn = @"";
+        PPAccessorySplitBilingualPair(
+            PPAccessoryStringValueForKeys(dict, @[@"descAr", @"desc_ar", @"descriptionAr", @"description_ar"]),
+            PPAccessoryStringValueForKeys(dict, @[@"descEn", @"desc_en", @"descriptionEn", @"description_en"]),
+            PPAccessoryStringValueForKeys(dict, @[@"desc", @"description"]),
+            &parsedDescAr,
+            &parsedDescEn
+        );
+        _descAr = parsedDescAr;
+        _descEn = parsedDescEn;
         _price = PPAccessorySafeNumber(dict[@"price"]) ?: @(0);
         NSNumber *finalPriceValue = PPAccessorySafeNumber(dict[@"finalPrice"]);
         if (finalPriceValue != nil &&
@@ -607,8 +723,17 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
         _variantId = variantIdentity.length > 0 ? variantIdentity : nil;
         NSString *colorIdentity = PPAccessoryStringValueForKeys(dict, @[@"variantColorId", @"colorID", @"colorId"]);
         _colorID = colorIdentity.length > 0 ? colorIdentity : nil;
-        NSString *colorLabel = PPAccessoryStringValueForKeys(dict, @[@"variantColorName", @"colorName"]);
-        _colorName = colorLabel.length > 0 ? colorLabel : nil;
+        NSString *parsedColorAr = @"";
+        NSString *parsedColorEn = @"";
+        PPAccessorySplitBilingualPair(
+            PPAccessoryStringValueForKeys(dict, @[@"variantColorNameAr", @"colorNameAr"]),
+            PPAccessoryStringValueForKeys(dict, @[@"variantColorNameEn", @"colorNameEn"]),
+            PPAccessoryStringValueForKeys(dict, @[@"variantColorName", @"colorName"]),
+            &parsedColorAr,
+            &parsedColorEn
+        );
+        _colorNameAr = parsedColorAr.length > 0 ? parsedColorAr : nil;
+        _colorNameEn = parsedColorEn.length > 0 ? parsedColorEn : nil;
         NSString *skuValue = PPAccessoryStringValueForKeys(dict, @[@"sku"]);
         _sku = skuValue.length > 0 ? skuValue : nil;
         NSString *barcodeValue = PPAccessoryStringValueForKeys(dict, @[@"barcode"]);
@@ -670,7 +795,9 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
 + (instancetype)deepCopyFrom:(PetAccessory *)source {
     PetAccessory *copy = [[PetAccessory alloc] init];
     copy.accessoryID = [source.accessoryID copy];
-    copy.name = [source.name copy];
+    copy->_explicitName = [source->_explicitName copy];
+    copy.nameAr = [source.nameAr copy];
+    copy.nameEn = [source.nameEn copy];
     copy.price = [source.price copy];
     copy.discountPercent = [source.discountPercent copy];
     copy.discountAmount = [source.discountAmount copy];
@@ -678,7 +805,9 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
     copy.weight = [source.weight copy];
     copy.weightUnit = [source.weightUnit copy];
     copy.size = [source.size copy];
-    copy.desc = [source.desc copy];
+    copy->_explicitDesc = [source->_explicitDesc copy];
+    copy.descAr = [source.descAr copy];
+    copy.descEn = [source.descEn copy];
     copy.blurHash = [source.blurHash copy];
     copy.petMainCategoryID = source.petMainCategoryID;
     copy.petSubCategoryID = source.petSubCategoryID;
@@ -714,7 +843,9 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
     copy.variantSortOrder = source.variantSortOrder;
     copy.variantId = [source.variantId copy];
     copy.colorID = [source.colorID copy];
-    copy.colorName = [source.colorName copy];
+    copy->_explicitColorName = [source->_explicitColorName copy];
+    copy.colorNameAr = [source.colorNameAr copy];
+    copy.colorNameEn = [source.colorNameEn copy];
     copy.sku = [source.sku copy];
     copy.barcode = [source.barcode copy];
     copy.minPrice = [source.minPrice copy];
@@ -1091,7 +1222,8 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
     
     if (pdfData) {
         // Save to temporary file
-        NSString *tempPath = [NSTemporaryDirectory() stringByAppendingFormat:@"%@.pdf", accessory.name ?: @"accessory"];
+        NSString *safePDFName = accessory.name.length > 0 ? accessory.name : @"accessory";
+        NSString *tempPath = [NSTemporaryDirectory() stringByAppendingFormat:@"%@.pdf", safePDFName];
         [pdfData writeToFile:tempPath atomically:YES];
         
         // Share the file

@@ -460,6 +460,35 @@
     }
 }
 
++ (UIButton *)navigationBackButton {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    [button setImage:[UIImage systemImageNamed:Language.isRTL ? @"chevron.right" : @"chevron.left"]
+            forState:UIControlStateNormal];
+    button.accessibilityLabel = kLang(@"Back");
+    [self applyNavigationButtonStyleToButton:button];
+    return button;
+}
+
++ (UIBarButtonItem *)sheetBackItemWithTarget:(id)target action:(SEL)action {
+    UIButton *button = [self navigationBackButton];
+    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    return [self standaloneNavigationItemWithButton:button];
+}
+
+// Directly presented sheets have no navigation bar to host a bar item.
++ (UIButton *)installSheetBackButtonInView:(UIView *)view target:(id)target action:(SEL)action {
+    UIButton *button = [self navigationBackButton];
+    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    [view addSubview:button];
+    UILayoutGuide *safe = view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [button.topAnchor constraintEqualToAnchor:safe.topAnchor constant:PPSpaceBase],
+        [button.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:PPScreenMargin]
+    ]];
+    return button;
+}
+
 + (UIBarButtonItem *)standaloneNavigationItemWithButton:(UIButton *)button {
     UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:button];
     if (@available(iOS 26.0, *)) {

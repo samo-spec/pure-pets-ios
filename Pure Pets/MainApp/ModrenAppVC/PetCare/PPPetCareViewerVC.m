@@ -265,10 +265,30 @@
     PPMedicineViewerContent *content = [[PPMedicineViewerContent alloc] init];
     content.identifier = PPPetCareMedicineItemIdentifier(self.medicine);
     content.title = PPPetCareSafeString(self.medicine.title);
-    content.category = PPPetCareSafeString(self.medicine.category);
+    content.category = PPPetCareLocalizedMedicineCategory(self.medicine);
     content.speciesNames = PPPetCareListedSpecies(self.medicine);
     // This is browsing context, never evidence that a medicine suits a species.
-    content.discoveryContext = self.mainKindName;
+    NSString *contextName = PPPetCareSafeString(self.mainKindName);
+    if (contextName.length > 0) {
+        BOOL hasAr = PPPetCareTextContainsArabicScript(contextName);
+        BOOL hasEn = PPPetCareTextContainsLatinLetters(contextName);
+        if ((Language.isRTL && !hasAr && hasEn) || (!Language.isRTL && hasAr)) {
+            NSString *lower = contextName.lowercaseString;
+            for (MainKindsModel *kind in MainKindsArrayManager.shared.MainKindsArray ?: @[]) {
+                NSString *ar = PPPetCareSafeString(kind.KindNameAr);
+                NSString *en = PPPetCareSafeString(kind.KindNameEn);
+                if ([ar.lowercaseString isEqualToString:lower] || [en.lowercaseString isEqualToString:lower]) {
+                    contextName = Language.isRTL ? ar : en;
+                    break;
+                }
+            }
+            if ((Language.isRTL && !PPPetCareTextContainsArabicScript(contextName)) ||
+                (!Language.isRTL && PPPetCareTextContainsArabicScript(contextName))) {
+                contextName = @"";
+            }
+        }
+    }
+    content.discoveryContext = contextName;
     content.descriptionText = PPPetCareSafeString(self.medicine.medicineDescription);
     content.imageURL = PPPetCareSafeString(self.medicine.imageUrl);
     content.displayPrice = [self pp_formattedPrice];
@@ -296,6 +316,7 @@
             [self pp_refreshMedicineFavorite:nil];
         }
         self.bottomBar.favButton.accessibilityLabel = kLang(@"pet_care_viewer_share");
+        [self.medicineHost updateWithContent:[self pp_presentationContent]];
         [self pp_syncBottomBarState];
         [self.view setNeedsLayout];
     });

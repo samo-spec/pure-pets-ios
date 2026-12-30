@@ -1,4 +1,5 @@
 #import "PPProfileDraftSheet.h"
+#import "PPAuthScaffoldView.h"
 #import "PPProfilePortraitViews.h"
 #import <IQKeyboardManager/IQKeyboardManager.h>
 #import <Pure_Pets-Swift.h>
@@ -42,16 +43,11 @@ static CGFloat PPProfileFittingHeight(UIView *view, CGFloat width)
     UILabel *heading = PPPortraitLabel(21, YES, UIFontTextStyleTitle2);
     heading.text = self.title;
     heading.accessibilityTraits |= UIAccessibilityTraitHeader;
-    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-    [close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
-    close.tintColor = UIColor.ppTextPrimary;
-    close.backgroundColor = UIColor.tertiarySystemFillColor;
-    close.layer.cornerRadius = 22;
+    UIButton *close = [PPAuthScaffoldView navigationBackButton];
     close.accessibilityLabel = kLang(@"Close");
-    [close.widthAnchor constraintEqualToConstant:44].active = YES;
-    [close.heightAnchor constraintEqualToConstant:44].active = YES;
     [close addTarget:self action:@selector(closeSheet) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *header = PPPortraitStack(@[heading, close], UILayoutConstraintAxisHorizontal, 12);
+    UIStackView *header = PPPortraitStack(@[close, heading], UILayoutConstraintAxisHorizontal, 12);
+    header.alignment = UIStackViewAlignmentCenter;
     UIButton *primary = PPPortraitPrimaryButton(_primaryTitle);
     primary.accessibilityIdentifier = self.initialInput ? @"profile.edit.done" : @"profile.review.save";
     [primary addTarget:self action:@selector(confirm) forControlEvents:UIControlEventTouchUpInside];

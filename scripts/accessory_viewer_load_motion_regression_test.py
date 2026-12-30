@@ -126,6 +126,26 @@ check(
     and ".fade(duration: reduceMotion || homeImageTransitionsDisabled ? 0 : fadeDuration)" in REMOTE_IMAGE,
 )
 
+listener = STORE.split("private func startLiveListener()", 1)[1].split("private func stopLiveListener()", 1)[0]
+product = BRIDGE.split('collectionWithPath:@"petAccessories"] documentWithPath:cleanID];', 1)[1].split("+ (void)fetchOwnerForAccessory:", 1)[0]
+check(
+    "Product cache, uncommitted changes and local deletion cannot establish server stock",
+    "addSnapshotListenerWithIncludeMetadataChanges:YES" in product
+    and product.index("snapshot.metadata.isFromCache") < product.index("snapshot.metadata.hasPendingWrites")
+    < product.index("onUpdate(PPAccessoryLiveUpdateStatusFailed") < product.index("if (!snapshot.exists)")
+    < product.index("onUpdate(PPAccessoryLiveUpdateStatusUpdated"),
+)
+check(
+    "Detail, quick add and variant previews wait for a confirmed product, with bounded recovery",
+    "var livePhase: PPAccessoryViewerLivePhase = .refreshing" in STORE
+    and "livePhase = nextSnapshot.isUnavailable ? .deleted : .refreshing" in STORE
+    and "if contentScope" not in listener
+    and listener.index("livePhase = .refreshing") < listener.index("observeShop()")
+    and listener.count("self.liveRequestID == requestID") >= 2
+    and "self.livePhase == .refreshing else { return }" in listener
+    and "guard livePhase == .current, let accessory, let snapshot else { return false }" in STORE,
+)
+
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:
     print(("PASS " if passed else "FAIL ") + name)

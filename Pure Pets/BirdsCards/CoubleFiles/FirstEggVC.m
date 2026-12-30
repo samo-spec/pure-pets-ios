@@ -6,6 +6,7 @@
 //
 
 #import "FirstEggVC.h"
+#import "PPAuthScaffoldView.h"
 #import "AppDelegate.h"
 #import "eggDatesCell.h"
 
@@ -76,10 +77,7 @@
     self.headerTitleLabel.textColor = [UIColor whiteColor];
     self.headerTitleLabel.text = kLang(@"FirstEggDate");
 
-    self.dismissButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.dismissButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.dismissButton setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
-    self.dismissButton.tintColor = [UIColor whiteColor];
+    self.dismissButton = [PPAuthScaffoldView navigationBackButton];
     [self.dismissButton addTarget:self action:@selector(dismissBTN:) forControlEvents:UIControlEventTouchUpInside];
 
     // --- Cage name text field ---
@@ -217,6 +215,7 @@
     // Header
     [self.contentView addSubview:self.headerView];
     [self.headerView addSubview:self.headerTitleLabel];
+    self.headerView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [self.headerView addSubview:self.dismissButton];
 
     // Cage name
@@ -290,10 +289,9 @@
         [self.headerTitleLabel.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor]
     ]];
     [NSLayoutConstraint activateConstraints:@[
-        [self.dismissButton.trailingAnchor constraintEqualToAnchor:self.headerView.trailingAnchor constant:-16],
+        [self.dismissButton.leadingAnchor constraintEqualToAnchor:self.headerView.leadingAnchor constant:16],
         [self.dismissButton.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.dismissButton.widthAnchor constraintEqualToConstant:36],
-        [self.dismissButton.heightAnchor constraintEqualToConstant:36]
+        [self.headerTitleLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.dismissButton.trailingAnchor constant:8]
     ]];
 
     // --- CageName ---

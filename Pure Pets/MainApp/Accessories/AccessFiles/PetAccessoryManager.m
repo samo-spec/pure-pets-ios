@@ -54,7 +54,7 @@
 
 #pragma mark - Expiry Threshold
 
-static NSInteger _pp_cachedExpiryThresholdDays = 7;
+static _Atomic(NSInteger) _pp_cachedExpiryThresholdDays = 7;
 static BOOL _pp_thresholdLoaded = NO;
 
 static AccessKindType PPAccessKindTypeNormalize(AccessKindType kind) {
@@ -135,7 +135,7 @@ static BOOL PPAccessoryItemPassesUsedAccessoryFlag(PetAccessory *item, AccessKin
     AccessKindType normalizedKind = PPAccessKindTypeNormalize(kind);
     NSDate *cutoff = [[NSDate date] dateByAddingTimeInterval:_pp_cachedExpiryThresholdDays * 86400.0];
     NSMutableArray<PetAccessory *> *filtered = [NSMutableArray arrayWithCapacity:items.count];
-    NSMutableDictionary<NSString *, PetAccessory *> *seenFamilies = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSNumber *> *familyPositions = [NSMutableDictionary dictionary];
 
     for (PetAccessory *item in items) {
         if (item.accessKindType != normalizedKind) {
@@ -158,19 +158,15 @@ static BOOL PPAccessoryItemPassesUsedAccessoryFlag(PetAccessory *item, AccessKin
         // Deduplicate multiple members of the same product family
         NSString *familyId = item.productFamilyId;
         if (familyId.length > 0) {
-            PetAccessory *existing = seenFamilies[familyId];
-            if (existing) {
-                // If this item is the default variant and existing wasn't, prefer this one
-                if (item.isDefaultVariant && !existing.isDefaultVariant) {
-                    NSUInteger idx = [filtered indexOfObjectIdenticalTo:existing];
-                    if (idx != NSNotFound) {
-                        filtered[idx] = item;
-                        seenFamilies[familyId] = item;
-                    }
+            NSNumber *position = familyPositions[familyId];
+            if (position) {
+                NSUInteger index = position.unsignedIntegerValue;
+                if (item.isDefaultVariant && !filtered[index].isDefaultVariant) {
+                    filtered[index] = item;
                 }
                 continue;
             }
-            seenFamilies[familyId] = item;
+            familyPositions[familyId] = @(filtered.count);
         }
 
         [filtered addObject:item];
@@ -392,6 +388,10 @@ static void PPMarketplaceReadQueryPages(
     NSMutableDictionary<NSString *, PetAccessory *> *uniqueMap = [NSMutableDictionary dictionary];
     NSLock *lock = [[NSLock alloc] init];
     __block NSError *lastError = nil;
+    dispatch_queue_t shelfQueue = homeShelfRead
+        ? dispatch_queue_create("com.purepets.home.catalog",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))
+        : nil;
 
     for (FIRQuery *query in queries) {
         dispatch_group_enter(group);
@@ -421,9 +421,14 @@ static void PPMarketplaceReadQueryPages(
             PPMarketplaceReadQueryPages(query, nil, NO, marketplaceReadGate, consumeDocuments, finish);
         } else {
             [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
-                // Home and other existing consumers retain their query semantics.
-                if (snapshot && !error) consumeDocuments(snapshot.documents);
-                finish(error);
+                // Keep Home's first-document-wins merge in callback order.
+                // Leave the group only after this snapshot has been decoded.
+                dispatch_block_t process = ^{
+                    if (snapshot && !error) consumeDocuments(snapshot.documents);
+                    finish(error);
+                };
+                if (shelfQueue) dispatch_async(shelfQueue, process);
+                else process();
             }];
         }
     }
@@ -662,9 +667,12 @@ static void PPMarketplaceReadQueryPages(
                                           documentID:doc.documentID];
             item.accessoryID = doc.documentID;
 
-            // 🔒 Safety fallback for old docs
+            // 🔒 Safety fallback for old docs (both AR & EN names)
+            NSString *combinedNames = [NSString stringWithFormat:@"%@ %@",
+                                       item.nameAr ?: @"",
+                                       item.nameEn ?: @""];
             NSString *normalizedName =
-                [ArabicNormalizer normalize:item.name ?: @""];
+                [ArabicNormalizer normalize:combinedNames];
 
             if ([normalizedName containsString:normalizedQuery]) {
                 [results addObject:item];
@@ -1017,7 +1025,11 @@ static void PPMarketplaceReadQueryPages(
                 firebaseMetadata.customMetadata = @{
                     @"uploaded_by": [FIRAuth auth].currentUser.uid ?: @"",
                     @"accessory_id": accessory.accessoryID,
-                    @"accessory_name": accessory.name ?: @"unnamed",
+                    @"accessory_name": (accessory.name.length > 0
+                        ? accessory.name
+                        : (accessory.nameAr.length > 0
+                           ? accessory.nameAr
+                           : (accessory.nameEn.length > 0 ? accessory.nameEn : @"unnamed"))),
                     @"upload_timestamp": @((NSInteger)[[NSDate date] timeIntervalSince1970]).stringValue,
                     @"image_width": @(image.size.width).stringValue,
                     @"image_height": @(image.size.height).stringValue,
@@ -2193,6 +2205,10 @@ static void PPMarketplaceReadQueryPages(
         });
     }
 
+- (nullable PetAccessory *)cachedAccessoryForID:(NSString *)accessID {
+    return [self getAccessoryID:accessID];
+}
+
 - (void)cacheAccessory:(PetAccessory *)accessory {
     [self pp_cacheFetchedAccessory:accessory];
 }
@@ -2454,6 +2470,8 @@ static void PPMarketplaceReadQueryPages(
         dispatch_group_t group = dispatch_group_create();
         __block NSError *firstError = nil;
         NSMutableDictionary<NSString *, PetAccessory *> *mergedByID = [NSMutableDictionary dictionary];
+        dispatch_queue_t worker = dispatch_queue_create("com.purepets.catalog.public",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
 
         for (NSNumber *kindNumber in kinds) {
             AccessKindType kind = (AccessKindType)kindNumber.integerValue;
@@ -2466,21 +2484,21 @@ static void PPMarketplaceReadQueryPages(
             }
 
             [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
-                if (error && !firstError) {
-                    firstError = error;
-                }
+                dispatch_async(worker, ^{
+                    if (error && !firstError) {
+                        firstError = error;
+                    }
 
-                NSMutableArray<PetAccessory *> *items = [NSMutableArray array];
-                for (FIRDocumentSnapshot *doc in snapshot.documents ?: @[]) {
-                    PetAccessory *item = [[PetAccessory alloc] initWithDictionary:doc.data documentID:doc.documentID];
-                    item.accessoryID = doc.documentID;
-                    [items addObject:item];
-                }
+                    NSMutableArray<PetAccessory *> *items = [NSMutableArray array];
+                    for (FIRDocumentSnapshot *doc in snapshot.documents ?: @[]) {
+                        PetAccessory *item = [[PetAccessory alloc] initWithDictionary:doc.data documentID:doc.documentID];
+                        item.accessoryID = doc.documentID;
+                        [items addObject:item];
+                    }
 
-                NSArray<PetAccessory *> *visible = [self pp_filterItems:items
-                                                           matchingKind:kind
-                                            requiresAppMarketVisibility:requiresAppMarketVisibility];
-                @synchronized (mergedByID) {
+                    NSArray<PetAccessory *> *visible = [self pp_filterItems:items
+                                                               matchingKind:kind
+                                                requiresAppMarketVisibility:requiresAppMarketVisibility];
                     for (PetAccessory *item in visible) {
                         NSString *itemID = item.accessoryID ?: @"";
                         if (itemID.length == 0 || mergedByID[itemID] != nil) {
@@ -2488,17 +2506,17 @@ static void PPMarketplaceReadQueryPages(
                         }
                         mergedByID[itemID] = item;
                     }
-                }
 
-                dispatch_group_leave(group);
+                    dispatch_group_leave(group);
+                });
             }];
         }
 
-        dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        dispatch_group_notify(group, worker, ^{
             NSArray<PetAccessory *> *results = [self pp_sortItemsByCreatedAtDescending:mergedByID.allValues ?: @[]];
-            if (completion) {
-                completion(results, (results.count == 0 ? firstError : nil));
-            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(results, (results.count == 0 ? firstError : nil));
+            });
         });
     }
 
@@ -2526,7 +2544,7 @@ static void PPMarketplaceReadQueryPages(
 
         // One accumulator spans every cursor page, including product families.
         NSMutableArray<PetAccessory *> *results = [NSMutableArray array];
-        NSMutableDictionary<NSString *, PetAccessory *> *seenFamilies = [NSMutableDictionary dictionary];
+        NSMutableDictionary<NSString *, NSNumber *> *familyPositions = [NSMutableDictionary dictionary];
         void (^consumeDocuments)(NSArray<FIRQueryDocumentSnapshot *> *) = ^(NSArray<FIRQueryDocumentSnapshot *> *documents) {
             for (FIRDocumentSnapshot *doc in documents) {
                 if (excludeID.length > 0 && [doc.documentID isEqualToString:excludeID]) {
@@ -2553,18 +2571,15 @@ static void PPMarketplaceReadQueryPages(
 
                 NSString *familyId = item.productFamilyId;
                 if (familyId.length > 0) {
-                    PetAccessory *existing = seenFamilies[familyId];
-                    if (existing) {
-                        if (item.isDefaultVariant && !existing.isDefaultVariant) {
-                            NSUInteger idx = [results indexOfObjectIdenticalTo:existing];
-                            if (idx != NSNotFound) {
-                                results[idx] = item;
-                                seenFamilies[familyId] = item;
-                            }
+                    NSNumber *position = familyPositions[familyId];
+                    if (position) {
+                        NSUInteger index = position.unsignedIntegerValue;
+                        if (item.isDefaultVariant && !results[index].isDefaultVariant) {
+                            results[index] = item;
                         }
                         continue;
                     }
-                    seenFamilies[familyId] = item;
+                    familyPositions[familyId] = @(results.count);
                 }
 
                 [results addObject:item];

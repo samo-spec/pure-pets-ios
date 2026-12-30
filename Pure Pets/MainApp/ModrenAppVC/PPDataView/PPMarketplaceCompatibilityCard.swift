@@ -152,17 +152,28 @@ struct PPMarketplaceCompatibilityCard: View {
         )
     }
 
+    private struct MediaIdentity: Hashable {
+        let scope: String
+        let source: String
+        let width: CGFloat
+        let height: CGFloat
+    }
+
     private var media: some View {
         (usesQuantity ? Color.ppSecondarySurface : Color(uiColor: .secondarySystemBackground))
             .overlay(alignment: .center) {
                 Group {
                     if usesProductMedia {
-                        PPMarketplaceAdaptiveProductMedia(
-                            url: viewModel.imageURL, cacheKey: viewModel.modelID,
-                            size: remoteImageSize, localImage: viewModel.image,
-                            placeholder: viewModel.placeholder
-                        )
-                        .id(viewModel.imageURL ?? viewModel.modelID ?? "")
+                        AppFeedImageScope { scope in
+                            PPMarketplaceAdaptiveProductMedia(
+                                scope: scope, url: viewModel.imageURL, cacheKey: viewModel.modelID,
+                                size: remoteImageSize, localImage: viewModel.image,
+                                placeholder: viewModel.placeholder
+                            )
+                            .id(MediaIdentity(scope: scope,
+                                              source: viewModel.imageURL ?? viewModel.modelID ?? "",
+                                              width: remoteImageSize.width, height: remoteImageSize.height))
+                        }
                     } else if let image = viewModel.image ?? viewModel.placeholder,
                        viewModel.imageURL?.isEmpty != false {
                         Image(uiImage: image)
@@ -643,7 +654,9 @@ struct PPMarketplaceCompatibilityCard: View {
         }
     }
 
-    private var remoteImageSize: CGSize {
+    private var remoteImageSize: CGSize { Self.imageSize(for: layout) }
+
+    static func imageSize(for layout: PPMarketplaceLayout) -> CGSize {
         switch layout {
         case .compact: return CGSize(width: 300, height: 380)
         case .pinterest, .mosaic: return CGSize(width: 420, height: 460)
@@ -711,6 +724,7 @@ private struct PPMarketplaceCompatibilityFavorite: UIViewRepresentable {
 // Compatibility path keeps AppRemoteImage's loading/error/retry UI, then
 // overlays the same product canvas as the modern Universal Cell.
 private struct PPMarketplaceAdaptiveProductMedia: View {
+    let scope: String
     let url: String?
     let cacheKey: String?
     let size: CGSize
@@ -728,7 +742,7 @@ private struct PPMarketplaceAdaptiveProductMedia: View {
                            onImageLoaded: { loaded = $0 })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
-                    if let loaded {
+                    if let loaded, scope == AppRemoteImagePipeline.bindingScope {
                         PPMarketplaceAdaptiveProductBitmap(image: loaded, isPlaceholder: false)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .allowsHitTesting(false)

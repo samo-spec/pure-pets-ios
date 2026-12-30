@@ -6,6 +6,7 @@
 //
 
 #import "PickerSheetViewController.h"
+#import "PPAuthScaffoldView.h"
 
 @interface PickerSheetViewController ()
 
@@ -31,6 +32,7 @@
     self.topBarView = [[UIView alloc] initWithFrame:CGRectZero];
     self.topBarView.translatesAutoresizingMaskIntoConstraints = NO;
     self.topBarView.backgroundColor = [GM appPrimaryColor];
+    self.topBarView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [self.view addSubview:self.topBarView];
 
     // -- topTitle label --
@@ -43,7 +45,8 @@
     [self.topBarView addSubview:self.topTitle];
 
     // -- Close button --
-    self.closeButton = [self pp_ButtonWithSystemName:@"xmark" action:@selector(cancelBTN:)];
+    self.closeButton = [PPAuthScaffoldView navigationBackButton];
+    [self.closeButton addTarget:self action:@selector(cancelBTN:) forControlEvents:UIControlEventTouchUpInside];
     [self.topBarView addSubview:self.closeButton];
 
     // -- Table view --
@@ -66,14 +69,11 @@
 
         // topTitle – centered in top bar
         [self.topTitle.centerYAnchor constraintEqualToAnchor:self.topBarView.centerYAnchor],
-        [self.topTitle.leadingAnchor constraintEqualToAnchor:self.topBarView.leadingAnchor constant:44],
-        [self.topTitle.trailingAnchor constraintEqualToAnchor:self.topBarView.trailingAnchor constant:-44],
+        [self.topTitle.centerXAnchor constraintEqualToAnchor:self.topBarView.centerXAnchor],
+        [self.topTitle.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.closeButton.trailingAnchor constant:8],
 
-        // Close button – trailing side of top bar
         [self.closeButton.centerYAnchor constraintEqualToAnchor:self.topBarView.centerYAnchor],
-        [self.closeButton.trailingAnchor constraintEqualToAnchor:self.topBarView.trailingAnchor constant:-12],
-        [self.closeButton.widthAnchor constraintEqualToConstant:32],
-        [self.closeButton.heightAnchor constraintEqualToConstant:32],
+        [self.closeButton.leadingAnchor constraintEqualToAnchor:self.topBarView.leadingAnchor constant:12],
 
         // Table view – fills remaining space below top bar
         [self.tableView.topAnchor constraintEqualToAnchor:self.topBarView.bottomAnchor],

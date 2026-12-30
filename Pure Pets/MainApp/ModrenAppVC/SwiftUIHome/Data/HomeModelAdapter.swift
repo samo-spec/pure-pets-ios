@@ -246,8 +246,9 @@ enum HomeModelAdapter {
     }
 
     static func mainKindID(_ model: NSObject) -> Int {
-        let presentation = PPHomeDataBridge.categoryPresentation(for: model)
-        return (presentation["numericID"] as? NSNumber)?.intValue ?? 0
+        // ID-only scans run while resolving every category rail and hero.
+        // Avoid constructing a display model and validating three media URLs.
+        (model as? MainKindsModel)?.id ?? 0
     }
 
     static func mainKindTitle(_ model: NSObject) -> String {

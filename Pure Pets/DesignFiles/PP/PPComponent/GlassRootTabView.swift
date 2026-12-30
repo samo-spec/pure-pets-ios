@@ -471,15 +471,7 @@ private struct CreateItemView: View {
         NavigationStack {
             Text("Create new item")
                 .navigationTitle("Create")
-                .toolbar {
-                    ToolbarItem(
-                        placement: .confirmationAction
-                    ) {
-                        Button("Done") {
-                            dismiss()
-                        }
-                    }
-                }
+                .ppSheetBackToolbar { dismiss() }
         }
     }
 }

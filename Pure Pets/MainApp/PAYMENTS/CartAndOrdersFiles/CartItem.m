@@ -8,11 +8,124 @@
 
 #import "CartItem.h"
 #import "PetAccessory.h"
+#import "PetAccessoryManager.h"
+#import "PPAccessoryViewerLegacyBridge.h"
+#import "Language.h"
 #import <math.h>
 
 static NSString *PPCartItemString(id value)
 {
-    return [value isKindOfClass:NSString.class] ? value : @"";
+    if ([value isKindOfClass:NSString.class]) {
+        return [(NSString *)value stringByTrimmingCharactersInSet:
+                NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    }
+    return @"";
+}
+
+static BOOL PPCartItemContainsArabicScript(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 0x0600 && ch <= 0x06FF) ||
+            (ch >= 0x0750 && ch <= 0x077F) ||
+            (ch >= 0x08A0 && ch <= 0x08FF) ||
+            (ch >= 0xFB50 && ch <= 0xFDFF) ||
+            (ch >= 0xFE70 && ch <= 0xFEFF)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL PPCartItemContainsLatinLetters(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL PPCartItemIsUniversalOptionToken(NSString *value)
+{
+    NSString *trimmed = PPCartItemString(value);
+    if (trimmed.length == 0) return NO;
+    NSString *upper = [trimmed uppercaseString];
+    NSSet<NSString *> *codes = [NSSet setWithArray:@[
+        @"XXS", @"XS", @"S", @"M", @"L", @"XL", @"XXL", @"XXXL",
+        @"2XL", @"3XL", @"4XL", @"5XL"
+    ]];
+    if ([codes containsObject:upper]) return YES;
+    NSRegularExpression *regex = [NSRegularExpression
+        regularExpressionWithPattern:@"^[0-9٠-٩.,\\s×xX/*+-]+(?:\\s*(?:G|GM|KG|MG|ML|L|CM|MM|OZ|LB|LBS|PCS|PC))?$"
+                             options:0
+                               error:nil];
+    return [regex numberOfMatchesInString:upper options:0 range:NSMakeRange(0, upper.length)] > 0;
+}
+
+static NSString *PPCartItemScriptSafeToken(NSString *rawValue, BOOL isRTL)
+{
+    NSString *trimmed = PPCartItemString(rawValue);
+    if (trimmed.length == 0) return @"";
+    NSString *lower = [trimmed lowercaseString];
+    if ([lower isEqualToString:@"small"] || [trimmed isEqualToString:@"صغير"]) {
+        return isRTL ? @"صغير" : @"Small";
+    }
+    if ([lower isEqualToString:@"medium"] || [trimmed isEqualToString:@"وسط"] || [trimmed isEqualToString:@"متوسط"]) {
+        return isRTL ? @"متوسط" : @"Medium";
+    }
+    if ([lower isEqualToString:@"large"] || [trimmed isEqualToString:@"كبير"]) {
+        return isRTL ? @"كبير" : @"Large";
+    }
+    if ([lower isEqualToString:@"extra large"] || [trimmed isEqualToString:@"كبير جدا"] || [trimmed isEqualToString:@"كبير جداً"]) {
+        return isRTL ? @"كبير جداً" : @"Extra Large";
+    }
+    if (PPCartItemIsUniversalOptionToken(trimmed)) {
+        return trimmed;
+    }
+    BOOL hasAr = PPCartItemContainsArabicScript(trimmed);
+    BOOL hasEn = PPCartItemContainsLatinLetters(trimmed);
+    if (isRTL && !hasAr && hasEn) return @"";
+    if (!isRTL && hasAr) return @"";
+    return trimmed;
+}
+
+static void PPCartItemSplitBilingualPair(NSString *rawPrimary,
+                                         NSString *rawAr,
+                                         NSString *rawEn,
+                                         NSString **outAr,
+                                         NSString **outEn)
+{
+    NSString *ar = PPCartItemString(rawAr);
+    NSString *en = PPCartItemString(rawEn);
+    NSString *primary = PPCartItemString(rawPrimary);
+
+    if (ar.length > 0 && !PPCartItemContainsArabicScript(ar) && PPCartItemContainsLatinLetters(ar)) {
+        if (en.length == 0) en = ar;
+        ar = @"";
+    }
+    if (en.length > 0 && PPCartItemContainsArabicScript(en)) {
+        if (ar.length == 0) ar = en;
+        en = @"";
+    }
+    if (primary.length > 0) {
+        BOOL primaryHasAr = PPCartItemContainsArabicScript(primary);
+        BOOL primaryHasEn = PPCartItemContainsLatinLetters(primary);
+        if (primaryHasAr) {
+            if (ar.length == 0) ar = primary;
+        } else if (primaryHasEn) {
+            if (en.length == 0) en = primary;
+        } else {
+            if (ar.length == 0) ar = primary;
+            if (en.length == 0) en = primary;
+        }
+    }
+    if (outAr) *outAr = ar ?: @"";
+    if (outEn) *outEn = en ?: @"";
 }
 
 static NSDictionary<NSString *, NSString *> *PPCartItemSanitizedOptions(id value)
@@ -41,9 +154,25 @@ static NSArray<NSDictionary *> *PPCartItemSanitizedOptionsSnapshot(id value)
     }
     NSMutableArray<NSDictionary *> *snapshot = [NSMutableArray array];
     for (id entry in (NSArray *)value) {
-        NSDictionary<NSString *, NSString *> *sanitized = PPCartItemSanitizedOptions(entry);
-        if (sanitized.count > 0) {
-            [snapshot addObject:sanitized];
+        if (![entry isKindOfClass:NSDictionary.class]) continue;
+        NSMutableDictionary *cleanEntry = [NSMutableDictionary dictionary];
+        NSDictionary *sourceEntry = (NSDictionary *)entry;
+        for (id key in sourceEntry) {
+            if (![key isKindOfClass:NSString.class]) continue;
+            id val = sourceEntry[key];
+            if ([val isKindOfClass:NSString.class]) {
+                cleanEntry[key] = val;
+            } else if ([val isKindOfClass:NSNumber.class]) {
+                cleanEntry[key] = [(NSNumber *)val stringValue];
+            } else if ([val isKindOfClass:NSDictionary.class]) {
+                NSDictionary<NSString *, NSString *> *nested = PPCartItemSanitizedOptions(val);
+                if (nested.count > 0) {
+                    cleanEntry[key] = nested;
+                }
+            }
+        }
+        if (cleanEntry.count > 0) {
+            [snapshot addObject:[cleanEntry copy]];
         }
     }
     return snapshot.count > 0 ? [snapshot copy] : nil;
@@ -54,7 +183,157 @@ static double PPCartItemRoundMoney(double value)
     return isfinite(value) ? round(value * 100.0) / 100.0 : 0.0;
 }
 
-@implementation CartItem
+@implementation CartItem {
+    NSString *_rawName;
+}
+
+#pragma mark - Bilingual Name & Options Accessors
+
+- (void)setName:(NSString *)name
+{
+    NSString *trimmed = PPCartItemString(name);
+    _rawName = [trimmed copy];
+    if (trimmed.length == 0) {
+        return;
+    }
+    if (PPCartItemContainsArabicScript(trimmed)) {
+        _nameAr = [trimmed copy];
+    } else if (PPCartItemContainsLatinLetters(trimmed)) {
+        _nameEn = [trimmed copy];
+    } else {
+        if (_nameAr.length == 0) _nameAr = [trimmed copy];
+        if (_nameEn.length == 0) _nameEn = [trimmed copy];
+    }
+}
+
+- (NSString *)name
+{
+    BOOL isRTL = Language.isRTL;
+    NSString *candidate = isRTL ? _nameAr : _nameEn;
+    if (candidate.length > 0) {
+        return candidate;
+    }
+    if (_itemID.length > 0) {
+        PetAccessory *cached = [[PetAccessoryManager sharedManager] cachedAccessoryForID:_itemID];
+        if (cached) {
+            if (_nameAr.length == 0 && cached.nameAr.length > 0) {
+                _nameAr = [cached.nameAr copy];
+            }
+            if (_nameEn.length == 0 && cached.nameEn.length > 0) {
+                _nameEn = [cached.nameEn copy];
+            }
+            candidate = isRTL ? _nameAr : _nameEn;
+            if (candidate.length > 0) {
+                return candidate;
+            }
+        }
+    }
+    return @"";
+}
+
+- (NSString *)localizedSizeText
+{
+    if (_itemID.length > 0) {
+        PetAccessory *cached = [[PetAccessoryManager sharedManager] cachedAccessoryForID:_itemID];
+        if (cached) {
+            NSString *bridgeSize = [PPAccessoryViewerLegacyBridge sizeTextForAccessory:cached];
+            if (bridgeSize.length > 0) return bridgeSize;
+        }
+    }
+    return PPCartItemScriptSafeToken(_size, Language.isRTL);
+}
+
+- (NSString *)localizedOptionsSummary
+{
+    BOOL isRTL = Language.isRTL;
+    NSString *langKey = isRTL ? @"ar" : @"en";
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+
+    if ([_selectedOptionsSnapshot isKindOfClass:NSArray.class] && _selectedOptionsSnapshot.count > 0) {
+        for (id raw in _selectedOptionsSnapshot) {
+            if (![raw isKindOfClass:NSDictionary.class]) continue;
+            NSDictionary *entry = (NSDictionary *)raw;
+            NSString *optName = @"";
+            if ([entry[@"optionName"] isKindOfClass:NSDictionary.class]) {
+                optName = PPCartItemScriptSafeToken(entry[@"optionName"][langKey], isRTL);
+            } else if ([entry[@"optionName"] isKindOfClass:NSString.class]) {
+                optName = PPCartItemScriptSafeToken(entry[@"optionName"], isRTL);
+            }
+            if (optName.length == 0) {
+                NSString *optId = [PPCartItemString(entry[@"optionId"]) lowercaseString];
+                if ([optId isEqualToString:@"color"]) optName = kLang(@"Color");
+                else if ([optId isEqualToString:@"size"]) optName = kLang(@"Size");
+            }
+
+            NSString *valName = @"";
+            if ([entry[@"valueName"] isKindOfClass:NSDictionary.class]) {
+                valName = PPCartItemScriptSafeToken(entry[@"valueName"][langKey], isRTL);
+                if (valName.length == 0) {
+                    NSString *other = PPCartItemString(entry[@"valueName"][isRTL ? @"en" : @"ar"]);
+                    if (PPCartItemIsUniversalOptionToken(other)) {
+                        valName = other;
+                    }
+                }
+            } else if ([entry[@"valueName"] isKindOfClass:NSString.class]) {
+                valName = PPCartItemScriptSafeToken(entry[@"valueName"], isRTL);
+            }
+
+            if (valName.length > 0) {
+                [parts addObject:optName.length > 0
+                    ? [NSString stringWithFormat:@"%@: %@", optName, valName]
+                    : valName];
+            }
+        }
+        if (parts.count > 0) {
+            return [parts componentsJoinedByString:@" · "];
+        }
+    }
+
+    if ([_selectedOptions isKindOfClass:NSDictionary.class] && _selectedOptions.count > 0) {
+        NSArray *sortedKeys = [_selectedOptions.allKeys sortedArrayUsingSelector:@selector(compare:)];
+        for (id rawKey in sortedKeys) {
+            if (![rawKey isKindOfClass:NSString.class]) continue;
+            NSString *key = (NSString *)rawKey;
+            NSString *safeVal = PPCartItemScriptSafeToken(_selectedOptions[key], isRTL);
+            if (safeVal.length == 0) continue;
+            NSString *localizedKey = [key.lowercaseString isEqualToString:@"color"] ? kLang(@"Color") :
+                                     [key.lowercaseString isEqualToString:@"size"] ? kLang(@"Size") :
+                                     PPCartItemScriptSafeToken(key.capitalizedString, isRTL);
+            [parts addObject:localizedKey.length > 0
+                ? [NSString stringWithFormat:@"%@: %@", localizedKey, safeVal]
+                : safeVal];
+        }
+        if (parts.count > 0) {
+            return [parts componentsJoinedByString:@" · "];
+        }
+    }
+
+    if (_itemID.length > 0) {
+        PetAccessory *cached = [[PetAccessoryManager sharedManager] cachedAccessoryForID:_itemID];
+        if (cached) {
+            if (cached.colorName.length > 0) {
+                [parts addObject:[NSString stringWithFormat:@"%@: %@", kLang(@"Color"), cached.colorName]];
+            }
+            NSString *sizeText = [PPAccessoryViewerLegacyBridge sizeTextForAccessory:cached];
+            if (sizeText.length > 0) {
+                [parts addObject:[NSString stringWithFormat:@"%@: %@", kLang(@"Size"), sizeText]];
+            }
+            if (parts.count > 0) {
+                return [parts componentsJoinedByString:@" · "];
+            }
+        }
+    }
+
+    NSString *safeSummary = PPCartItemScriptSafeToken(_optionsSummary, isRTL);
+    if (safeSummary.length > 0) {
+        return safeSummary;
+    }
+    NSString *safeSize = [self localizedSizeText];
+    if (safeSize.length > 0) {
+        return [NSString stringWithFormat:@"%@: %@", kLang(@"Size"), safeSize];
+    }
+    return @"";
+}
 
 #pragma mark - Computed Properties
 
@@ -90,7 +369,9 @@ static double PPCartItemRoundMoney(double value)
     self = [super init];
     if (self) {
         _itemID = PPCartItemString(accessory.accessoryID);
-        _name = PPCartItemString(accessory.name);
+        _nameAr = PPCartItemString(accessory.nameAr);
+        _nameEn = PPCartItemString(accessory.nameEn);
+        _rawName = _nameAr.length > 0 ? [_nameAr copy] : [_nameEn copy];
 
         double basePrice = [accessory.price respondsToSelector:@selector(doubleValue)] ? [accessory.price doubleValue] : 0.0;
         double finalPrice = [accessory.finalPrice respondsToSelector:@selector(doubleValue)] ? [accessory.finalPrice doubleValue] : 0.0;
@@ -128,27 +409,33 @@ static double PPCartItemRoundMoney(double value)
         _isVariant = accessory.isVariant || (_variantCombinationKey.length > 0);
         _selectedOptions = PPCartItemSanitizedOptions(accessory.selectedOptions);
 
-        NSMutableArray<NSString *> *parts = [NSMutableArray array];
-        if (_selectedOptions.count > 0) {
-            NSArray *sortedKeys = [_selectedOptions.allKeys sortedArrayUsingSelector:@selector(compare:)];
-            for (NSString *key in sortedKeys) {
-                NSString *val = _selectedOptions[key];
-                if (val.length > 0) {
-                    NSString *localizedKey = [key.lowercaseString isEqualToString:@"color"] ? kLang(@"Color") :
-                                             [key.lowercaseString isEqualToString:@"size"] ? kLang(@"Size") : key.capitalizedString;
-                    [parts addObject:[NSString stringWithFormat:@"%@: %@", localizedKey, val]];
+        NSMutableArray<NSDictionary *> *autoSnapshot = [NSMutableArray array];
+        if (accessory.colorNameAr.length > 0 || accessory.colorNameEn.length > 0) {
+            [autoSnapshot addObject:@{
+                @"optionId": @"color",
+                @"optionName": @{@"ar": @"اللون", @"en": @"Color"},
+                @"valueName": @{
+                    @"ar": PPCartItemString(accessory.colorNameAr),
+                    @"en": PPCartItemString(accessory.colorNameEn)
                 }
-            }
+            }];
         }
-        if (parts.count == 0) {
-            if (accessory.colorName.length > 0) {
-                [parts addObject:[NSString stringWithFormat:@"%@: %@", kLang(@"Color"), accessory.colorName]];
-            }
-            if (accessory.size.length > 0) {
-                [parts addObject:[NSString stringWithFormat:@"%@: %@", kLang(@"Size"), accessory.size]];
-            }
+        NSString *rawSize = PPCartItemString(accessory.size);
+        if (rawSize.length > 0) {
+            [autoSnapshot addObject:@{
+                @"optionId": @"size",
+                @"optionName": @{@"ar": @"المقاس", @"en": @"Size"},
+                @"valueName": @{
+                    @"ar": PPCartItemScriptSafeToken(rawSize, YES),
+                    @"en": PPCartItemScriptSafeToken(rawSize, NO)
+                }
+            }];
         }
-        _optionsSummary = [parts componentsJoinedByString:@" · "];
+        if (autoSnapshot.count > 0) {
+            _selectedOptionsSnapshot = [autoSnapshot copy];
+        }
+
+        _optionsSummary = [self localizedOptionsSummary];
 
         NSLog(@"[CartItem] Created | id=%@ | sellableId=%@ | variantKey=%@ | options=%@ | basePrice=%.2f | finalPrice=%.2f | effectivePrice=%.2f | discount=%@ | qty=%ld",
               _itemID, _sellableUnitId, _variantCombinationKey, _optionsSummary,
@@ -164,16 +451,25 @@ static double PPCartItemRoundMoney(double value)
 {
     double safePrice = PPCartItemRoundMoney(self.price >= 0.0 ? self.price : 0.0);
     double safeOriginalPrice = PPCartItemRoundMoney(self.originalPrice >= 0.0 ? self.originalPrice : safePrice);
+    NSString *persistedName = _nameAr.length > 0
+        ? _nameAr
+        : (_nameEn.length > 0 ? _nameEn : PPCartItemString(_rawName));
     NSMutableDictionary *dict = [@{
         @"id": PPCartItemString(self.itemID),
         @"itemID": PPCartItemString(self.itemID),
         @"type": PPCartItemString(self.type),
-        @"name": PPCartItemString(self.name),
+        @"name": PPCartItemString(persistedName),
         @"price": @(safePrice),
         @"originalPrice": @(safeOriginalPrice),
         @"qty": @(MAX(self.quantity, 0)),
         @"quantity": @(MAX(self.quantity, 0))
     } mutableCopy];
+    if (_nameAr.length > 0) {
+        dict[@"nameAr"] = _nameAr;
+    }
+    if (_nameEn.length > 0) {
+        dict[@"nameEn"] = _nameEn;
+    }
     if (self.size.length > 0) {
         dict[@"size"] = self.size;
     }
@@ -241,7 +537,16 @@ static double PPCartItemRoundMoney(double value)
         if (![dict isKindOfClass:NSDictionary.class]) { dict = @{}; }
         _itemID = PPCartItemString(dict[@"itemID"]);
         if (_itemID.length == 0) { _itemID = PPCartItemString(dict[@"id"]); }
-        _name = PPCartItemString(dict[@"name"]);
+        NSString *parsedAr = nil;
+        NSString *parsedEn = nil;
+        PPCartItemSplitBilingualPair(PPCartItemString(dict[@"name"]),
+                                     PPCartItemString(dict[@"nameAr"] ?: dict[@"titleAr"]),
+                                     PPCartItemString(dict[@"nameEn"] ?: dict[@"titleEn"]),
+                                     &parsedAr,
+                                     &parsedEn);
+        _nameAr = [parsedAr copy];
+        _nameEn = [parsedEn copy];
+        _rawName = PPCartItemString(dict[@"name"]);
         _type = PPCartItemString(dict[@"type"]);
         _size = PPCartItemString(dict[@"size"]);
         id quantity = [dict[@"quantity"] respondsToSelector:@selector(integerValue)]

@@ -163,10 +163,9 @@ private struct PPOrderMissionTimelineSheet: View {
 
     private func header(floating: Bool) -> some View {
         HStack(spacing: PPSpace.sm) {
-            if !typeSize.isAccessibilitySize {
-                Color.clear.frame(width: 64, height: 1)
-                Spacer(minLength: 0)
-            }
+            PPSheetBackButton { dismiss() }
+                .accessibilityIdentifier("order.timeline.done")
+            Spacer(minLength: 0)
             Text(PPOrderMissionText("order_tracking_title"))
                 .font(PPOrderMissionTypography.headline())
                 .multilineTextAlignment(.center)
@@ -177,18 +176,9 @@ private struct PPOrderMissionTimelineSheet: View {
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
-            Button {
-                dismiss()
-            } label: {
-                Text(PPOrderMissionText("Done"))
-                    .font(PPOrderMissionTypography.headline(16))
-                    .padding(.horizontal, PPSpace.sm)
-                    .frame(minWidth: 64, minHeight: 44)
-                    .background(Color.ppForeground, in: Capsule())
+            if !typeSize.isAccessibilitySize {
+                Color.clear.frame(width: 44, height: 1)
             }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .accessibilityIdentifier("order.timeline.done")
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(Color.ppTextPrimary)
@@ -711,7 +701,7 @@ private struct PPOrderMissionRequestsSheet: View {
             )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         store.presentSupportComposer()
                     } label: {
@@ -721,11 +711,8 @@ private struct PPOrderMissionRequestsSheet: View {
                         PPOrderMissionText("order_action_support_case")
                     )
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(PPOrderMissionText("Done")) { dismiss() }
-                        .font(PPOrderMissionTypography.callout())
-                }
             }
+            .ppSheetBackToolbar { dismiss() }
         }
         .presentationDetents([.medium, .large])
     }
@@ -931,12 +918,7 @@ private struct PPOrderMissionRequestDetailsSheet: View {
                 PPOrderMissionText("order_mission_request_details")
             )
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(PPOrderMissionText("Done")) { dismiss() }
-                        .font(PPOrderMissionTypography.callout())
-                }
-            }
+            .ppSheetBackToolbar { dismiss() }
         }
         .presentationDetents([.large])
     }
@@ -1822,12 +1804,7 @@ private struct PPOrderMissionSupportSheet: View {
                 PPOrderMissionText("cart_support_menu_title")
             )
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(PPOrderMissionText("Done")) { dismiss() }
-                        .font(PPOrderMissionTypography.callout())
-                }
-            }
+            .ppSheetBackToolbar { dismiss() }
         }
         .presentationDetents([.medium, .large])
     }
@@ -1938,14 +1915,7 @@ private struct PPOrderMissionSupportConversationSheet: View {
                 PPOrderMissionText("order_support_conversation_title")
             )
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(PPOrderMissionText("cancel")) {
-                        dismiss()
-                    }
-                    .font(PPOrderMissionTypography.callout())
-                }
-            }
+            .ppSheetBackToolbar(label: PPOrderMissionText("cancel")) { dismiss() }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 actionBar
             }
@@ -2604,12 +2574,7 @@ private struct PPOrderMissionComposerSheet: View {
             .background(Color.ppBackground)
             .navigationTitle(action.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(PPOrderMissionText("cancel")) { dismiss() }
-                        .font(PPOrderMissionTypography.callout())
-                }
-            }
+            .ppSheetBackToolbar(label: PPOrderMissionText("cancel")) { dismiss() }
         }
         .presentationDetents([.large])
     }
@@ -2779,13 +2744,7 @@ private struct PPOrderMissionAddressesSheet: View {
                 PPOrderMissionText("order_mission_change_delivery_address")
             )
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(PPOrderMissionText("Done")) { dismiss() }
-                        .font(PPOrderMissionTypography.callout())
-                        .disabled(store.isCommandRunning)
-                }
-            }
+            .ppSheetBackToolbar(disabled: store.isCommandRunning) { dismiss() }
         }
         .interactiveDismissDisabled(store.isCommandRunning)
         .presentationDetents([.medium, .large])
@@ -2883,12 +2842,7 @@ private struct PPOrderMissionFulfillmentSheet: View {
                 PPOrderMissionText("order_mission_fulfillment_details")
             )
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(PPOrderMissionText("Done")) { dismiss() }
-                        .font(PPOrderMissionTypography.callout())
-                }
-            }
+            .ppSheetBackToolbar { dismiss() }
         }
         .presentationDetents([.medium, .large])
     }

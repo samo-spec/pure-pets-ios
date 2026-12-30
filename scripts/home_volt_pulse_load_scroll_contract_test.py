@@ -72,10 +72,18 @@ class HomeVoltPulseLoadScrollContracts(unittest.TestCase):
         self.assertIn("com.purepets.home.bridge.transform", BRIDGE)
         self.assertIn("QOS_CLASS_USER_INITIATED", BRIDGE)
         self.assertGreaterEqual(
-            BRIDGE.count("dispatch_async(self.bridgeTransformQueue"),
+            BRIDGE.count("dispatch_async(self.bridgeTransformQueue") + BRIDGE.count("dispatch_async(projectionQueue"),
             7,
             "Expected promotions, accessories, medicines, ads, services, pets, and reminders offloaded",
         )
+        # Cache, HTTP and error deliveries must share a serial order.
+        promo = BRIDGE.split("- (void)startPromotionListenerForGeneration:", 1)[1].split("#pragma mark", 1)[0]
+        self.assertIn("DISPATCH_QUEUE_SERIAL", promo)
+        self.assertIn("dispatch_async(projectionQueue", promo)
+        self.assertIn("deliveredProjection &&", promo)
+        self.assertIn("publishError:error source:PPHomeBridgeSourcePromotions", promo)
+        self.assertGreaterEqual(promo.count("isRefreshGenerationCurrent:generation"), 3)
+        self.assertNotIn("PPSaveForLaterUpdatedNotification", BRIDGE)
         self.assertIn("[self refreshFetchingServerConfig:NO];", BRIDGE)
         self.assertIn("return [self refreshFetchingServerConfig:YES];", BRIDGE)
         self.assertIn("if (fetchServerConfig) {\n        [self refreshHomeConfigFromServer];\n    }", BRIDGE)
@@ -189,7 +197,12 @@ class HomeVoltPulseLoadScrollContracts(unittest.TestCase):
         self.assertIn(".originalCache(PPImageIdentity.diskOnlyOriginalCache)", REMOTE_IMAGE)
         self.assertIn(".backgroundDecode()", REMOTE_IMAGE)
         self.assertIn(".backgroundDecode,", REMOTE_IMAGE)
-        self.assertGreaterEqual(REMOTE_IMAGE.count(".loadDiskFileSynchronously(false"), 2)
+        # SwiftUI takes a Bool. The imperative flag has no Bool payload:
+        # adding it would enable synchronous disk I/O.
+        swiftui, imperative = REMOTE_IMAGE.split("enum AppRemoteImagePipeline {", 1)
+        self.assertIn(".loadDiskFileSynchronously(false)", swiftui)
+        self.assertNotIn(".loadDiskFileSynchronously", imperative)
+        self.assertIn(".asyncCacheTypeCheck", imperative)
 
     def test_existing_harness_slice_anchors_remain_intact(self):
         cache_slice = STORE[

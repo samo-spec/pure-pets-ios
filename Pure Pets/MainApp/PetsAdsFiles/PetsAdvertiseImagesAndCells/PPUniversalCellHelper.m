@@ -11,6 +11,7 @@
 @import FirebaseFirestore;
 #import "ServiceModel.h"
 #import "VetModel.h"
+#import "VetManager.h"
 #import "UserManager.h"
 #import "UserModel.h"
 #import "PPAccessoryViewerLegacyBridge.h"
@@ -172,6 +173,40 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
 }
 
 @end
+
+typedef void (^PPUniversalOwnerReply)(NSString * _Nullable, NSString * _Nullable, double);
+
+// Only share overlapping requests for identical public card identities. The
+// leader delivers on main in both branches. Drop the entry before fan-out so
+// reentrant refreshes, misses and failures can start a fresh read immediately.
+static PPUniversalOwnerReply _Nullable PPUniversalJoinOwnerRead(
+    NSString *ownerID, NSString *kind, PPUniversalOwnerReply reply)
+{
+    if (![NSThread isMainThread]) return reply;
+    static NSMutableDictionary<NSArray *, NSMutableArray *> *pending;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ pending = [NSMutableDictionary dictionary]; });
+
+    NSString *viewer = [FIRAuth.auth.currentUser.uid copy] ?: @"";
+    NSArray *key = @[viewer, [ownerID copy], kind];
+    NSMutableArray *subscribers = pending[key];
+    if (subscribers) {
+        [subscribers addObject:[reply copy]];
+        return nil;
+    }
+
+    subscribers = [NSMutableArray arrayWithObject:[reply copy]];
+    pending[key] = subscribers;
+    return ^(NSString *name, NSString *avatar, double rating) {
+        if (pending[key] != subscribers) return;
+        [pending removeObjectForKey:key];
+        for (PPUniversalOwnerReply callback in subscribers) {
+            BOOL current = [(FIRAuth.auth.currentUser.uid ?: @"") isEqualToString:viewer];
+            if (current) callback(name, avatar, rating);
+            else callback(nil, nil, 0.0);
+        }
+    };
+}
 
 @implementation PPUniversalCellSwiftUIBridge
 
@@ -488,6 +523,9 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
         } else if ([viewModel.ModelObject isKindOfClass:PetAccessory.class]) {
             descriptionText = PPUniversalSwiftUISafeString(
                 ((PetAccessory *)viewModel.ModelObject).desc);
+        } else if ([viewModel.ModelObject isKindOfClass:VetMedicineModel.class]) {
+            descriptionText = PPUniversalSwiftUISafeString(
+                ((VetMedicineModel *)viewModel.ModelObject).medicineDescription);
         } else if ([viewModel.ModelObject isKindOfClass:ServiceModel.class]) {
             descriptionText = PPUniversalSwiftUISafeString(
                 ((ServiceModel *)viewModel.ModelObject).descriptionText);
@@ -502,6 +540,12 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
         if ([viewModel.ModelObject isKindOfClass:PetAccessory.class]) {
             NSString *descriptionText = PPUniversalSwiftUISafeString(
                 ((PetAccessory *)viewModel.ModelObject).desc);
+            if (descriptionText.length > 0) {
+                return descriptionText;
+            }
+        } else if ([viewModel.ModelObject isKindOfClass:VetMedicineModel.class]) {
+            NSString *descriptionText = PPUniversalSwiftUISafeString(
+                ((VetMedicineModel *)viewModel.ModelObject).medicineDescription);
             if (descriptionText.length > 0) {
                 return descriptionText;
             }
@@ -522,6 +566,11 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
     NSString *raw = @"";
     if ([modelObject isKindOfClass:PetAccessory.class]) {
         raw = PPUniversalSwiftUISafeString(((PetAccessory *)modelObject).desc);
+        if (raw.length == 0) {
+            raw = PPUniversalSwiftUISafeString(viewModel.subtitle);
+        }
+    } else if ([modelObject isKindOfClass:VetMedicineModel.class]) {
+        raw = PPUniversalSwiftUISafeString(((VetMedicineModel *)modelObject).medicineDescription);
         if (raw.length == 0) {
             raw = PPUniversalSwiftUISafeString(viewModel.subtitle);
         }
@@ -659,8 +708,10 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
 
     if ([viewModel.ModelObject isKindOfClass:PetAccessory.class]) {
         PetAccessory *accessory = (PetAccessory *)viewModel.ModelObject;
-        NSString *sizeText = PPUniversalSwiftUISafeString(accessory.size);
-        NSString *weightText = PPUniversalSwiftUISafeString(accessory.weightText);
+        NSString *sizeText = PPUniversalSwiftUISafeString(
+            [PPAccessoryViewerLegacyBridge sizeTextForAccessory:accessory]);
+        NSString *weightText = PPUniversalSwiftUISafeString(
+            [PPAccessoryViewerLegacyBridge weightTextForAccessory:accessory]);
         if (sizeText.length > 0 && weightText.length > 0) {
             return [NSString stringWithFormat:@"%@ • %@", sizeText, weightText];
         }
@@ -669,13 +720,6 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
         }
         if (weightText.length > 0) {
             return weightText;
-        }
-        NSString *number = PPUniversalSwiftUICompactNumber(accessory.weight);
-        NSString *unit = PPUniversalSwiftUISafeString(accessory.weightUnit);
-        if (number.length > 0) {
-            return unit.length > 0
-                ? [NSString stringWithFormat:@"%@ %@", number, unit]
-                : number;
         }
     }
     return nil;
@@ -689,7 +733,7 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
     }
     if ([viewModel.ModelObject isKindOfClass:PetAccessory.class]) {
         PetAccessory *accessory = (PetAccessory *)viewModel.ModelObject;
-        if (accessory.size.length > 0) {
+        if ([PPAccessoryViewerLegacyBridge sizeTextForAccessory:accessory].length > 0) {
             return @"ruler.fill";
         }
     }
@@ -878,6 +922,8 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
 
     if (usesProviderProfile) {
         NSString *providerType = providerAccessory.isPetMedicine ? @"pharmacy" : @"marketplace";
+        PPUniversalOwnerReply deliver = PPUniversalJoinOwnerRead(uid, providerType, completion);
+        if (!deliver) return;
         dispatch_group_t group = dispatch_group_create();
         __block UserModel *user = nil;
         __block NSString *providerAvatarURL = nil;
@@ -908,17 +954,19 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
             NSString *avatarURL = providerAvatarURL.length > 0
                 ? providerAvatarURL
                 : userAvatarURL;
-            completion(name, avatarURL, PPUniversalSwiftUIOwnerRating(user, modelObject));
+            deliver(name, avatarURL, PPUniversalSwiftUIOwnerRating(user, modelObject));
         });
         return;
     }
 
     if ([modelObject isKindOfClass:PetAd.class]) {
+        PPUniversalOwnerReply deliver = PPUniversalJoinOwnerRead(uid, @"publicAd", completion);
+        if (!deliver) return;
         [UsrMgr fetchPublicProfileWithUID:uid completion:^(NSDictionary<NSString *,id> * _Nullable profile, NSError * _Nullable error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 NSString *name = [profile[@"displayName"] isKindOfClass:NSString.class] ? profile[@"displayName"] : nil;
                 NSString *avatarURL = [profile[@"avatarURL"] isKindOfClass:NSString.class] ? profile[@"avatarURL"] : nil;
-                completion(error ? nil : name, error ? nil : avatarURL, 0.0);
+                deliver(error ? nil : name, error ? nil : avatarURL, 0.0);
             });
         }];
         return;

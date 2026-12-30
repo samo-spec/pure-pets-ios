@@ -636,8 +636,7 @@ final class PPUserAvatarPickerController: UIViewController, UICollectionViewData
         title = avatarText("profile_avatar_gallery_title")
         view.backgroundColor = .ppElevatedSurface
         view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage()
-        navigationItem.leftBarButtonItem = UIBarButtonItem(title: avatarText("Cancel"), style: .plain,
-                                                           target: self, action: #selector(close))
+        navigationItem.leftBarButtonItem = PPAuthScaffoldView.sheetBackItem(target: self, action: #selector(close))
         let chrome = UINavigationBarAppearance()
         chrome.configureWithTransparentBackground()
         chrome.titleTextAttributes = [.font: avatarFont("Bold", 20, .headline), .foregroundColor: UIColor.ppTextPrimary]

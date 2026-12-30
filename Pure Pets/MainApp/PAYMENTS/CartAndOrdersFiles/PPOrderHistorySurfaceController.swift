@@ -18,6 +18,7 @@ final class PPOrderHistorySurfaceController: UIViewController {
     private var serviceListener: Any?
     private var serviceGeneration = UUID()
     private var isVisible = false
+    private var languageObservers: [NSObjectProtocol] = []
 
     @objc(initWithDelegate:)
     init(delegate: PPOrderHistorySurfaceControllerDelegate) {
@@ -55,6 +56,27 @@ final class PPOrderHistorySurfaceController: UIViewController {
         ])
         hosting.didMove(toParent: self)
         hostingController = hosting
+
+        for name in ["LanguageDidChangeNotification", "PPLanguageDidChangeNotification"] {
+            languageObservers.append(
+                NotificationCenter.default.addObserver(
+                    forName: Notification.Name(name),
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.view.semanticContentAttribute = Language.isRTL()
+                            ? .forceRightToLeft
+                            : .forceLeftToRight
+                        self.store.objectWillChange.send()
+                        if self.isVisible {
+                            self.listenForServices()
+                        }
+                    }
+                }
+            )
+        }
     }
 
     @objc(applySnapshot:)
@@ -81,6 +103,9 @@ final class PPOrderHistorySurfaceController: UIViewController {
     }
 
     deinit {
+        for observer in languageObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         if let serviceListener { ServicesManager.sharedInstance().stopServiceRequestsListener(serviceListener) }
     }
 

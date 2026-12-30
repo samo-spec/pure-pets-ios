@@ -6,6 +6,7 @@
 //
 
 #import "PPHomeLocationSheetViewController.h"
+#import "PPAuthScaffoldView.h"
 #import <math.h>
 
 
@@ -364,11 +365,10 @@
 {
     _titleLabel = [self pp_labelWithSize:24 bold:YES style:UIFontTextStyleTitle2];
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
-    _backButton = [self pp_ButtonWithSystemName:@"xmark" action:@selector(pp_handleBack)];
-    _backButton.accessibilityLabel = kLang(@"Close") ?: @"Close";
-    _backButton.backgroundColor = [GM AppForegroundColor];
-    _backButton.tintColor = AppPrimaryTextClr;
-    _header = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _backButton]];
+    _backButton = [PPAuthScaffoldView navigationBackButton];
+    [_backButton addTarget:self action:@selector(pp_handleBack) forControlEvents:UIControlEventTouchUpInside];
+    _backButton.accessibilityLabel = kLang(@"Close");
+    _header = [[UIStackView alloc] initWithArrangedSubviews:@[_backButton, _titleLabel]];
     _header.translatesAutoresizingMaskIntoConstraints = NO;
     _header.axis = UILayoutConstraintAxisHorizontal;
     _header.alignment = UIStackViewAlignmentCenter;
@@ -427,8 +427,6 @@
         [_header.topAnchor constraintEqualToAnchor:safe.topAnchor constant:14.0],
         [_header.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:18.0],
         [_header.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-18.0],
-        [_backButton.widthAnchor constraintEqualToConstant:44.0],
-        [_backButton.heightAnchor constraintEqualToConstant:44.0],
         [_scrollView.topAnchor constraintEqualToAnchor:_header.bottomAnchor constant:4.0],
         [_scrollView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_scrollView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],

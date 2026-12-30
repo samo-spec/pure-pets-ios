@@ -2381,22 +2381,30 @@ CGSize getImageSizeSafely(UIImage *image) {
         return freeLabel ?: kLang(@"Free");
     }
 
-    NSNumberFormatter *fmt = [NSNumberFormatter new];
-    fmt.numberStyle = NSNumberFormatterCurrencyStyle;
-
-    // Always force Latin digits — use en_QA (not ar_QA) so prices show 0-9
-    NSString *localeID = @"en_QA";
-    fmt.locale = [NSLocale localeWithLocaleIdentifier:localeID];
-
-    if (currencyCode.length) {
-        fmt.currencyCode = currencyCode;
-    }
-
-    // Show decimals only when needed, up to 2
+    // A Home shelf creates many view models in a single main-thread turn.
+    // Keep formatters confined to their thread and never mutate a cached one.
     double v = fabs(number.doubleValue);
     BOOL hasCents = fmod(v, 1.0) > 0.0001;
-    fmt.minimumFractionDigits = hasCents ? 2 : 0;
-    fmt.maximumFractionDigits = 2;
+    NSString *code = currencyCode.length ? [currencyCode copy] : @"";
+    NSArray *key = @[code, @(hasCents)];
+    static NSString *const formatterKey = @"com.purepets.GM.currencyFormatters";
+    NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
+    NSMutableDictionary<NSArray *, NSNumberFormatter *> *formatters = thread[formatterKey];
+    if (!formatters) {
+        formatters = [NSMutableDictionary dictionary];
+        thread[formatterKey] = formatters;
+    }
+    NSNumberFormatter *fmt = formatters[key];
+    if (!fmt) {
+        fmt = [NSNumberFormatter new];
+        fmt.numberStyle = NSNumberFormatterCurrencyStyle;
+        fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_QA"];
+        if (code.length) fmt.currencyCode = code;
+        fmt.minimumFractionDigits = hasCents ? 2 : 0;
+        fmt.maximumFractionDigits = 2;
+        if (formatters.count >= 8) [formatters removeAllObjects];
+        formatters[key] = fmt;
+    }
 
     NSString *result = [fmt stringFromNumber:number] ?: @"";
     return [PPChatsFunc pp_forceLatinDigits:result];

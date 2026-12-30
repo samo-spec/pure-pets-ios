@@ -1144,17 +1144,12 @@ struct PPAccessoryInquirySheet: View {
 
     private var header: some View {
         HStack(spacing: PPSpace.md) {
+            PPSheetBackButton { dismiss() }
+                .accessibilityLabel(PPAccessoryViewerL10n.text("pet_check_close"))
             Text(PPAccessoryViewerL10n.text(titleKey))
                 .font(PPAccessoryTypography.title)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .background(Color.ppSecondarySurface, in: Circle())
-            }
-            .accessibilityLabel(PPAccessoryViewerL10n.text("pet_check_close"))
         }
         .padding(.horizontal, PPSpace.screenMargin)
         .padding(.top, PPSpace.xl)

@@ -48,10 +48,26 @@ class CheckoutDockTests(unittest.TestCase):
         self.assertNotIn("CartManager", sheet)
         self.assertIn("self.explicitCheckoutItems ?: CartManager.sharedManager.cartItems", PAYMENT)
         self.assertIn("updatePreviewItems:checkoutItems", PAYMENT)
-        self.assertIn("receipt?.update(items: checkoutItems, subtotal: itemsTotal, delivery: shippingFee)", DOCK)
+        self.assertIn("receipt?.update(items: checkoutItems, subtotal: itemsTotal, delivery: shippingFee, currency: currency)", DOCK)
         self.assertIn("value: itemsTotal + shippingFee", sheet)
         self.assertIn("abs(lineSum - Double(itemsTotal))", sheet)
         self.assertNotIn("onTapCheckOut", sheet)
+
+    def test_display_uses_the_request_code_and_the_returned_order_wins(self):
+        manager = (ROOT / "MainApp/PAYMENTS/Manager/Order/PPOrderManager.m").read_text()
+        self.assertIn('@"currency": PPOrderResolvedCurrencyCode()', manager)
+        self.assertIn("currency = PPOrderResolvedCurrencyCode()", DOCK)
+        self.assertIn("formattedCheckoutAmount:order.totalAmount currencyCode:order.currency", PAYMENT)
+        self.assertIn("cachedCode == code", DOCK)
+        self.assertIn('code == "QAR" ? NSLocalizedString("Rials", comment: "") : code', DOCK)
+        self.assertIn('case "KWD", "BHD", "OMR": return 3', DOCK)
+        self.assertIn('case "QAR", "USD", "EUR", "GBP", "SAR", "AED": return 2', DOCK)
+        self.assertIn("minimumFractionDigits = digits", DOCK)
+        self.assertIn("maximumFractionDigits = digits", DOCK)
+        self.assertIn("discount < halfMinorUnit", DOCK)
+        self.assertIn("format(CGFloat(item.lineSubtotal), code: currency)", DOCK)
+        self.assertIn("format(CGFloat(discount), code: currency)", DOCK)
+        self.assertIn(r'"\u{2066}\(text)\u{2069}"', DOCK)
 
     def test_only_online_payment_ready_to_submit_shows_a_charge(self):
         helper = (ROOT / "MainApp/PAYMENTS/PPPaymentsFiles/PPSelectPaymentVC+Helper.m").read_text()

@@ -96,18 +96,8 @@ struct PPMarketplaceCategorySheet: View {
 
     private var navigationBar: some View {
         HStack(spacing: PPSpace.sm) {
-            Button {
-                store.cancelCategoryEditing()
-            } label: {
-                Text(PPMarketplaceText.localized("cancel"))
-                    .font(HomeFont.bold(14))
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .ppNavigationControlSurface()
-            }
-            .buttonStyle(.plain)
+            PPSheetBackButton { store.cancelCategoryEditing() }
+                .accessibilityLabel(PPMarketplaceText.localized("cancel"))
 
             Spacer(minLength: PPSpace.xs)
 
@@ -119,7 +109,7 @@ struct PPMarketplaceCategorySheet: View {
             Spacer(minLength: PPSpace.xs)
 
             Color.clear
-                .frame(width: 58, height: 44)
+                .frame(width: 44, height: 44)
         }
         .padding(.horizontal, PPSpace.screenMargin)
         .padding(.top, 8)
@@ -555,6 +545,9 @@ struct PPMarketplaceFilterSheet: View {
 
     private var header: some View {
         HStack(spacing: PPSpace.sm) {
+            PPSheetBackButton(action: store.cancelFilterEditing)
+                .accessibilityLabel(PPMarketplaceText.localized("Cancel"))
+                .accessibilityIdentifier("pp.marketplace.filters.cancel")
             Text(PPMarketplaceText.localized("marketplace_filter_results_title"))
                 .font(HomeFont.black(22))
                 .foregroundStyle(Color.ppTextPrimary)
@@ -562,15 +555,6 @@ struct PPMarketplaceFilterSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            Button(action: store.cancelFilterEditing) {
-                Text(PPMarketplaceText.localized("Cancel"))
-                    .font(HomeFont.bold(17))
-                    .foregroundStyle(PPMarketplaceBagStyle.berry)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PPMarketplaceScaleButtonStyle())
-            .accessibilityIdentifier("pp.marketplace.filters.cancel")
         }
         .padding(.horizontal, PPSpace.screenMargin)
         .padding(.top, PPSpace.base)
@@ -827,18 +811,7 @@ struct PPMarketplaceProviderSheet: View {
 
     private var navigationBar: some View {
         HStack(spacing: PPSpace.sm) {
-            Button {
-                store.dismissActiveSheet()
-            } label: {
-                Text(PPMarketplaceText.localized("Done"))
-                    .font(HomeFont.bold(14))
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .ppNavigationControlSurface()
-            }
-            .buttonStyle(.plain)
+            PPSheetBackButton { store.dismissActiveSheet() }
 
             Spacer(minLength: PPSpace.xs)
 
@@ -850,7 +823,7 @@ struct PPMarketplaceProviderSheet: View {
             Spacer(minLength: PPSpace.xs)
 
             Color.clear
-                .frame(width: 58, height: 44)
+                .frame(width: 44, height: 44)
         }
         .padding(.horizontal, PPSpace.screenMargin)
         .padding(.top, 8)

@@ -91,29 +91,44 @@ private enum PPContextCheckoutCopy {
 
 private enum PPContextCheckoutCurrency {
     private static let lock = NSLock()
-    private static var cachedSymbol: String?
+    private static var cachedCode: String?
     private static var cachedFormatter: NumberFormatter?
 
-    static func format(_ value: CGFloat) -> String {
-        let symbol = NSLocalizedString("Rials", comment: "")
+    // ISO minor units used by the supported checkout currencies. Display only.
+    static func precision(_ code: String) -> Int {
+        switch code {
+        case "KWD", "BHD", "OMR": return 3
+        case "QAR", "USD", "EUR", "GBP", "SAR", "AED": return 2
+        default:
+            let reference = NumberFormatter()
+            reference.locale = Locale(identifier: "en_US@currency=\(code)")
+            reference.numberStyle = .currency
+            reference.currencyCode = code
+            return reference.minimumFractionDigits
+        }
+    }
+
+    static func format(_ value: CGFloat, code: String) -> String {
+        let symbol = code == "QAR" ? NSLocalizedString("Rials", comment: "") : code
+        let rtl = ppContextIsRTL()
         lock.lock()
         defer { lock.unlock() }
         let formatter: NumberFormatter
-        if let existing = cachedFormatter, cachedSymbol == symbol {
+        if let existing = cachedFormatter, cachedCode == code {
             formatter = existing
         } else {
             let created = NumberFormatter()
-            created.numberStyle = .decimal
             created.locale = Locale(identifier: "en_QA")
-            created.minimumFractionDigits = 2
-            created.maximumFractionDigits = 2
+            created.numberStyle = .decimal
+            let digits = precision(code)
+            created.minimumFractionDigits = digits
+            created.maximumFractionDigits = digits
             cachedFormatter = created
-            cachedSymbol = symbol
+            cachedCode = code
             formatter = created
         }
-        let number = formatter.string(from: NSNumber(value: Double(value))) ?? String(format: "%.2f", value)
-        // Directional isolation keeps currency beside the amount inside Arabic sentences.
-        let text = ppContextIsRTL() ? "\(number)\u{00a0}\(symbol)" : "\(symbol)\u{00a0}\(number)"
+        guard value.isFinite, let number = formatter.string(from: NSNumber(value: Double(value))) else { return "—" }
+        let text = rtl ? "\(number)\u{00a0}\(symbol)" : "\(symbol)\u{00a0}\(number)"
         return "\u{2066}\(text)\u{2069}"
     }
 }
@@ -288,16 +303,17 @@ private final class PPContextCheckoutItemCell: UITableViewCell {
         accessibilityValue = nil
     }
 
-    func configure(item: CartItem, width: CGFloat) {
+    func configure(item: CartItem, width: CGFloat, currency: String) {
         portrait.configure(item: item)
         portrait.refreshColors()
         let rawName = (item.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let name = rawName.isEmpty ? PPContextCheckoutCopy.fallbackItem : rawName
-        let options = (item.optionsSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let variant = options.isEmpty ? (item.size ?? "") : options
+        let options = (item.localizedOptionsSummary() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let sizeText = (item.localizedSizeText() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let variant = options.isEmpty ? sizeText : options
         let quantity = "\(PPContextCheckoutCopy.quantity) \(item.quantity)"
         let detail = [variant, quantity].filter { !$0.isEmpty }.joined(separator: " · ")
-        let amount = PPContextCheckoutCurrency.format(CGFloat(item.lineSubtotal))
+        let amount = PPContextCheckoutCurrency.format(CGFloat(item.lineSubtotal), code: currency)
         nameLabel.text = name
         metaLabel.text = detail
         amountLabel.text = amount
@@ -348,8 +364,8 @@ private final class PPContextCheckoutPricingRow: UIView {
 
     required init?(coder: NSCoder) { return nil }
 
-    func configure(_ title: String, value: CGFloat) {
-        let amount = PPContextCheckoutCurrency.format(value)
+    func configure(_ title: String, value: CGFloat, currency: String) {
+        let amount = PPContextCheckoutCurrency.format(value, code: currency)
         titleLabel.text = title
         amountLabel.text = amount
         accessibilityLabel = title
@@ -369,6 +385,11 @@ private final class PPContextCheckoutPricingRow: UIView {
 /// The caller owns prices and eligibility. This sheet can only inspect them.
 private final class PPOrderReviewSheet: UITableViewController {
     private var items: [CartItem] = []
+    private var currency = PPOrderResolvedCurrencyCode()
+    private let headerContainer = UIView()
+    private let headerStack = UIStackView()
+    private let headerTitleLabel = UILabel()
+    private let closeButton = PPAuthScaffoldView.navigationBackButton()
     private let products = PPContextCheckoutPricingRow()
     private let delivery = PPContextCheckoutPricingRow()
     private let total = PPContextCheckoutPricingRow(emphasized: true)
@@ -380,13 +401,18 @@ private final class PPOrderReviewSheet: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        tableView.backgroundColor = PPContextCheckoutColors.surface
+        view.backgroundColor = UIColor.systemBackground
+        tableView.backgroundColor = UIColor.systemBackground
         tableView.register(PPContextCheckoutItemCell.self, forCellReuseIdentifier: PPContextCheckoutItemCell.reuseIdentifier)
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 82
         tableView.separatorColor = PPContextCheckoutColors.border
         tableView.allowsSelection = false
         tableView.accessibilityIdentifier = "checkout.orderReview"
+        if #available(iOS 15.0, *) {
+            tableView.sectionHeaderTopPadding = 0
+        }
+        configureHeader()
         let divider = UIView()
         divider.backgroundColor = PPContextCheckoutColors.border
         divider.heightAnchor.constraint(equalToConstant: PPContextCheckoutMetrics.hairline).isActive = true
@@ -410,7 +436,56 @@ private final class PPOrderReviewSheet: UITableViewController {
         refresh()
     }
 
-    func update(items: [CartItem], subtotal: CGFloat, delivery: CGFloat) {
+    private func configureHeader() {
+        headerContainer.frame = CGRect(x: 0, y: 0, width: max(tableView.bounds.width, 320), height: 84)
+        headerContainer.semanticContentAttribute = ppContextSemantic()
+        closeButton.setImage(UIImage(systemName: "xmark"), for: .normal)
+        closeButton.addTarget(self, action: #selector(closeSheet), for: .touchUpInside)
+        closeButton.accessibilityLabel = NSLocalizedString("Close", comment: "")
+        closeButton.accessibilityIdentifier = "orderReview.close"
+
+        headerTitleLabel.font = PPContextCheckoutFont.bold(28, style: .title1)
+        headerTitleLabel.textColor = PPContextCheckoutColors.primaryText
+        headerTitleLabel.adjustsFontForContentSizeCategory = true
+        headerTitleLabel.numberOfLines = 0
+        headerTitleLabel.textAlignment = ppContextAlignment()
+        headerTitleLabel.accessibilityTraits = .header
+
+        headerStack.axis = .horizontal
+        headerStack.alignment = .center
+        headerStack.spacing = 12
+        headerStack.translatesAutoresizingMaskIntoConstraints = false
+        headerStack.semanticContentAttribute = ppContextSemantic()
+        headerStack.addArrangedSubview(headerTitleLabel)
+        headerStack.addArrangedSubview(closeButton)
+        headerContainer.addSubview(headerStack)
+
+        NSLayoutConstraint.activate([
+            headerStack.topAnchor.constraint(equalTo: headerContainer.topAnchor, constant: 20),
+            headerStack.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor, constant: 16),
+            headerStack.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor, constant: -16),
+            headerStack.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor, constant: -16)
+        ])
+        tableView.tableHeaderView = headerContainer
+    }
+
+    private func updateHeaderLayoutIfNeeded() {
+        let targetWidth = tableView.bounds.width
+        guard targetWidth > 0 else { return }
+        let size = headerContainer.systemLayoutSizeFitting(
+            CGSize(width: targetWidth, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        let targetHeight = ceil(size.height)
+        if abs(headerContainer.frame.width - targetWidth) > 0.5 || abs(headerContainer.frame.height - targetHeight) > 0.5 {
+            headerContainer.frame = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
+            tableView.tableHeaderView = headerContainer
+        }
+    }
+
+    func update(items: [CartItem], subtotal: CGFloat, delivery: CGFloat, currency: String) {
+        self.currency = currency
         self.items = items
         itemsTotal = subtotal
         shippingFee = delivery
@@ -418,21 +493,26 @@ private final class PPOrderReviewSheet: UITableViewController {
     }
 
     private func refresh() {
-        title = NSLocalizedString("checkout_review_sheet", comment: "")
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: NSLocalizedString("Done", comment: ""),
-                                                             style: .done, target: self, action: #selector(closeSheet))
+        let sheetTitle = NSLocalizedString("checkout_review_sheet", comment: "")
+        title = sheetTitle
+        headerTitleLabel.text = sheetTitle
+        headerTitleLabel.textAlignment = ppContextAlignment()
+        headerContainer.semanticContentAttribute = ppContextSemantic()
+        headerStack.semanticContentAttribute = ppContextSemantic()
         tableView.semanticContentAttribute = ppContextSemantic()
-        products.configure(NSLocalizedString("checkout_review_items_subtotal", comment: ""), value: itemsTotal)
-        delivery.configure(NSLocalizedString("checkout_summary_delivery_label", comment: ""), value: shippingFee)
-        total.configure(PPContextCheckoutCopy.total, value: itemsTotal + shippingFee)
+        products.configure(NSLocalizedString("checkout_review_items_subtotal", comment: ""), value: itemsTotal, currency: currency)
+        delivery.configure(NSLocalizedString("checkout_summary_delivery_label", comment: ""), value: shippingFee, currency: currency)
+        total.configure(PPContextCheckoutCopy.total, value: itemsTotal + shippingFee, currency: currency)
         let discount = items.reduce(0.0) { $0 + $1.lineDiscountTotal }
         let lineSum = items.reduce(0.0) { $0 + $1.lineSubtotal }
         // Discounts are already in the effective price. Never subtract them a second time.
-        savings.isHidden = discount < 0.005 || abs(lineSum - Double(itemsTotal)) >= 0.005
+        let halfMinorUnit = 0.5 / pow(10.0, Double(PPContextCheckoutCurrency.precision(currency)))
+        savings.isHidden = discount < halfMinorUnit || abs(lineSum - Double(itemsTotal)) >= halfMinorUnit
         savings.text = String.localizedStringWithFormat(
             NSLocalizedString("checkout_review_savings", comment: ""),
-            PPContextCheckoutCurrency.format(CGFloat(discount)))
+            PPContextCheckoutCurrency.format(CGFloat(discount), code: currency))
         savings.textAlignment = ppContextAlignment()
+        updateHeaderLayoutIfNeeded()
         tableView.reloadData()
     }
 
@@ -440,12 +520,13 @@ private final class PPOrderReviewSheet: UITableViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        updateHeaderLayoutIfNeeded()
         let width = tableView.bounds.width
         guard width > 0, abs(lastWidth - width) > 1 else { return }
         lastWidth = width
         for case let cell as PPContextCheckoutItemCell in tableView.visibleCells {
             if let index = tableView.indexPath(for: cell)?.row, items.indices.contains(index) {
-                cell.configure(item: items[index], width: width)
+                cell.configure(item: items[index], width: width, currency: currency)
             }
         }
     }
@@ -464,7 +545,7 @@ private final class PPOrderReviewSheet: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         guard items.indices.contains(indexPath.row) else { return totalsCell }
         let cell = tableView.dequeueReusableCell(withIdentifier: PPContextCheckoutItemCell.reuseIdentifier, for: indexPath)
-        (cell as? PPContextCheckoutItemCell)?.configure(item: items[indexPath.row], width: tableView.bounds.width)
+        (cell as? PPContextCheckoutItemCell)?.configure(item: items[indexPath.row], width: tableView.bounds.width, currency: currency)
         return cell
     }
 }
@@ -625,6 +706,7 @@ public final class PPContextAwareCheckoutView: UIView {
     private var emptyCartHeightConstraint: NSLayoutConstraint?
     private var receiptHeightConstraint: NSLayoutConstraint?
     private var checkoutItems: [CartItem] = []
+    private var currency = PPOrderResolvedCurrencyCode()
     private var checkoutLoading = false
     private var checkoutTapGate = false
     private var checkoutTitle: String?
@@ -772,7 +854,14 @@ public final class PPContextAwareCheckoutView: UIView {
 
     @objc(formattedCheckoutAmount:)
     public func formattedCheckoutAmount(_ value: CGFloat) -> String {
-        PPContextCheckoutCurrency.format(value)
+        PPContextCheckoutCurrency.format(value, code: currency)
+    }
+
+    @objc(formattedCheckoutAmount:currencyCode:)
+    public func formattedCheckoutAmount(_ value: CGFloat, currencyCode: String?) -> String {
+        let code = currencyCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+        guard code.utf8.count == 3, code.utf8.allSatisfy({ (65...90).contains($0) }) else { return "—" }
+        return PPContextCheckoutCurrency.format(value, code: code)
     }
 
     @objc(updateTotalsWithItems:shipping:showTitle:)
@@ -936,6 +1025,7 @@ public final class PPContextAwareCheckoutView: UIView {
     }
 
     private func updatePriceLabels() {
+        currency = PPOrderResolvedCurrencyCode()
         let amount = formattedCheckoutAmount(subtotal)
         let delivery = String.localizedStringWithFormat(NSLocalizedString("checkout_cart_fee_included", comment: ""),
                                                         formattedCheckoutAmount(shippingFee))
@@ -946,15 +1036,15 @@ public final class PPContextAwareCheckoutView: UIView {
         updateAdaptiveDecisionLayout()
         receiptControl.accessibilityLabel = PPContextCheckoutCopy.total
         receiptControl.accessibilityValue = presentationMode == .cart ? "\(amount), \(delivery)" : amount
-        itemsPricingRow.configure(NSLocalizedString("checkout_review_items_subtotal", comment: ""), value: itemsTotal)
-        deliveryPricingRow.configure(NSLocalizedString("checkout_summary_delivery_label", comment: ""), value: shippingFee)
+        itemsPricingRow.configure(NSLocalizedString("checkout_review_items_subtotal", comment: ""), value: itemsTotal, currency: currency)
+        deliveryPricingRow.configure(NSLocalizedString("checkout_summary_delivery_label", comment: ""), value: shippingFee, currency: currency)
         updateAction()
         updateReceipt()
         setNeedsLayout()
     }
 
     private func updateReceipt() {
-        receipt?.update(items: checkoutItems, subtotal: itemsTotal, delivery: shippingFee)
+        receipt?.update(items: checkoutItems, subtotal: itemsTotal, delivery: shippingFee, currency: currency)
     }
 
     @objc public func presentOrderReview() {
@@ -972,18 +1062,16 @@ public final class PPContextAwareCheckoutView: UIView {
         let controller = PPOrderReviewSheet(style: .plain)
         receipt = controller
         updateReceipt()
-        let nav = UINavigationController(rootViewController: controller)
-        nav.modalPresentationStyle = .pageSheet
-        nav.navigationBar.tintColor = PPContextCheckoutColors.action
-        nav.navigationBar.semanticContentAttribute = ppContextSemantic()
-        if let sheet = nav.sheetPresentationController {
+        controller.modalPresentationStyle = .pageSheet
+        controller.view.semanticContentAttribute = ppContextSemantic()
+        if let sheet = controller.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
             sheet.selectedDetentIdentifier = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ||
                 checkoutItems.count > 2 ? .large : .medium
             sheet.prefersGrabberVisible = true
             sheet.preferredCornerRadius = 28
         }
-        host.present(nav, animated: !UIAccessibility.isReduceMotionEnabled)
+        host.present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     @objc private func didTapCheckout() {
@@ -1007,6 +1095,7 @@ public final class PPContextAwareCheckoutView: UIView {
         captionLabel.text = PPContextCheckoutCopy.total
         captionLabel.textAlignment = ppContextAlignment()
         deliveryLabel.textAlignment = ppContextAlignment()
+        receipt?.view.semanticContentAttribute = semantic
         lastAdaptiveCopy = ""
         updatePriceLabels()
     }

@@ -7998,3 +7998,7 @@
 "checkout_user_choose_another" = "اختيار طريقة أخرى";
 "checkout_review_fee_change" = "رسوم التوصيل السابقة %@. الرسوم الجديدة %@.";
 "cart_review_remaining_total" = "الإجمالي بعد الإزالة";
+
+"partner_shop_checking" = "جارٍ التحقق من توفر المتجر…";
+"partner_shop_closed" = "المتجر لا يستقبل طلبات الآن.";
+"partner_shop_offline" = "تعذّر التحقق من توفر المتجر. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.";

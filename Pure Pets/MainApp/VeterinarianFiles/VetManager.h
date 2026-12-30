@@ -11,8 +11,12 @@ NS_ASSUME_NONNULL_BEGIN
 @interface VetMedicineModel : NSObject
 @property (nonatomic, copy) NSString *medicineID;
 @property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy, nullable) NSString *titleAr;
+@property (nonatomic, copy, nullable) NSString *titleEn;
 @property (nonatomic, copy, readonly) NSString *title_lowercase;
 @property (nonatomic, copy) NSString *medicineDescription;
+@property (nonatomic, copy, nullable) NSString *medicineDescriptionAr;
+@property (nonatomic, copy, nullable) NSString *medicineDescriptionEn;
 @property (nonatomic, copy) NSString *imageUrl;
 @property (nonatomic, copy) NSString *blurHash;
 @property (nonatomic, copy) NSString *vetId;

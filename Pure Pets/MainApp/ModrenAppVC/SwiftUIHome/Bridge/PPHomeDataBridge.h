@@ -46,6 +46,8 @@ typedef void (^PPHomeExactCountCompletion)(NSInteger count,
 /// authoritative state owner.
 @interface PPHomeDataBridge : NSObject <CLLocationManagerDelegate>
 
+/// Main-queue boundary for an accepted refresh, including notification-driven reads.
+@property (nonatomic, copy, nullable) void (^refreshDidBegin)(void);
 @property (nonatomic, copy, nullable) void (^mainKindsDidChange)(NSArray<NSObject *> *mainKinds);
 @property (nonatomic, copy, nullable) void (^promotionsDidChange)(NSArray<NSObject *> *promotions);
 @property (nonatomic, copy, nullable) void (^accessoriesDidChange)(NSArray<PetAccessory *> *accessories);

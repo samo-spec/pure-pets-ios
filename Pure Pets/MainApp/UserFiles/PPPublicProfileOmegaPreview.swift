@@ -1465,6 +1465,10 @@ private struct PPPublicProfileRatingSheet: View {
     private var ratingForm: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
+                PPSheetBackButton {
+                    store.showsRatingSheet = false
+                    dismiss()
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(PPPublicProfileText("public_profile_rate_owner_title", arabic: "قيّم صاحب الإعلان", english: "Rate this owner"))
                         .font(.custom("Beiruti-Bold", size: 20, relativeTo: .headline))
@@ -1475,18 +1479,6 @@ private struct PPPublicProfileRatingSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
-                Button {
-                    store.showsRatingSheet = false
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.ppSurface, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(PPPublicProfileText("close", arabic: "إغلاق", english: "Close"))
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)

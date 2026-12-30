@@ -1832,13 +1832,7 @@ struct PPPetVaccinationEditorScreen: View {
         PPPetProfileCanvas {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Button(action: onCancelled) {
-                        Text(PPPetLang("Cancel"))
-                            .font(PPPetProfileFont.medium())
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .frame(minWidth: PPPetProfileMetrics.minimumHitSize, minHeight: PPPetProfileMetrics.minimumHitSize)
-                    }
-                    .buttonStyle(PPPetProfilePressStyle())
+                    PPSheetBackButton(action: onCancelled)
                     .accessibilityLabel(PPPetLang("Cancel"))
 
                     Text(isNewRecord ? PPPetLang("pet_vaccine_add") : PPPetLang("pet_vaccine_edit"))
@@ -2272,11 +2266,12 @@ struct PPPetSheetHeader: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                action(PPPetLang("Cancel"), primary: false, onCancel)
+                PPSheetBackButton(action: onCancel)
+                    .accessibilityLabel(PPPetLang("Cancel"))
                 Spacer(minLength: 0)
                 if !typeSize.isAccessibilitySize { heading }
                 Spacer(minLength: 0)
-                action(primaryTitle, primary: true, onDone)
+                primaryAction
             }
             if typeSize.isAccessibilitySize { heading }
         }
@@ -2290,14 +2285,14 @@ struct PPPetSheetHeader: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
     }
-    private func action(_ text: String, primary: Bool, _ perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Text(text).font(PPPetProfileFont.headline())
-                .foregroundStyle(primary ? Color.white : Color.ppAccentText)
+    private var primaryAction: some View {
+        Button(action: onDone) {
+            Text(primaryTitle).font(PPPetProfileFont.headline())
+                .foregroundStyle(Color.white)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .frame(minWidth: 64, minHeight: 44)
-                .background(primary ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color.ppSurfaceBorder.opacity(0.6), lineWidth: 0.8)
@@ -2796,12 +2791,10 @@ private struct PPPassportGuidedSheet: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Button(PPPetLang("Cancel")) {
+                    PPSheetBackButton {
                         if draft == initial { dismiss() } else { discard = true }
                     }
-                    .font(PPPetProfileFont.headline())
-                    .foregroundStyle(Color.ppAccentText)
-                    .frame(minHeight: 44)
+                    .accessibilityLabel(PPPetLang("Cancel"))
                     Spacer()
                     Text(stepLabel).font(PPPetProfileFont.footnote())
                         .foregroundStyle(Color.ppTextSecondary)
@@ -3437,20 +3430,7 @@ private struct PPCompanionCareJournalView: View {
 
     private var journalHeader: some View {
         HStack(spacing: 12) {
-            Button { dismiss() } label: {
-                Text(PPPetLang("Done"))
-                    .font(PPPetProfileFont.headline())
-                    .foregroundStyle(Color.ppAccentText)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 16)
-                    .frame(minWidth: 56, minHeight: 44)
-                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.ppBorder.opacity(0.75), lineWidth: 0.8)
-                    }
-            }
-            .buttonStyle(PPPetProfilePressStyle())
+            PPSheetBackButton { dismiss() }
             .disabled(journal.busy)
 
             Spacer(minLength: 0)
@@ -3721,17 +3701,17 @@ private struct PPCompanionCareRecordEditor: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func headerButton(_ key: String, primary: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
+    private func saveButton(_ key: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(PPPetLang(key))
                 .font(PPPetProfileFont.headline())
-                .foregroundStyle(primary && enabled ? Color.white : enabled ? Color.ppAccentText : Color.ppTextSecondary)
+                .foregroundStyle(enabled ? Color.white : Color.ppTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .frame(minWidth: 68, minHeight: 44)
-                .background(primary && enabled ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(enabled ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color.ppSurfaceBorder.opacity(0.6), lineWidth: 0.8)
@@ -3745,14 +3725,16 @@ private struct PPCompanionCareRecordEditor: View {
     private var header: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                headerButton("Cancel", primary: false, enabled: !journal.busy) {
+                PPSheetBackButton {
                     if dirty { discard = true } else { onClose() }
                 }
+                .disabled(journal.busy)
+                .accessibilityLabel(PPPetLang("Cancel"))
                 .accessibilityIdentifier("careRecord.cancel")
                 Spacer(minLength: 0)
                 if !typeSize.isAccessibilitySize { editorTitle }
                 Spacer(minLength: 0)
-                headerButton(journal.busy ? "please_wait" : "Save", primary: true, enabled: canSave, action: save)
+                saveButton(journal.busy ? "please_wait" : "Save", enabled: canSave, action: save)
                     .accessibilityIdentifier("careRecord.save")
             }
             if typeSize.isAccessibilitySize { editorTitle }
@@ -3823,12 +3805,12 @@ private struct PPCompanionCareRecordEditor: View {
         } else {
         VStack(spacing: 12) {
             HStack {
+                PPSheetBackButton { activePicker = nil }
                 Text(PPPetLang(target == .kind ? "passport_record_kind" : "passport_record_date"))
                     .font(PPPetProfileFont.title())
                     .foregroundStyle(Color.ppTextPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                headerButton("Done", primary: false, enabled: true) { activePicker = nil }
             }
             ScrollView {
                 VStack(spacing: 8) {

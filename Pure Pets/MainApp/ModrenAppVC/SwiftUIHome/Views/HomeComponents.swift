@@ -1036,6 +1036,9 @@ struct HomeCompanionIdentity: View {
     private func companionSwitcherSheet(_ pet: HomePetModel) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
             HStack(alignment: .center, spacing: PPSpace.sm) {
+                PPSheetBackButton { showsCompanionSwitcher = false }
+                    .accessibilityLabel(HomeModelAdapter.localized("Close", fallback: "Close"))
+                    .accessibilityIdentifier("home.hero.switchPet.close")
                 HStack(alignment: .center, spacing: PPSpace.sm) {
                     ZStack {
                         Circle().fill(Color.ppSoftRose.opacity(0.78))
@@ -1068,26 +1071,6 @@ struct HomeCompanionIdentity: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-
-                Button {
-                    showsCompanionSwitcher = false
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.ppSecondarySurface, in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(
-                                HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
-                                lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
-                            )
-                        }
-                        .contentShape(Circle())
-                }
-                .buttonStyle(HomeCardPressStyle())
-                .accessibilityLabel(HomeModelAdapter.localized("Close", fallback: "Close"))
-                .accessibilityIdentifier("home.hero.switchPet.close")
             }
 
             ScrollView(.vertical, showsIndicators: false) {
@@ -1678,16 +1661,17 @@ private struct HomePetIdentityPill: View {
     }
 
     private var portrait: some View {
-        let scope = AppRemoteImagePipeline.bindingScope
-        let binding = "\(scope.utf8.count):\(scope)\(normalizedImageURL ?? "")"
-        return HomePetProfilePortrait(
-            url: normalizedImageURL,
-            scope: scope,
-            binding: binding,
-            art: HomeHeroPetArt(rawValue: pet.categoryID),
-            height: stageHeight + lift
-        )
-        .id(binding)
+        AppFeedImageScope { scope in
+            let binding = "\(scope.utf8.count):\(scope)\(normalizedImageURL ?? "")"
+            return HomePetProfilePortrait(
+                url: normalizedImageURL,
+                scope: scope,
+                binding: binding,
+                art: HomeHeroPetArt(rawValue: pet.categoryID),
+                height: stageHeight + lift
+            )
+            .id(binding)
+        }
         .frame(maxWidth: .infinity)
         .frame(height: stageHeight + lift, alignment: .bottom)
         .overlay(alignment: .bottom) {
@@ -1888,9 +1872,29 @@ private struct HomePetProfilePortrait: View {
     let art: HomeHeroPetArt?
     let height: CGFloat
 
+    private final class PortraitPhoto: ObservableObject {
+        @Published var image: UIImage?
+        init(url: String?, scope: String) {
+            guard let url, AppRemoteImagePipeline.bindingScope == scope else { return }
+            image = AppRemoteImagePipeline.cachedThumbnail(
+                urlString: url, displaySize: CGSize(width: 240, height: 240)
+            )
+        }
+    }
+
+    @StateObject private var loaded: PortraitPhoto
     @State private var download: AppRemoteImageTask?
-    @State private var photo: UIImage?
     @State private var cutout: UIImage?
+    private var photo: UIImage? { loaded.image }
+
+    init(url: String?, scope: String, binding: String, art: HomeHeroPetArt?, height: CGFloat) {
+        self.url = url
+        self.scope = scope
+        self.binding = binding
+        self.art = art
+        self.height = height
+        _loaded = StateObject(wrappedValue: PortraitPhoto(url: url, scope: scope))
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -1920,11 +1924,11 @@ private struct HomePetProfilePortrait: View {
             guard let url, photo == nil, download == nil else { return }
             download = AppRemoteImagePipeline.load(
                 urlString: url,
-                displaySize: CGSize(width: 180, height: 180)
+                displaySize: CGSize(width: 240, height: 240)
             ) { image in
                 download = nil
-                guard AppRemoteImagePipeline.bindingScope == scope else { return }
-                photo = image
+                guard AppRemoteImagePipeline.bindingScope == scope, let image else { return }
+                loaded.image = image
             }
         }
         .onDisappear {
@@ -1942,7 +1946,9 @@ private struct HomePetProfilePortrait: View {
     private func subject(_ image: UIImage) -> some View {
         Image(uiImage: image)
             .resizable()
+            .interpolation(.high)
             .scaledToFit()
+            .shadow(color: Color.black.opacity(0.08), radius: 5, x: 0, y: 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.horizontal, PPSpace.md)
     }
@@ -1954,7 +1960,9 @@ private struct HomePetProfilePortrait: View {
 private actor HomePetCutouts {
     static let shared = HomePetCutouts()
 
-    private let context = CIContext(options: [.cacheIntermediates: false])
+    // The first shared access can come from the portrait's main-actor task.
+    // Initialize Core Image only when this actor has a valid crop to render.
+    private lazy var context = CIContext(options: [.cacheIntermediates: false])
     private let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 20
@@ -1966,9 +1974,10 @@ private actor HomePetCutouts {
         guard !Task.isCancelled else { return nil }
         if let cached = cache.object(forKey: key as NSString) { return cached }
         guard let source = image.cgImage else { return nil }
+        let cgOrientation = orientation(of: image)
         let handler = VNImageRequestHandler(
             cgImage: source,
-            orientation: orientation(of: image),
+            orientation: cgOrientation,
             options: [:]
         )
         let request = VNGenerateForegroundInstanceMaskRequest()
@@ -1976,21 +1985,176 @@ private actor HomePetCutouts {
             try handler.perform([request])
             guard !Task.isCancelled, let observation = request.results?.first,
                   observation.allInstances.count == 1 else { return nil }
-            let buffer = try observation.generateMaskedImage(
-                ofInstances: observation.allInstances,
-                from: handler,
-                croppedToInstancesExtent: true
+
+            let maskBuffer = try observation.generateScaledMaskForImage(
+                forInstances: observation.allInstances,
+                from: handler
             )
-            let foreground = CIImage(cvPixelBuffer: buffer)
-            let bounds = foreground.extent
-            guard !Task.isCancelled, min(bounds.width, bounds.height) >= 32,
-                  let rendered = context.createCGImage(foreground, from: bounds) else { return nil }
+            let orientedSource = CIImage(cgImage: source).oriented(cgOrientation)
+            let alignedSource = orientedSource.transformed(
+                by: CGAffineTransform(
+                    translationX: -orientedSource.extent.origin.x,
+                    y: -orientedSource.extent.origin.y
+                )
+            )
+            let extent = alignedSource.extent
+            guard !Task.isCancelled, min(extent.width, extent.height) >= 32 else { return nil }
+
+            var rawMask = CIImage(cvPixelBuffer: maskBuffer)
+            if rawMask.extent != extent {
+                let scaleX = extent.width / max(rawMask.extent.width, 1)
+                let scaleY = extent.height / max(rawMask.extent.height, 1)
+                rawMask = rawMask.transformed(
+                    by: CGAffineTransform(
+                        translationX: -rawMask.extent.origin.x,
+                        y: -rawMask.extent.origin.y
+                    ).scaledBy(x: scaleX, y: scaleY)
+                )
+            }
+
+            let pixelScale = max(1.0, min(extent.width, extent.height) / 360.0)
+            let erodeRadius = max(1.0, 1.4 * pixelScale)
+            let featherRadius = max(0.8, 1.1 * pixelScale)
+            let interiorErodeRadius = erodeRadius * 2.4
+            let bleedRadius = max(3.5, 4.5 * pixelScale)
+
+            // Trim the outermost dark-matte halo from Vision's raw mask, then
+            // feather and tighten low-alpha residue for a clean fur silhouette.
+            let refinedMask = rawMask
+                .clampedToExtent()
+                .applyingFilter("CIMorphologyMinimum", parameters: [
+                    kCIInputRadiusKey: erodeRadius
+                ])
+                .applyingFilter("CIGaussianBlur", parameters: [
+                    kCIInputRadiusKey: featherRadius
+                ])
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: 1.39, y: 0, z: 0, w: 0),
+                    "inputGVector": CIVector(x: 0, y: 1.39, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: 1.39, w: 0),
+                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                    "inputBiasVector": CIVector(x: -0.194, y: -0.194, z: -0.194, w: 0),
+                ])
+                .applyingFilter("CIColorClamp", parameters: [
+                    "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                    "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+                ])
+                .cropped(to: extent)
+
+            // Bleed clean interior subject colors outward onto the semi-transparent
+            // boundary so white/light fur never carries a dark background fringe.
+            let interiorMask = rawMask
+                .clampedToExtent()
+                .applyingFilter("CIMorphologyMinimum", parameters: [
+                    kCIInputRadiusKey: interiorErodeRadius
+                ])
+                .applyingFilter("CIGaussianBlur", parameters: [
+                    kCIInputRadiusKey: featherRadius * 1.5
+                ])
+                .cropped(to: extent)
+
+            let cleanInterior = alignedSource
+                .applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: CIImage.empty(),
+                    kCIInputMaskImageKey: interiorMask,
+                ])
+                .cropped(to: extent)
+
+            let edgeBleed = cleanInterior
+                .clampedToExtent()
+                .applyingFilter("CIGaussianBlur", parameters: [
+                    kCIInputRadiusKey: bleedRadius
+                ])
+                .cropped(to: extent)
+                .unpremultiplyingAlpha()
+
+            let decontaminatedSource = alignedSource
+                .applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: edgeBleed,
+                    kCIInputMaskImageKey: interiorMask,
+                ])
+                .cropped(to: extent)
+
+            let cropRect = subjectBounds(
+                in: maskBuffer,
+                targetExtent: extent,
+                padding: ceil(featherRadius + 2)
+            )
+            guard !Task.isCancelled, min(cropRect.width, cropRect.height) >= 32 else { return nil }
+
+            let foreground = decontaminatedSource
+                .applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: CIImage.empty(),
+                    kCIInputMaskImageKey: refinedMask,
+                ])
+                .cropped(to: cropRect)
+
+            guard !Task.isCancelled,
+                  let rendered = context.createCGImage(foreground, from: cropRect) else { return nil }
             let subject = UIImage(cgImage: rendered, scale: image.scale, orientation: .up)
             cache.setObject(subject, forKey: key as NSString, cost: rendered.bytesPerRow * rendered.height)
             return subject
         } catch {
             return nil
         }
+    }
+
+    private func subjectBounds(
+        in maskBuffer: CVPixelBuffer,
+        targetExtent: CGRect,
+        padding: CGFloat
+    ) -> CGRect {
+        guard CVPixelBufferGetPixelFormatType(maskBuffer) == kCVPixelFormatType_OneComponent32Float else {
+            return targetExtent
+        }
+        CVPixelBufferLockBaseAddress(maskBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(maskBuffer, .readOnly) }
+
+        guard let base = CVPixelBufferGetBaseAddress(maskBuffer) else { return targetExtent }
+        let width = CVPixelBufferGetWidth(maskBuffer)
+        let height = CVPixelBufferGetHeight(maskBuffer)
+        let floatsPerRow = CVPixelBufferGetBytesPerRow(maskBuffer) / MemoryLayout<Float>.size
+        guard width > 0, height > 0, floatsPerRow >= width else { return targetExtent }
+
+        let pixels = base.assumingMemoryBound(to: Float.self)
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+        let step = max(1, min(width, height) / 256)
+
+        var y = 0
+        while y < height {
+            let row = pixels + (y * floatsPerRow)
+            var x = 0
+            while x < width {
+                if row[x] > 0.20 {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+                x += step
+            }
+            y += step
+        }
+
+        guard maxX >= minX, maxY >= minY else { return targetExtent }
+
+        // CVPixelBuffer has top-left origin; Core Image has bottom-left origin.
+        let scaleX = targetExtent.width / CGFloat(width)
+        let scaleY = targetExtent.height / CGFloat(height)
+        let left = CGFloat(minX) * scaleX - padding
+        let right = CGFloat(min(width, maxX + step)) * scaleX + padding
+        let bottom = CGFloat(max(0, height - (maxY + step))) * scaleY - padding
+        let top = CGFloat(height - minY) * scaleY + padding
+
+        return CGRect(
+            x: left,
+            y: bottom,
+            width: max(0, right - left),
+            height: max(0, top - bottom)
+        ).intersection(targetExtent).integral
     }
 
     private func orientation(of image: UIImage) -> CGImagePropertyOrientation {
@@ -5800,6 +5964,7 @@ struct HomeOrderCard: View {
     let order: HomeOrderModel
     let onTap: () -> Void
 
+    @Environment(\.homeVerticalScrollActive) private var verticalScrollActive
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -5902,6 +6067,7 @@ struct HomeOrderCard: View {
             isRightToLeft: Language.isRTL(),
             presentation: .compact,
             showsFooter: false,
+            animatesContinuously: !verticalScrollActive,
             titleForStep: { key, fallback in
                 Self.localizedStepTitle(for: key, fallback: fallback)
             }
@@ -7176,6 +7342,7 @@ struct PureLensCardV2: View {
     @State private var focusPulse: CGFloat = 0
     @State private var hasAcquiredFocus = false
     @GestureState private var horizontalDrag: CGFloat? = nil
+    @GestureState private var dragActive = false
     @State private var wasDragging = false
 
     private var cardWidth: CGFloat {
@@ -7206,8 +7373,9 @@ struct PureLensCardV2: View {
         let spokenAction = Language.get("home_pure_lens_a11y", alter: nil) ?? ""
 
         Button {
-            // A horizontal scrub can finish inside the button. Only a tap presents the camera.
-            guard !wasDragging, horizontalDrag == nil, !isOpening else { return }
+            // A vertical swipe can end inside this large button. Never treat
+            // that release, or a viewfinder scrub, as a camera request.
+            guard !wasDragging, !dragActive, horizontalDrag == nil, !isOpening else { return }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             withAnimation(motionAllowed ? .spring(response: 0.28, dampingFraction: 0.82) : nil) {
                 isOpening = true
@@ -7232,7 +7400,12 @@ struct PureLensCardV2: View {
             }
         })
         .simultaneousGesture(
-            DragGesture(minimumDistance: 14)
+            // Use screen coordinates so a moving card cannot cancel out the
+            // finger's travel. The scroll view still receives the same drag.
+            DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                .updating($dragActive) { _, active, _ in
+                    active = true
+                }
                 .updating($horizontalDrag) { value, translation, _ in
                     // Home includes touch tracking in scrollActive. Only the idle
                     // loop should pause for a finger moving across the viewfinder.
@@ -7241,16 +7414,17 @@ struct PureLensCardV2: View {
                           abs(drag.width) > max(12, abs(drag.height) * 1.25) else { return }
                     translation = drag.width
                 }
-        )
-        .onChange(of: horizontalDrag != nil) { active in
-            // Latch only genuine horizontal viewfinder scrubs through touch-up dispatch.
-            if active {
-                wasDragging = true
-            } else {
-                DispatchQueue.main.async {
-                    wasDragging = false
+                .onChanged { _ in
+                    if !wasDragging { wasDragging = true }
                 }
-            }
+                .onEnded { _ in
+                    clearDragAfterRelease()
+                }
+        )
+        .onChange(of: wasDragging && !dragActive) { needsClear in
+            // A parent pan can cancel before SwiftUI renders the active drag.
+            // Observe the pending release so a later tap cannot stay blocked.
+            if needsClear { clearDragAfterRelease() }
         }
         .task(id: isOpening) {
             // The presenter owns the real transition. Restore the card if presentation is declined.
@@ -7298,6 +7472,15 @@ struct PureLensCardV2: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityInputLabels([openCamera, title, spokenAction])
         .accessibilityIdentifier("home.pureLens.open")
+    }
+
+    private func clearDragAfterRelease() {
+        // Keep the veto for this event only, including Button's release
+        // callback. A subsequent tap or an accessibility action remains valid.
+        DispatchQueue.main.async {
+            guard !dragActive, wasDragging else { return }
+            wasDragging = false
+        }
     }
 
     @MainActor

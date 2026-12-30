@@ -4,6 +4,7 @@
 //
 
 #import "PPNovaChatViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "PPDesignTokens.h"
 #import "PPBackgroundView.h"
 #import "ChatMessageModel.h"
@@ -442,21 +443,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [header addSubview:subtitleLabel];
     self.subtitleLabel = subtitleLabel;
 
-    UIButton *closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    closeButton.translatesAutoresizingMaskIntoConstraints = NO;
-    closeButton.tintColor = [AppPrimaryTextClr colorWithAlphaComponent:0.68];
-    closeButton.layer.cornerRadius = 18.0;
-    closeButton.layer.borderWidth = 0.5 / UIScreen.mainScreen.scale;
-    closeButton.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.20].CGColor;
-    closeButton.backgroundColor = [AppPrimaryTextClr colorWithAlphaComponent:0.05];
-    if (@available(iOS 13.0, *)) {
-        closeButton.layer.cornerCurve = kCACornerCurveContinuous;
-        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:13.0
-                                                                                          weight:UIImageSymbolWeightSemibold];
-        [closeButton setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:cfg] forState:UIControlStateNormal];
-    } else {
-        [closeButton setTitle:kLang(@"Cancel") forState:UIControlStateNormal];
-    }
+    UIButton *closeButton = [PPAuthScaffoldView navigationBackButton];
     closeButton.accessibilityLabel = kLang(@"Cancel");
     [closeButton addTarget:self action:@selector(pp_closeHistorySheet) forControlEvents:UIControlEventTouchUpInside];
     [header addSubview:closeButton];
@@ -542,24 +529,22 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         [header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 
         [closeButton.topAnchor constraintEqualToAnchor:header.topAnchor],
-        [closeButton.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-18.0],
-        [closeButton.widthAnchor constraintEqualToConstant:36.0],
-        [closeButton.heightAnchor constraintEqualToConstant:36.0],
+        [closeButton.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20.0],
 
         [titleLabel.topAnchor constraintEqualToAnchor:header.topAnchor],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:22.0],
-        [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:closeButton.leadingAnchor constant:-12.0],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:closeButton.trailingAnchor constant:12.0],
+        [titleLabel.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-22.0],
 
         [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:4.0],
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:closeButton.leadingAnchor constant:-12.0],
+        [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
 
         [clearButton.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:10.0],
-        [clearButton.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [clearButton.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:22.0],
         [clearButton.heightAnchor constraintEqualToConstant:36.0],
 
         [filterControl.topAnchor constraintEqualToAnchor:clearButton.bottomAnchor constant:12.0],
-        [filterControl.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [filterControl.leadingAnchor constraintEqualToAnchor:clearButton.leadingAnchor],
         [filterControl.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-22.0],
         [filterControl.heightAnchor constraintEqualToConstant:54.0],
         [filterControl.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-6.0],
@@ -1461,7 +1446,17 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle1];
     title.adjustsFontForContentSizeCategory = YES;
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
-    [stack addArrangedSubview:title];
+    __weak UIViewController *weakSheet = sheet;
+    UIButton *cancel = [PPAuthScaffoldView navigationBackButton];
+    cancel.accessibilityLabel = kLang(@"Cancel");
+    [cancel addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        [weakSheet dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[cancel, title]];
+    header.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    header.alignment = UIStackViewAlignmentCenter;
+    header.spacing = 12;
+    [stack addArrangedSubview:header];
     NSMutableDictionary *answers = [NSMutableDictionary dictionary];
     NSArray *fields = form[@"fields"];
     UIButton *submit = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -1509,7 +1504,6 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         [stack addArrangedSubview:choiceButton];
     }
     __weak typeof(self) weakSelf = self;
-    __weak UIViewController *weakSheet = sheet;
     [submit addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
         if (answers.count != fields.count) return;
         NSMutableArray *parts = [NSMutableArray arrayWithObject:form[@"title"]];
@@ -1521,13 +1515,6 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         }];
     }] forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:submit];
-    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-    [cancel setTitle:kLang(@"Cancel") forState:UIControlStateNormal];
-    [cancel.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    [cancel addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-        [weakSheet dismissViewControllerAnimated:YES completion:nil];
-    }] forControlEvents:UIControlEventTouchUpInside];
-    [stack addArrangedSubview:cancel];
     [self presentViewController:sheet animated:YES completion:nil];
 }
 

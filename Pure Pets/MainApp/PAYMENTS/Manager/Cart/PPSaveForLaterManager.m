@@ -1,5 +1,6 @@
 #import "PPSaveForLaterManager.h"
 #import "PPUniversalCellViewModel.h"
+#import "PetAccessory.h"
 #import "PetAccessoryManager.h"
 #import "UserManager.h"
 @import FirebaseFunctions;
@@ -157,7 +158,11 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
     if (![self isItemSaved:item.itemID]) {
         CartItem *itemCopy = [[CartItem alloc] init];
         itemCopy.itemID = item.itemID;
-        itemCopy.name = item.name;
+        itemCopy.nameAr = item.nameAr;
+        itemCopy.nameEn = item.nameEn;
+        if (itemCopy.nameAr.length == 0 && itemCopy.nameEn.length == 0 && item.name.length > 0) {
+            itemCopy.name = item.name;
+        }
         itemCopy.price = item.price;
         itemCopy.originalPrice = item.originalPrice;
         itemCopy.imageURL = item.imageURL;
@@ -174,15 +179,24 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
                                   HTTPSCallableWithName:@"saveItemForLater"];
     callable.timeoutInterval = 30.0;
 
+    NSString *canonicalName = item.name.length > 0
+        ? item.name
+        : (item.nameAr.length > 0 ? item.nameAr : (item.nameEn ?: @""));
     NSMutableDictionary *payload = [@{
         @"itemID": item.itemID ?: @"",
-        @"name": item.name ?: @"",
+        @"name": canonicalName,
         @"price": @(item.price),
         @"originalPrice": @(item.originalPrice),
         @"imageURL": item.imageURL ?: @"",
         @"providerID": item.providerID ?: @"",
         @"quantity": @(1),
     } mutableCopy];
+    if (item.nameAr.length > 0) {
+        payload[@"nameAr"] = item.nameAr;
+    }
+    if (item.nameEn.length > 0) {
+        payload[@"nameEn"] = item.nameEn;
+    }
     if (item.type.length > 0) {
         payload[@"type"] = item.type;
     }
@@ -217,6 +231,8 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
     id model = viewModel.ModelObject;
     if ([model isKindOfClass:PetAccessory.class]) {
         PetAccessory *accessory = (PetAccessory *)model;
+        item.nameAr = accessory.nameAr;
+        item.nameEn = accessory.nameEn;
         item.stockQuantity = MAX(0, accessory.quantity);
     }
     if ([model respondsToSelector:@selector(providerID)]) {
@@ -365,19 +381,23 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
         if (![dict isKindOfClass:[NSDictionary class]]) continue;
         NSString *itemID = PPSaveForLaterSafeString(dict[@"itemID"]);
         if (itemID.length == 0) continue;
-        CartItem *item = [[CartItem alloc] init];
-        item.itemID = itemID;
-        item.name = PPSaveForLaterSafeString(dict[@"name"]);
-        item.price = PPSaveForLaterSafeDouble(dict[@"price"]);
-        item.originalPrice = PPSaveForLaterSafeDouble(dict[@"originalPrice"]);
-        item.imageURL = PPSaveForLaterSafeString(dict[@"imageURL"]);
-        item.providerID = PPSaveForLaterSafeString(dict[@"providerID"]);
-        item.type = PPSaveForLaterSafeString(dict[@"type"]);
+        CartItem *item = [[CartItem alloc] initWithDictionary:@{
+            @"itemID": itemID,
+            @"name": PPSaveForLaterSafeString(dict[@"name"]),
+            @"nameAr": PPSaveForLaterSafeString(dict[@"nameAr"]),
+            @"nameEn": PPSaveForLaterSafeString(dict[@"nameEn"]),
+            @"price": @(PPSaveForLaterSafeDouble(dict[@"price"])),
+            @"originalPrice": @(PPSaveForLaterSafeDouble(dict[@"originalPrice"])),
+            @"imageURL": PPSaveForLaterSafeString(dict[@"imageURL"]),
+            @"providerID": PPSaveForLaterSafeString(dict[@"providerID"]),
+            @"type": PPSaveForLaterSafeString(dict[@"type"]),
+            @"quantity": @(PPSaveForLaterSafeQuantity(dict[@"quantity"]))
+        }];
         item.stockQuantity = PPSaveForLaterStockQuantityFromValue(dict[@"stockQuantity"]);
-        item.quantity = PPSaveForLaterSafeQuantity(dict[@"quantity"]);
         [_items addObject:item];
     }
     [self postSavedForLaterUpdatedNotification];
+    [self pp_hydrateLocalizedNamesIfNeededForUser:userID];
 }
 
 - (void)persistForUser:(NSString *)userID {
@@ -390,15 +410,24 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
         if (safeItemID.length == 0) continue;
         double safePrice = isfinite(item.price) && item.price >= 0.0 ? item.price : 0.0;
         double safeOriginalPrice = isfinite(item.originalPrice) && item.originalPrice >= 0.0 ? item.originalPrice : safePrice;
+        NSString *persistedName = item.nameAr.length > 0
+            ? item.nameAr
+            : (item.nameEn.length > 0 ? item.nameEn : PPSaveForLaterSafeString(item.name));
         NSMutableDictionary *dict = [@{
             @"itemID": safeItemID,
-            @"name": PPSaveForLaterSafeString(item.name),
+            @"name": PPSaveForLaterSafeString(persistedName),
             @"price": @(safePrice),
             @"originalPrice": @(safeOriginalPrice),
             @"imageURL": PPSaveForLaterSafeString(item.imageURL),
             @"providerID": PPSaveForLaterSafeString(item.providerID),
             @"quantity": @(MAX(1, item.quantity))
         } mutableCopy];
+        if (item.nameAr.length > 0) {
+            dict[@"nameAr"] = item.nameAr;
+        }
+        if (item.nameEn.length > 0) {
+            dict[@"nameEn"] = item.nameEn;
+        }
         NSString *safeType = PPSaveForLaterSafeString(item.type);
         if (safeType.length > 0) {
             dict[@"type"] = safeType;
@@ -445,16 +474,20 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
         NSMutableArray<CartItem *> *remoteItems = [NSMutableArray array];
         for (FIRDocumentSnapshot *doc in snapshot.documents) {
             if (doc.documentID.length == 0) continue;
-            CartItem *item = [[CartItem alloc] init];
-            item.itemID = doc.documentID;
-            item.name = PPSaveForLaterSafeString(doc[@"name"]);
-            item.price = PPSaveForLaterSafeDouble(doc[@"price"]);
-            item.originalPrice = PPSaveForLaterSafeDouble(doc[@"originalPrice"]);
-            item.imageURL = PPSaveForLaterSafeString(doc[@"imageURL"]);
-            item.providerID = PPSaveForLaterSafeString(doc[@"providerID"]);
-            item.type = PPSaveForLaterSafeString(doc[@"type"]);
-            item.stockQuantity = PPSaveForLaterStockQuantityFromValue(doc[@"stockQuantity"]);
-            item.quantity = PPSaveForLaterSafeQuantity(doc[@"quantity"]);
+            NSDictionary *docData = doc.data ?: @{};
+            CartItem *item = [[CartItem alloc] initWithDictionary:@{
+                @"itemID": doc.documentID,
+                @"name": PPSaveForLaterSafeString(docData[@"name"]),
+                @"nameAr": PPSaveForLaterSafeString(docData[@"nameAr"]),
+                @"nameEn": PPSaveForLaterSafeString(docData[@"nameEn"]),
+                @"price": @(PPSaveForLaterSafeDouble(docData[@"price"])),
+                @"originalPrice": @(PPSaveForLaterSafeDouble(docData[@"originalPrice"])),
+                @"imageURL": PPSaveForLaterSafeString(docData[@"imageURL"]),
+                @"providerID": PPSaveForLaterSafeString(docData[@"providerID"]),
+                @"type": PPSaveForLaterSafeString(docData[@"type"]),
+                @"quantity": @(PPSaveForLaterSafeQuantity(docData[@"quantity"]))
+            }];
+            item.stockQuantity = PPSaveForLaterStockQuantityFromValue(docData[@"stockQuantity"]);
             [remoteItems addObject:item];
         }
         
@@ -480,6 +513,49 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
     [_items removeAllObjects];
     [_items addObjectsFromArray:remoteItems];
     [self persistForUser:userID];
+    [self pp_hydrateLocalizedNamesIfNeededForUser:userID];
+}
+
+- (void)pp_hydrateLocalizedNamesIfNeededForUser:(NSString *)userID {
+    if (userID.length == 0 || _items.count == 0) return;
+    NSMutableOrderedSet<NSString *> *missingIDs = [NSMutableOrderedSet orderedSet];
+    for (CartItem *item in [_items copy]) {
+        if (item.itemID.length == 0 || [item.itemID containsString:@"/"]) continue;
+        if (item.nameAr.length == 0 || item.nameEn.length == 0) {
+            [missingIDs addObject:item.itemID];
+        }
+    }
+    if (missingIDs.count == 0) return;
+
+    FIRFirestore *db = [FIRFirestore firestore];
+    __weak typeof(self) weakSelf = self;
+    for (NSString *itemID in missingIDs) {
+        [[[db collectionWithPath:@"petAccessories"] documentWithPath:itemID]
+         getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
+            if (error || !snapshot.exists || !snapshot.data) return;
+            PetAccessory *parsed = [[PetAccessory alloc] initWithDictionary:snapshot.data
+                                                                 documentID:snapshot.documentID];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                BOOL changed = NO;
+                for (CartItem *candidate in self->_items) {
+                    if (![candidate.itemID isEqualToString:itemID]) continue;
+                    if (candidate.nameAr.length == 0 && parsed.nameAr.length > 0) {
+                        candidate.nameAr = parsed.nameAr;
+                        changed = YES;
+                    }
+                    if (candidate.nameEn.length == 0 && parsed.nameEn.length > 0) {
+                        candidate.nameEn = parsed.nameEn;
+                        changed = YES;
+                    }
+                }
+                if (changed) {
+                    [self persistForUser:userID];
+                }
+            });
+        }];
+    }
 }
 
 @end

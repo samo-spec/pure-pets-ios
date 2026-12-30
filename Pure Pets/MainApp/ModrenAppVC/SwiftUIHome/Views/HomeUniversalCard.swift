@@ -3,6 +3,8 @@ import UIKit
 
 /// The same full-media product image treatment on the iOS 15 Home renderer.
 struct HomePreparedProductImage: UIViewRepresentable {
+    // Rebind the existing UIKit view on sign-in/out even when the URL is unchanged.
+    @ObservedObject private var imageAccount = AppFeedImageScopeObserver.shared
     let url: String?
     let placeholder: UIImage?
     var localImage: UIImage? = nil
@@ -22,7 +24,7 @@ struct HomePreparedProductImage: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UIImageView, context: Context) {
-        let localID = localImage.map { ObjectIdentifier($0) }
+        let localID = (url ?? "").isEmpty ? localImage.map { ObjectIdentifier($0) } : nil
         let scope = AppRemoteImagePipeline.bindingScope
         let shouldDefer = isHomeFeedShelf &&
             homeShelfCardOrdinal >= 4 &&
@@ -42,6 +44,19 @@ struct HomePreparedProductImage: UIViewRepresentable {
             context.coordinator.url = url
             context.coordinator.task?.cancel()
             context.coordinator.task = nil
+        }
+        let targetSize = CGSize(width: 240, height: 144)
+        // A restored shelf may already show its fifth or later product.
+        // Only cold work should wait for the vertical gesture to settle.
+        if let url, !url.isEmpty,
+           let cached = AppRemoteImagePipeline.cachedThumbnail(urlString: url, displaySize: targetSize),
+           AppRemoteImagePipeline.bindingScope == scope {
+            context.coordinator.deferredForVerticalScroll = false
+            (view as? PPUniversalAdaptiveProductImageView)?.adaptivePlaceholder = nil
+            UIView.performWithoutAnimation { view.image = cached }
+            return
+        }
+        if inputsChanged {
             let adaptiveView = view as? PPUniversalAdaptiveProductImageView
             let resolvedPlaceholder = placeholder ?? UIImage(systemName: "shippingbox")
             adaptiveView?.adaptivePlaceholder = resolvedPlaceholder
@@ -68,7 +83,7 @@ struct HomePreparedProductImage: UIViewRepresentable {
         coordinator.task = AppRemoteImagePipeline.load(
             urlString: url,
             cacheKey: url,
-            displaySize: CGSize(width: 240, height: 144),
+            displaySize: targetSize,
             isPrefetch: isHomeFeedShelf && homeShelfCardOrdinal >= 6
         ) { [weak view, weak coordinator] image in
             guard coordinator?.url == url, coordinator?.generation == generation,
@@ -150,22 +165,13 @@ struct HomeProductFacts {
         } else {
             compatibility = nil
         }
-        let size = Self.clean(item.size).map { value in
+        let size = Self.clean(PPAccessoryViewerLegacyBridge.sizeText(for: item)).map { value in
             // Distinguish a numbered size from a weight without guessing units.
             value.allSatisfy { $0.isNumber }
                 ? String(format: HomeModelAdapter.localized("home_numbered_size", fallback: "Size %@"), value)
                 : value
         }
-        let weight = Self.clean(item.weightText)
-        let unit = Self.clean(item.weightUnit)
-        let weightLabel: String?
-        if let weight, weight.rangeOfCharacter(from: .letters) != nil {
-            weightLabel = weight
-        } else if let unit, let amount = weight ?? item.weight?.stringValue, !amount.isEmpty {
-            weightLabel = amount + "\u{00A0}" + unit
-        } else {
-            weightLabel = nil
-        }
+        let weightLabel = Self.clean(PPAccessoryViewerLegacyBridge.weightText(for: item))
         let values = [size, weightLabel].compactMap { $0 }.map(HomeModelAdapter.isolated)
         measurement = values.isEmpty ? nil : values.joined(separator: " • ")
         measurementSymbol = values.isEmpty ? nil : (size == nil ? "scalemass.fill" : "ruler.fill")

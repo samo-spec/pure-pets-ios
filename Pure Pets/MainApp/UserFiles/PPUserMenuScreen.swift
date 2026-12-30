@@ -1009,17 +1009,12 @@ private struct PPMenuCompletionSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: PPSpace.md) {
+                PPSheetBackButton { dismiss() }
+                    .accessibilityLabel(loc("Close"))
                 Text(loc("profile_overview_profile_completion"))
                     .font(PPUserMenuFont.black(size: 24, relativeTo: .title2))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .background(Color.ppSeparator.opacity(0.35), in: Circle())
-                }
-                .accessibilityLabel(loc("Close"))
             }
             .padding(PPSpace.base)
 

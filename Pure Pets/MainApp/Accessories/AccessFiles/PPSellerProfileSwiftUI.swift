@@ -155,9 +155,52 @@ final class PPSellerProfileStore: ObservableObject {
         return PPAccessoryViewerLegacyBridge.isVerified(user: seller)
     }
 
-    var sellerIsActive: Bool {
-        PPProviderStorefrontDataBridge.isSellerActive(seller)
+    private let shopMonitor = PPPartnerShopMonitor()
+    @Published private(set) var shopState: PPPartnerShopState = .checking
+
+    private var checksAvailability: Bool {
+        isProviderStorefront &&
+            PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: sellerID) == nil
     }
+
+    var shopMessage: String? { checksAvailability ? shopState.message : nil }
+
+    var sellerIsActive: Bool {
+        PPProviderStorefrontDataBridge.isSellerActive(seller) &&
+            (!checksAvailability || shopMonitor.acceptsOrders(seller: sellerID, pharmacy: isPharmacyStorefront))
+    }
+
+    func checkChange(_ item: PetAccessory, quantity: Int, completion: @escaping @MainActor (Bool) -> Void) {
+        let increases = quantity > PPAccessoryViewerLegacyBridge.cartQuantity(for: item)
+        guard !increases || (!sellerID.isEmpty && item.ownerID == sellerID) else {
+            completion(false)
+            return
+        }
+        // A seller can operate multiple activities. A missing storefront category
+        // must never turn off the check for an actual partner item.
+        let context = catalogContextIdentity
+        shopMonitor.checkCartChange(item, quantity: quantity, providerStore: checksAvailability) { [weak self] result in
+            guard let self, self.catalogContextIdentity == context else { completion(false); return }
+            if let message = result.message, let presenter = self.presenter, presenter.viewIfLoaded?.window != nil {
+                PPAlertHelper.showInfo(in: presenter, title: PPAccessoryViewerL10n.text("accessory_view_item_unavailable"),
+                                       subtitle: message)
+            }
+            completion(result == .open)
+        }
+    }
+
+    func observeShop(retry: Bool = false) {
+        guard checksAvailability else {
+            shopMonitor.stop()
+            shopState = .open
+            return
+        }
+        shopMonitor.observe(seller: sellerID, pharmacy: isPharmacyStorefront, retry: retry) { [weak self] state in
+            self?.shopState = state
+        }
+    }
+
+    func pauseShop() { shopMonitor.stop() }
 
     var isProviderStorefront: Bool {
         !(categoryIdentifier ?? "")
@@ -301,6 +344,7 @@ final class PPSellerProfileStore: ObservableObject {
         self.categoryIdentifier = categoryIdentifier
 
         if sellerChanged || categoryChanged {
+            observeShop()
             resetRatingState()
             catalogContextIdentity = UUID()
             catalog = PPSellerProfileCatalogSnapshot()
@@ -832,7 +876,9 @@ private struct PPSellerProfileScreen: View {
         .onChange(of: query) { _ in
             store.cancelStorefrontPrefetch()
         }
+        .onAppear { store.observeShop() }
         .onDisappear {
+            store.pauseShop()
             store.setStorefrontScrollActive(false)
             store.cancelStorefrontPrefetch()
         }
@@ -846,6 +892,21 @@ private struct PPSellerProfileScreen: View {
                 shopfrontIdentity(width: width)
                     .frame(maxWidth: .infinity)
                     .background(shop.hero.padding(.top, -size.height))
+            }
+            if let message = store.shopMessage {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if store.shopState == .offline {
+                        Button { store.observeShop(retry: true) } label: {
+                            Text(PPAccessoryViewerL10n.text("Retry")).frame(minHeight: 44)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PPSpace.xl)
+                .padding(.vertical, PPSpace.sm)
+                .accessibilityIdentifier("storefront.availability")
             }
             productsSection(width: width)
         }
@@ -1466,17 +1527,11 @@ private extension PPSellerProfileScreen {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
+                PPSheetBackButton { shopfrontPanel = nil }
                 Text(PPProviderStorefrontL10n.text(panel == .about ? "storefront_story_more" : "storefront_shop_rating"))
                     .font(shopFont(20, style: .headline, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: PPSpace.sm)
-                Button { shopfrontPanel = nil } label: {
-                    Text(PPProviderStorefrontL10n.text("Done"))
-                        .font(shopFont(18, style: .headline, weight: .bold))
-                        .foregroundStyle(shop.accent)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
             }
             .padding(.horizontal, PPSpace.lg)
             .padding(.top, PPSpace.md)
@@ -2073,17 +2128,11 @@ private struct PPSellerProfileRatingSheet: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
+                PPSheetBackButton { dismiss() }
+                    .accessibilityLabel(PPProviderStorefrontL10n.text("cancel"))
                 Text(PPProviderStorefrontL10n.text("provider_rating_action"))
                     .font(.custom("Beiruti-Bold", size: 19, relativeTo: .headline))
                 Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 17, weight: .bold))
-                        .frame(width: 44, height: 44)
-                        .modifier(PPStorefrontControlSurface())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(PPProviderStorefrontL10n.text("cancel"))
             }
             .padding(.horizontal, PPSpace.base)
             .padding(.vertical, PPSpace.sm)
@@ -2299,9 +2348,16 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
         quantity: Int,
         completion: @escaping PPUniversalCartCompletion
     ) {
-        PPAccessoryViewerLegacyBridge.commitCartQuantity(
-            quantity, for: model, from: self, completion: completion
-        )
+        guard let accessory = model.modelObject as? PetAccessory else { completion(false, true); return }
+        store.checkChange(accessory, quantity: quantity) { [weak self] allowed in
+            guard let self, allowed, let current = model.modelObject as? PetAccessory, current === accessory else {
+                completion(false, true)
+                return
+            }
+            PPAccessoryViewerLegacyBridge.commitCartQuantity(
+                quantity, for: model, from: self, completion: completion
+            )
+        }
     }
 
     public func ppUniversalCell_changeQuantity(
@@ -2309,6 +2365,13 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
         quantity: Int
     ) {
         guard let accessory = universalModel.modelObject as? PetAccessory else { return }
+        store.checkChange(accessory, quantity: quantity) { [weak self] allowed in
+            guard let self, allowed, let current = universalModel.modelObject as? PetAccessory, current === accessory else { return }
+            self.commitQuantity(quantity, for: accessory)
+        }
+    }
+
+    private func commitQuantity(_ quantity: Int, for accessory: PetAccessory) {
         let existingQuantity = PPAccessoryViewerLegacyBridge.cartQuantity(for: accessory)
         if quantity == 0 || existingQuantity > 0 {
             PPAccessoryViewerLegacyBridge.updateCartQuantity(

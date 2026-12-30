@@ -1902,6 +1902,7 @@ private struct HomeOrderContextSheet: View {
                 .accessibilityHidden(true)
 
             HStack(spacing: PPSpace.md) {
+                PPSheetBackButton { dismiss() }
                 Image(systemName: order.symbol)
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(Color.homeBrand)
@@ -1971,14 +1972,6 @@ private struct HomeOrderContextSheet: View {
                 .font(HomeFont.bold(16))
                 .foregroundStyle(Color.homeBrand)
                 .frame(maxWidth: .infinity, minHeight: 48)
-            }
-            .buttonStyle(.plain)
-
-            Button(action: { dismiss() }) {
-                Text(HomeModelAdapter.localized("Close", fallback: "Close"))
-                    .font(HomeFont.callout())
-                    .foregroundStyle(Color.homeTextSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.plain)
         }

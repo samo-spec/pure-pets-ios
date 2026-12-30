@@ -372,6 +372,54 @@
     [self attachScreen:app name:@"Home after fast vertical flings"];
 }
 
+// Only interact with the actual shopping destination and a populated list.
+// Empty responses, missing Home actions and horizontal rails cannot count as
+// successful scroll samples.
+- (void)testHomeMarketplaceScrollAndReturnPerformance {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElementQuery *all = [app descendantsMatchingType:XCUIElementTypeAny];
+    XCUIElement *home = app.scrollViews[@"home.verticalScroll"];
+    XCTAssertTrue([home waitForExistenceWithTimeout:20]);
+    XCUIElement *shop = [all matchingIdentifier:@"home_launcher_provisions"].firstMatch;
+    for (NSInteger n = 0; n < 10 && !shop.isHittable; ++n) {
+        [home swipeUpWithVelocity:XCUIGestureVelocitySlow];
+    }
+    XCTAssertTrue(shop.isHittable, @"The shop destination must be visible");
+    CGFloat entryY = CGRectGetMidY(shop.frame);
+    [shop tap];
+    NSPredicate *item = [NSPredicate predicateWithFormat:@"identifier BEGINSWITH %@", @"pp.marketplace.item."];
+    XCUIElement *list = [app.scrollViews containingPredicate:item].firstMatch;
+    XCTAssertTrue([list waitForExistenceWithTimeout:25], @"The Marketplace must contain real items");
+    XCTAssertGreaterThan(CGRectGetHeight(list.frame), CGRectGetHeight(app.frame) * 0.35);
+    XCUIElement *anchor = [[list descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:item].firstMatch;
+    XCTAssertTrue(anchor.exists);
+    NSString *identifier = anchor.identifier;
+    CGFloat initialY = CGRectGetMidY(anchor.frame);
+    [list swipeUp];
+    XCUIElement *previous = [all matchingIdentifier:identifier].firstMatch;
+    XCTAssertTrue(!previous.exists || CGRectGetMidY(previous.frame) < initialY - 1.0,
+                  @"The warm-up must move the list");
+    [list swipeDown];
+
+    XCTMeasureOptions *options = [[XCTMeasureOptions alloc] init];
+    options.iterationCount = 3;
+    [self measureWithMetrics:@[XCTOSSignpostMetric.scrollingAndDecelerationMetric]
+                     options:options block:^{
+        [list swipeUpWithVelocity:XCUIGestureVelocityFast];
+        [list swipeUpWithVelocity:XCUIGestureVelocityFast];
+        [list swipeDownWithVelocity:XCUIGestureVelocityFast];
+        [list swipeDownWithVelocity:XCUIGestureVelocityFast];
+    }];
+    XCTAssertTrue([previous waitForExistenceWithTimeout:10], @"First item should return after reversal");
+    XCUIElement *back = [all matchingIdentifier:@"pp.marketplace.back"].firstMatch;
+    if (!back.isHittable) back = [all matchingIdentifier:@"pp.marketplace.back.compact"].firstMatch;
+    XCTAssertTrue(back.isHittable);
+    [back tap];
+    XCTAssertTrue([home waitForExistenceWithTimeout:15]);
+    XCTAssertTrue(shop.isHittable);
+    XCTAssertEqualWithAccuracy(CGRectGetMidY(shop.frame), entryY, 2.0, @"Returning should preserve the Home position");
+}
+
 - (void)testLaunchPerformance {
     if (@available(macOS 10.15, iOS 13.0, tvOS 13.0, watchOS 7.0, *)) {
         // This measures how long it takes to launch your application.

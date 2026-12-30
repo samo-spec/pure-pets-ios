@@ -77,10 +77,15 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 @property (nonatomic, copy) NSArray<VetModel *> *filteredClinics;
 @property (nonatomic, copy, readonly) NSArray<VetModel *> *visibleVets;
 @property (nonatomic, strong) PPPetCareDiscoveryView *discoveryView;
-@property (nonatomic, strong) UIScrollView *headerViewport;
-@property (nonatomic, strong) NSLayoutConstraint *headerHeight;
+@property (nonatomic, strong) UIView *discoveryOverscrollView;
+@property (nonatomic, strong) CAGradientLayer *discoveryOverscrollTintLayer;
 @property (nonatomic, strong) UIView *deckSafeAreaBackgroundView;
 @property (nonatomic, strong) CAGradientLayer *deckSafeAreaTintLayer;
+@property (nonatomic, strong) UIStackView *navigationRow;
+@property (nonatomic, strong) NSLayoutConstraint *navigationRowWidthConstraint;
+@property (nonatomic, strong) UIButton *navBackButton;
+@property (nonatomic, strong) UILabel *navTitleLabel;
+@property (nonatomic, strong) UIView *navBottomHairline;
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UITextField *searchField;
 @property (nonatomic, strong) UIButton *filterButton;
@@ -99,8 +104,8 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 @property (nonatomic, assign) BOOL previousIQKeyboardToolbarEnabled;
 @property (nonatomic, assign) BOOL isOverridingIQKeyboardManager;
 @property (nonatomic, assign) BOOL didAnimateEntrance;
+@property (nonatomic, assign) BOOL hasAppliedInitialDiscoveryOffset;
 @property (nonatomic, assign) CGFloat lastLayoutWidth;
-@property (nonatomic, assign) CGFloat lastHeaderViewportHeight;
 @property (nonatomic, assign) BOOL openingProviderContact;
 - (void)pp_applyFiltersAndReload;
 - (void)pp_updateDiscoveryAnimated:(BOOL)animated;
@@ -152,6 +157,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_handleCartUpdated:) name:kCartUpdatedNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_reduceMotionStatusDidChange) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_accessibilityTransparencyDidChange) name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_languageDidChange) name:@"LanguageDidChangeNotification" object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_languageDidChange) name:PPLanguageDidChangeNotification object:nil];
 }
 
@@ -224,9 +230,14 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     dispatch_async(dispatch_get_main_queue(), ^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
+        if (self.allMedicines.count > 1) {
+            self.allMedicines = [self.allMedicines sortedArrayUsingComparator:^NSComparisonResult(VetMedicineModel *a, VetMedicineModel *b) {
+                return [PPPetCareSafeString(a.title) localizedCaseInsensitiveCompare:PPPetCareSafeString(b.title)];
+            }];
+        }
         [self pp_updateLocalizedText];
+        [self pp_applyFiltersAndReload];
         [self.collectionView.collectionViewLayout invalidateLayout];
-        [self.collectionView reloadData];
     });
 }
 
@@ -264,34 +275,51 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     layout.minimumInteritemSpacing = PPSpaceBase;
     layout.sectionInset = UIEdgeInsetsMake(PPSpaceSM, PPScreenMargin, PPSpaceXL, PPScreenMargin);
 
-    // The deck and results are siblings. Scrolling or reloading results never
-    // moves, reuses or reparents the navigation buttons and search field.
+    // Fixed, static top navigation bar; all discovery content below scrolls with the list.
     self.deckSafeAreaBackgroundView = [[UIView alloc] init];
     self.deckSafeAreaBackgroundView.translatesAutoresizingMaskIntoConstraints = NO;
     self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareSurfaceColor();
     self.deckSafeAreaBackgroundView.accessibilityIdentifier = @"petCare.pinnedHeader";
     self.deckSafeAreaTintLayer = [CAGradientLayer layer];
     [self.deckSafeAreaBackgroundView.layer addSublayer:self.deckSafeAreaTintLayer];
-    [self.view addSubview:self.deckSafeAreaBackgroundView];
 
-    // The viewport only overflows when text, the keyboard or a short window
-    // would otherwise leave no usable space for results.
-    self.headerViewport = [[UIScrollView alloc] init];
-    self.headerViewport.translatesAutoresizingMaskIntoConstraints = NO;
-    self.headerViewport.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
-    self.headerViewport.scrollsToTop = NO;
-    self.headerViewport.scrollEnabled = NO;
-    self.headerViewport.bounces = NO;
-    self.headerViewport.delaysContentTouches = NO;
-    [self.deckSafeAreaBackgroundView addSubview:self.headerViewport];
-    self.headerHeight = [self.headerViewport.heightAnchor constraintEqualToConstant:0];
-    self.headerHeight.priority = 999;
-    self.discoveryView = [[PPPetCareDiscoveryView alloc] initWithFrame:CGRectZero];
-    [self.headerViewport addSubview:self.discoveryView];
+    self.navBackButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.navBackButton.translatesAutoresizingMaskIntoConstraints = NO;
+    self.navBackButton.tintColor = PPPetCareTextColor();
+    [self.navBackButton addTarget:self action:@selector(onBack) forControlEvents:UIControlEventTouchUpInside];
+    NSLayoutConstraint *backWidth = [self.navBackButton.widthAnchor constraintEqualToConstant:44.0];
+    backWidth.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[backWidth, [self.navBackButton.heightAnchor constraintEqualToConstant:44.0]]];
+
+    self.navTitleLabel = [[UILabel alloc] init];
+    self.navTitleLabel.numberOfLines = 0;
+    self.navTitleLabel.adjustsFontForContentSizeCategory = YES;
+    self.navTitleLabel.textAlignment = NSTextAlignmentCenter;
+    self.navTitleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+    [self.navTitleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisVertical];
+
+    UIButton *cartButton = [self pp_ensureCartNavigationButton];
+    self.navigationRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.navBackButton, self.navTitleLabel, cartButton]];
+    self.navigationRow.translatesAutoresizingMaskIntoConstraints = NO;
+    self.navigationRow.accessibilityIdentifier = @"petCare.navigationRow";
+    self.navigationRow.axis = UILayoutConstraintAxisHorizontal;
+    self.navigationRow.alignment = UIStackViewAlignmentCenter;
+    self.navigationRow.spacing = PPSpaceSM;
+    [self.deckSafeAreaBackgroundView addSubview:self.navigationRow];
+    self.navigationRowWidthConstraint = [self.navigationRow.widthAnchor constraintEqualToConstant:0.0];
+    self.navigationRowWidthConstraint.priority = 999;
+
+    self.navBottomHairline = [[UIView alloc] init];
+    self.navBottomHairline.translatesAutoresizingMaskIntoConstraints = NO;
+    self.navBottomHairline.alpha = 0.0;
+    self.navBottomHairline.userInteractionEnabled = NO;
+    self.navBottomHairline.isAccessibilityElement = NO;
+    [self.deckSafeAreaBackgroundView addSubview:self.navBottomHairline];
 
     self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
     self.collectionView.backgroundColor = UIColor.clearColor;
+    self.collectionView.clipsToBounds = YES;
     self.collectionView.delegate = self;
     self.collectionView.dataSource = self;
     self.collectionView.alwaysBounceVertical = YES;
@@ -309,18 +337,37 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     [refresh addTarget:self action:@selector(pp_refreshSelectedSection) forControlEvents:UIControlEventValueChanged];
     self.collectionView.refreshControl = refresh;
     [self.view addSubview:self.collectionView];
+
+    // Seamless overscroll backdrop above the discovery header when pulling to refresh.
+    self.discoveryOverscrollView = [[UIView alloc] initWithFrame:CGRectZero];
+    self.discoveryOverscrollView.userInteractionEnabled = NO;
+    self.discoveryOverscrollTintLayer = [CAGradientLayer layer];
+    [self.discoveryOverscrollView.layer addSublayer:self.discoveryOverscrollTintLayer];
+    [self.collectionView insertSubview:self.discoveryOverscrollView atIndex:0];
+
+    // Discovery view is mounted directly inside collectionView's top inset so it scrolls
+    // 1:1 with the list without ever being reused or reparented during reloadData.
+    self.discoveryView = [[PPPetCareDiscoveryView alloc] initWithFrame:CGRectZero];
+    [self.collectionView addSubview:self.discoveryView];
+
+    // Keep the fixed navigation bar above the scrolling collection view.
+    [self.view addSubview:self.deckSafeAreaBackgroundView];
+
     [NSLayoutConstraint activateConstraints:@[
         [self.deckSafeAreaBackgroundView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.deckSafeAreaBackgroundView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.deckSafeAreaBackgroundView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.headerViewport.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [self.headerViewport.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
-        [self.headerViewport.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
-        [self.headerViewport.bottomAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.bottomAnchor],
-        self.headerHeight,
+        [self.navigationRow.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:6.0],
+        [self.navigationRow.bottomAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.bottomAnchor constant:-8.0],
+        [self.navigationRow.centerXAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.centerXAnchor],
+        [self.navigationRow.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:PPSpaceBase],
+        [self.navigationRow.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPSpaceBase],
+        self.navigationRowWidthConstraint,
+        [self.navBottomHairline.leadingAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.leadingAnchor],
+        [self.navBottomHairline.trailingAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.trailingAnchor],
+        [self.navBottomHairline.bottomAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.bottomAnchor],
+        [self.navBottomHairline.heightAnchor constraintEqualToConstant:0.5],
         [self.collectionView.topAnchor constraintEqualToAnchor:self.deckSafeAreaBackgroundView.bottomAnchor],
-        // Reserve at least a third of the available height for the scrolling results.
-        [self.collectionView.heightAnchor constraintGreaterThanOrEqualToAnchor:self.headerViewport.heightAnchor multiplier:0.5],
         [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor]
@@ -355,43 +402,65 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     BOOL medicines = self.selectedSection == PPPetCareInitialSectionMedicines;
     self.view.backgroundColor = medicines ? PPPetCareMedicineCanvas() : PPPetCareCanvasColor();
     self.deckSafeAreaTintLayer.hidden = medicines;
+    self.discoveryOverscrollTintLayer.hidden = medicines;
     if (medicines) {
         self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareCompanionMint();
+        self.discoveryOverscrollView.backgroundColor = PPPetCareCompanionMint();
     } else {
         self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareSurfaceColor();
         self.deckSafeAreaTintLayer.frame = self.deckSafeAreaBackgroundView.bounds;
         PPPetCareApplyDeckTintLayer(self.deckSafeAreaTintLayer, self.traitCollection);
+        self.discoveryOverscrollView.backgroundColor = PPPetCareSurfaceColor();
+        self.discoveryOverscrollTintLayer.frame = self.discoveryOverscrollView.bounds;
+        PPPetCareApplyDeckTintLayer(self.discoveryOverscrollTintLayer, self.traitCollection);
     }
+    if (self.navBackButton) {
+        self.navBackButton.backgroundColor = medicines
+            ? PPPetCareDynamicHex(255, 255, 255, 1, 33, 25, 28, 1)
+            : UIColor.clearColor;
+        self.navBackButton.layer.cornerRadius = medicines ? 22.0 : 0.0;
+    }
+    self.navBottomHairline.backgroundColor = [PPPetCareCoolBorderColor() colorWithAlphaComponent:0.5];
 }
 
 - (void)pp_layoutDiscovery
 {
     CGFloat width = CGRectGetWidth(self.collectionView.bounds);
     if (width <= 0) return;
+    CGFloat navWidth = MIN(920.0, MAX(1.0, width - 2.0 * PPSpaceBase));
+    if (fabs(self.navigationRowWidthConstraint.constant - navWidth) > 0.5) {
+        self.navigationRowWidthConstraint.constant = navWidth;
+    }
+
     CGFloat height = [self.discoveryView fittingHeightForWidth:width];
     CGSize size = CGSizeMake(width, height);
     BOOL sizeChanged = !CGSizeEqualToSize(self.discoveryView.bounds.size, size);
     if (sizeChanged) {
+        CGFloat previousTopInset = self.collectionView.contentInset.top;
+        BOOL wasAtTop = !self.hasAppliedInitialDiscoveryOffset ||
+            (self.collectionView.contentOffset.y <= -previousTopInset + 1.0);
+
         // Keep the one-time entrance transform independent of the resting geometry.
         self.discoveryView.bounds = (CGRect){CGPointZero, size};
-        self.discoveryView.center = CGPointMake(width * 0.5, height * 0.5);
-        self.headerViewport.contentSize = size;
-        self.headerHeight.constant = height;
-    }
-    CGFloat viewportHeight = CGRectGetHeight(self.headerViewport.bounds);
-    if (sizeChanged || viewportHeight != self.lastHeaderViewportHeight) {
-        self.lastHeaderViewportHeight = viewportHeight;
-        BOOL overflow = viewportHeight > 0 && height - viewportHeight > 0.5;
-        self.headerViewport.scrollEnabled = overflow;
-        if (!overflow) {
-            self.headerViewport.contentOffset = CGPointZero;
-        } else if (self.searchField.isFirstResponder) {
-            [self.discoveryView layoutIfNeeded];
-            CGRect search = [self.searchField convertRect:self.searchField.bounds toView:self.headerViewport];
-            CGRect filters = [self.filterButton convertRect:self.filterButton.bounds toView:self.headerViewport];
-            CGRect both = CGRectInset(CGRectUnion(search, filters), 0, -PPSpaceMD);
-            CGRect target = CGRectGetHeight(both) <= viewportHeight ? both : CGRectInset(search, 0, -PPSpaceMD);
-            [self.headerViewport scrollRectToVisible:target animated:NO];
+        self.discoveryView.center = CGPointMake(width * 0.5, -height * 0.5);
+        self.discoveryOverscrollView.frame = CGRectMake(0, -height - 500.0, width, 500.0);
+        self.discoveryOverscrollTintLayer.frame = self.discoveryOverscrollView.bounds;
+
+        UIEdgeInsets inset = self.collectionView.contentInset;
+        inset.top = height;
+        self.collectionView.contentInset = inset;
+        self.collectionView.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, PPSpaceBase, 0);
+
+        if (wasAtTop) {
+            self.hasAppliedInitialDiscoveryOffset = YES;
+            self.collectionView.contentOffset = CGPointMake(0, -height);
+        } else {
+            CGFloat delta = height - previousTopInset;
+            if (fabs(delta) > 0.5) {
+                CGPoint offset = self.collectionView.contentOffset;
+                offset.y = MAX(-height, offset.y - delta);
+                self.collectionView.contentOffset = offset;
+            }
         }
     }
 
@@ -409,8 +478,17 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
-    if (scrollView != self.collectionView || self.selectedSection != PPPetCareInitialSectionMedicines) return;
-    [self.discoveryView updateIllustrationForPullDistance:-scrollView.contentOffset.y];
+    if (scrollView != self.collectionView) return;
+    CGFloat scrollDistance = scrollView.contentOffset.y + scrollView.contentInset.top;
+    if (self.navBottomHairline) {
+        CGFloat targetAlpha = scrollDistance > 4.0 ? 1.0 : 0.0;
+        if (fabs(self.navBottomHairline.alpha - targetAlpha) > 0.01) {
+            self.navBottomHairline.alpha = targetAlpha;
+        }
+    }
+    if (self.selectedSection == PPPetCareInitialSectionMedicines) {
+        [self.discoveryView updateIllustrationForPullDistance:-scrollDistance];
+    }
 }
 
 - (void)pp_updateLocalizedText
@@ -504,21 +582,19 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.navigationItem.title = nil;
     self.navigationItem.titleView = nil;
     self.navigationItem.rightBarButtonItem = nil;
-    UIButton *cartButton = [self pp_ensureCartNavigationButton];
+    [self pp_ensureCartNavigationButton];
     BOOL showBack = (self.navigationController.viewControllers.count > 1) || (self.presentingViewController != nil);
     [self pp_removeNavBar];
     [self.navigationController setNavigationBarHidden:YES animated:NO];
-    UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
-    back.translatesAutoresizingMaskIntoConstraints = NO;
-    [back setImage:[UIImage systemImageNamed:Language.isRTL ? @"chevron.right" : @"chevron.left"] forState:UIControlStateNormal];
-    back.tintColor = PPPetCareTextColor();
-    back.accessibilityLabel = kLang(@"Back");
-    [back addTarget:self action:@selector(onBack) forControlEvents:UIControlEventTouchUpInside];
-    NSLayoutConstraint *backWidth = [back.widthAnchor constraintEqualToConstant:44];
-    backWidth.priority = 999;
-    [NSLayoutConstraint activateConstraints:@[backWidth, [back.heightAnchor constraintEqualToConstant:44]]];
-    back.hidden = !showBack;
-    [self.discoveryView installDeckBackButton:back cartButton:cartButton title:kLang(@"pet_care_title")];
+    self.navigationRow.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [self.navBackButton setImage:[UIImage systemImageNamed:Language.isRTL ? @"chevron.right" : @"chevron.left"] forState:UIControlStateNormal];
+    self.navBackButton.tintColor = PPPetCareTextColor();
+    self.navBackButton.accessibilityLabel = kLang(@"Back");
+    self.navBackButton.hidden = !showBack;
+    self.navTitleLabel.text = kLang(@"pet_care_title");
+    self.navTitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:[GM boldFontWithSize:19.0] compatibleWithTraitCollection:self.traitCollection];
+    self.navTitleLabel.textColor = PPPetCareTextColor();
+    [self pp_updateSafeAreaDeckBackground];
     [self pp_refreshCartButtonAppearance];
     [self pp_updateCartBadge];
 }
@@ -752,7 +828,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     OptionModel *selected = self.selectedMainKind ? nil : all;
     NSMutableDictionary<NSString *, MainKindsModel *> *mapping = [NSMutableDictionary dictionary];
     for (MainKindsModel *kind in kinds) {
-        NSString *title = kind.KindName.length > 0 ? kind.KindName : kind.KindNameEn ?: kind.KindNameAr ?: @"";
+        NSString *title = PPPetCareSafeString(Language.isRTL ? kind.KindNameAr : kind.KindNameEn);
         if (!title.length) continue;
         NSString *identifier = [NSString stringWithFormat:@"kind:%ld", (long)kind.ID];
         OptionModel *option = [OptionModel optionWithID:identifier title:title systemImage:@"pawprint.fill"];
@@ -954,13 +1030,13 @@ static NSString *PPPetCareNormalizedText(NSString *value)
         ? self.medicineQuery : (section == PPPetCareInitialSectionClinics ? self.clinicQuery : self.vetQuery);
     [self.collectionView.refreshControl endRefreshing];
     [self.discoveryView updateIllustrationForPullDistance:0];
-    [self.headerViewport setContentOffset:CGPointZero animated:NO];
-    // Update selection before reloading; the persistent header owns the only tab animation.
+    // Update selection before reloading; the discovery view owns the only tab animation.
     [self pp_updateDiscoveryAnimated:YES];
     [self pp_updateFilterMenu];
     [self.collectionView.collectionViewLayout invalidateLayout];
     [self.collectionView reloadData];
     [self.collectionView setContentOffset:CGPointMake(0, -self.collectionView.contentInset.top) animated:NO];
+    self.navBottomHairline.alpha = 0.0;
     [PPFunc triggerLightHaptic];
 }
 
@@ -1734,7 +1810,8 @@ presentingViewController:self
     }
     for (MainKindsModel *kind in self.mainKinds) {
         if (kind.ID == kindID) {
-            return kind.KindName.length > 0 ? kind.KindName : kind.KindNameEn ?: kind.KindNameAr ?: @"";
+            NSString *strictName = PPPetCareSafeString(Language.isRTL ? kind.KindNameAr : kind.KindNameEn);
+            return strictName.length > 0 ? strictName : PPPetCareLocalized(@"pet_care_all_pets", @"All pets");
         }
     }
     return PPPetCareLocalized(@"pet_care_all_pets", @"All pets");

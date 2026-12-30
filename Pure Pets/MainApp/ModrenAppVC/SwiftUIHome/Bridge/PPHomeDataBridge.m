@@ -361,32 +361,35 @@ static NSString *PPHomeCanonicalCategoryIconURL(NSString *rawURL) {
         : [@"LottieAnimations" stringByAppendingPathComponent:[self.animationName stringByAppendingPathExtension:@"json"]];
 
     __weak typeof(self) weakSelf = self;
-    [AppClasses fetchLottieJSONFromFirebasePath:storagePath
-                                     completion:^(NSDictionary *jsonDict, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) {
-                return;
-            }
+    // The cache lookup and bundled JSON read are synchronous. Keep view updates on main.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        [AppClasses fetchLottieJSONFromFirebasePath:storagePath
+                                         completion:^(NSDictionary *jsonDict, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) strongSelf = weakSelf;
+                if (!strongSelf) {
+                    return;
+                }
 
-            strongSelf.animationLoading = NO;
-            if (error || ![jsonDict isKindOfClass:NSDictionary.class]) {
-                strongSelf.animationLoaded = NO;
+                strongSelf.animationLoading = NO;
+                if (error || ![jsonDict isKindOfClass:NSDictionary.class]) {
+                    strongSelf.animationLoaded = NO;
+                    [strongSelf pp_applyLoadedAnimationState];
+                    return;
+                }
+
+                NSDictionary *presentationJSON =
+                    [strongSelf pp_adjustedHeroAnimationJSON:jsonDict];
+                LOTComposition *loadedComp =
+                    [LOTComposition animationFromJSON:presentationJSON];
+                strongSelf.animationLoaded = loadedComp != nil;
+                if (loadedComp) {
+                    [strongSelf.animationView setSceneModel:loadedComp];
+                }
                 [strongSelf pp_applyLoadedAnimationState];
-                return;
-            }
-
-            NSDictionary *presentationJSON =
-                [strongSelf pp_adjustedHeroAnimationJSON:jsonDict];
-            LOTComposition *loadedComp =
-                [LOTComposition animationFromJSON:presentationJSON];
-            strongSelf.animationLoaded = loadedComp != nil;
-            if (loadedComp) {
-                [strongSelf.animationView setSceneModel:loadedComp];
-            }
-            [strongSelf pp_applyLoadedAnimationState];
-        });
-    }];
+            });
+        }];
+    });
 }
 
 - (void)pp_loadPreferredFirebaseAnimation
@@ -422,46 +425,43 @@ static NSString *PPHomeCanonicalCategoryIconURL(NSString *rawURL) {
     __weak typeof(self) weakSelf = self;
     [reference dataWithMaxSize:(20 * 1024 * 1024)
                     completion:^(NSData *data, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) {
-                return;
-            }
-
-            LOTComposition *loadedComposition = nil;
-            if (!error && data.length > 0) {
-                NSError *jsonError = nil;
-                id object = [NSJSONSerialization JSONObjectWithData:data
-                                                            options:kNilOptions
-                                                              error:&jsonError];
-                if (!jsonError && [object isKindOfClass:NSDictionary.class]) {
-                    NSDictionary *json = (NSDictionary *)object;
-                    [remoteJSONCache setObject:json forKey:storagePath];
-                    NSDictionary *presentationJSON =
-                        [strongSelf pp_adjustedHeroAnimationJSON:json];
-                    loadedComposition =
-                        [LOTComposition animationFromJSON:presentationJSON];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSDictionary *json = nil;
+            if (!error && data.length) {
+                id object = [NSJSONSerialization JSONObjectWithData:data options:kNilOptions error:nil];
+                if ([object isKindOfClass:NSDictionary.class]) {
+                    json = object;
                 }
             }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) strongSelf = weakSelf;
+                if (!strongSelf) { return; }
+                LOTComposition *loadedComposition = nil;
+                if (json) {
+                    loadedComposition = [LOTComposition animationFromJSON:
+                        [strongSelf pp_adjustedHeroAnimationJSON:json]];
+                    if (loadedComposition) {
+                        [remoteJSONCache setObject:json forKey:storagePath];
+                    }
+                }
 
-            // The feature is remote-preferred, not remote-fragile. If Storage
-            // is unavailable or the object is malformed, preserve the shipped
-            // Shop2 identity rather than collapsing the action into empty UI.
-            if (!loadedComposition) {
-                NSString *fileName = strongSelf.animationName.lastPathComponent;
-                NSString *sansExtension = fileName.stringByDeletingPathExtension;
-                loadedComposition =
-                    [LOTComposition animationNamed:fileName inBundle:NSBundle.mainBundle] ?:
-                    [LOTComposition animationNamed:sansExtension inBundle:NSBundle.mainBundle] ?:
-                    [LOTComposition animationNamed:@"Shop2" inBundle:NSBundle.mainBundle];
-            }
+                // Preserve the bundled artwork when the download or composition fails.
+                if (!loadedComposition) {
+                    NSString *fileName = strongSelf.animationName.lastPathComponent;
+                    NSString *sansExtension = fileName.stringByDeletingPathExtension;
+                    loadedComposition =
+                        [LOTComposition animationNamed:fileName inBundle:NSBundle.mainBundle] ?:
+                        [LOTComposition animationNamed:sansExtension inBundle:NSBundle.mainBundle] ?:
+                        [LOTComposition animationNamed:@"Shop2" inBundle:NSBundle.mainBundle];
+                }
 
-            strongSelf.animationLoading = NO;
-            strongSelf.animationLoaded = loadedComposition != nil;
-            if (loadedComposition) {
-                [strongSelf.animationView setSceneModel:loadedComposition];
-            }
-            [strongSelf pp_applyLoadedAnimationState];
+                strongSelf.animationLoading = NO;
+                strongSelf.animationLoaded = loadedComposition != nil;
+                if (loadedComposition) {
+                    [strongSelf.animationView setSceneModel:loadedComposition];
+                }
+                [strongSelf pp_applyLoadedAnimationState];
+            });
         });
     }];
 }
@@ -691,18 +691,19 @@ static NSString *PPHomeCanonicalCategoryIconURL(NSString *rawURL) {
 
 - (void)pp_marketplaceEnvironmentDidChange:(NSNotification *)notification
 {
-    (void)notification;
+    if (self.window && [notification.name isEqualToString:UIApplicationDidBecomeActiveNotification]) {
+        [self pp_loadMarketplaceAnimationIfNeeded];
+    }
     [self pp_updateMarketplacePlayback];
 }
 
 - (void)pp_updateMarketplacePlayback
 {
-    if (!self.animationLoaded) {
-        [self pp_loadMarketplaceAnimationIfNeeded];
-        return;
-    }
+    // Playback reconciliation also runs on a failed load. Retry only on
+    // attach or foreground so a persistent failure cannot start a load loop.
+    if (!self.animationLoaded) { return; }
 
-    if (!self.playbackEnabled || UIAccessibilityIsReduceMotionEnabled()) {
+    if (!self.window || !self.playbackEnabled || UIAccessibilityIsReduceMotionEnabled()) {
         if (self.animationView.isAnimationPlaying) {
             [self.animationView pause];
         }
@@ -848,6 +849,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 @property (nonatomic, assign) NSInteger refreshGeneration;
 @property (nonatomic, assign) NSInteger nearbyGeneration;
 @property (nonatomic, strong, nullable) NSDate *lastRefreshDate;
+@property (nonatomic, copy, nullable) NSString *refreshUserID;
 @property (nonatomic, strong) NSMutableArray<id> *notificationTokens;
 @property (nonatomic, strong, nullable) CLLocationManager *locationManager;
 @property (nonatomic, strong, nullable) CLGeocoder *geocoder;
@@ -957,19 +959,29 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     }
 
     NSDate *now = [NSDate date];
-    if (self.lastRefreshDate &&
+    NSString *uid = [self currentUserID];
+    BOOL accountChanged = self.refreshUserID != nil && ![self.refreshUserID isEqualToString:uid];
+    if (!accountChanged && self.lastRefreshDate &&
         [now timeIntervalSinceDate:self.lastRefreshDate] < PPHomeBridgeMinimumRefreshInterval) {
         return NO;
     }
+    // Switching accounts must bypass the refresh cooldown. Clear the old rows
+    // before waiting for the new user's snapshots, including when offline.
+    if (accountChanged) {
+        [self publishEmptyAccountContent];
+    }
+    self.refreshUserID = uid;
     self.lastRefreshDate = now;
     NSInteger generation = [self advanceRefreshGeneration];
+    if (self.refreshDidBegin) self.refreshDidBegin();
 
-    [self publishCurrentMainKinds];
+    // start already publishes the initial kinds before restoring configuration.
+    if (fetchServerConfig) [self publishCurrentMainKinds];
     if (!self.homeConfigListener) [self startHomeConfigListener];
     if (fetchServerConfig) {
         [self refreshHomeConfigFromServer];
     }
-    [self startPromotionListener];
+    [self startPromotionListenerForGeneration:generation];
     [self refreshAccessoriesForGeneration:generation];
     [self refreshFoodForGeneration:generation];
     [self refreshMedicinesForGeneration:generation];
@@ -1021,6 +1033,14 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 
 #pragma mark - Notifications
 
+- (void)publishEmptyAccountContent
+{
+    if (self.promotionsDidChange) self.promotionsDidChange(@[]);
+    if (self.ordersDidChange) self.ordersDidChange(@[]);
+    if (self.petProfilesDidChange) self.petProfilesDidChange(@[]);
+    if (self.petRemindersDidChange) self.petRemindersDidChange(@[]);
+}
+
 - (void)installObservers
 {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -1032,7 +1052,6 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         @"PPAdDidFinishUploadNotification",
         @"PPUserManagerDidSyncCurrentUserNotification",
         @"PPUserManagerDidUpdateUserAccessNotification",
-        @"PPSaveForLaterUpdatedNotification",
         @"LanguageDidChangeNotification",
     ];
 
@@ -1052,7 +1071,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             }
             if ([name isEqualToString:@"PPUserManagerDidSyncCurrentUserNotification"] ||
                 [name isEqualToString:@"PPUserManagerDidUpdateUserAccessNotification"]) {
-                [self refreshOrdersListenerIfNeededForce:YES];
+                BOOL accessChanged = [name isEqualToString:@"PPUserManagerDidUpdateUserAccessNotification"];
+                [self refreshOrdersListenerIfNeededForce:accessChanged];
             }
             [self refresh];
         }];
@@ -1070,17 +1090,10 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         }
         [self.ordersListener remove];
         self.ordersListener = nil;
-            self.ordersListenerGeneration++;
+        self.ordersListenerGeneration++;
         self.ordersListenerUserID = @"";
-        if (self.ordersDidChange) {
-            self.ordersDidChange(@[]);
-        }
-        if (self.petProfilesDidChange) {
-            self.petProfilesDidChange(@[]);
-        }
-        if (self.petRemindersDidChange) {
-            self.petRemindersDidChange(@[]);
-        }
+        self.refreshUserID = @"";
+        [self publishEmptyAccountContent];
     }];
     [self.notificationTokens addObject:signOutToken];
 }
@@ -1116,31 +1129,38 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 
 #pragma mark - Promotions
 
-- (void)startPromotionListener
+- (void)startPromotionListenerForGeneration:(NSInteger)generation
 {
+    // The manager delivers cached cards before a possible cooldown on main.
+    // With no cache, the cooldown must settle the pending refresh as an error.
+    NSString *ownerUID = FIRAuth.auth.currentUser.uid ?: @"";
+    __block BOOL deliveredProjection = NO;
+    dispatch_queue_t projectionQueue = dispatch_queue_create("com.purepets.home.promotions",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     __weak typeof(self) weakSelf = self;
     [[PPHomePromoCarouselManager sharedManager]
         startListeningWithCompletion:^(NSArray<PPHomePromoCarouselCard *> * _Nullable cards,
                                        NSError * _Nullable error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
+        if (!self || ![self isRefreshGenerationCurrent:generation]) {
             return;
         }
-        if (error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                __strong typeof(weakSelf) mainSelf = weakSelf;
-                if (!mainSelf || !mainSelf.started) {
-                    return;
-                }
-                if ([error.domain isEqualToString:PPHomePromoCarouselErrorDomain] &&
+        dispatch_async(projectionQueue, ^{
+            if (![weakSelf isRefreshGenerationCurrent:generation]) return;
+            if (error) {
+                if (deliveredProjection && [error.domain isEqualToString:PPHomePromoCarouselErrorDomain] &&
                     error.code == PPHomePromoCarouselErrorCooldown) {
                     return;
                 }
-                [mainSelf publishError:error source:PPHomeBridgeSourcePromotions];
-            });
-            return;
-        }
-        dispatch_async(self.bridgeTransformQueue, ^{
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) mainSelf = weakSelf;
+                    if (!mainSelf.started || ![mainSelf isRefreshGenerationCurrent:generation] ||
+                        ![ownerUID isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")]) return;
+                    [mainSelf publishError:error source:PPHomeBridgeSourcePromotions];
+                });
+                return;
+            }
+            deliveredProjection = YES;
             NSArray *visible =
                 [(cards ?: @[]) filteredArrayUsingPredicate:
                     [NSPredicate predicateWithBlock:^BOOL(PPHomePromoCarouselCard *card,
@@ -1157,7 +1177,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                 }];
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) mainSelf = weakSelf;
-                if (!mainSelf || !mainSelf.started) {
+                if (!mainSelf || !mainSelf.started || ![mainSelf isRefreshGenerationCurrent:generation] ||
+                    ![ownerUID isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")]) {
                     return;
                 }
                 if (mainSelf.promotionsDidChange) {
@@ -1577,6 +1598,11 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                             generation != self.ordersListenerGeneration ||
                             ![self.ordersListenerUserID isEqualToString:uid] ||
                             ![[self currentUserID] isEqualToString:uid]) return;
+                        // Firestore ends the registration after an error. Let the next
+                        // refresh reconnect, without spinning while offline.
+                        [self.ordersListener remove];
+                        self.ordersListener = nil;
+                        self.ordersListenerGeneration++;
                         [self publishError:error source:PPHomeBridgeSourceOrders];
                     });
                 });

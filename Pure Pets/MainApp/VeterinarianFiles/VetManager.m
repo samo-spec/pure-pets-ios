@@ -152,14 +152,94 @@ static void PPVetManagerGetDocumentsServerThenCache(FIRQuery *query,
     }];
 }
 
-@implementation VetMedicineModel
+@implementation VetMedicineModel {
+    NSString *_explicitTitle;
+    NSString *_explicitMedicineDescription;
+}
+
+@dynamic title, medicineDescription;
+
+static BOOL PPVetMedicineContainsArabicScript(NSString *text) {
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 0x0600 && ch <= 0x06FF) ||
+            (ch >= 0x0750 && ch <= 0x077F) ||
+            (ch >= 0x08A0 && ch <= 0x08FF) ||
+            (ch >= 0xFB50 && ch <= 0xFDFF) ||
+            (ch >= 0xFE70 && ch <= 0xFEFF)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL PPVetMedicineContainsLatinLetters(NSString *text) {
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void PPVetMedicineSplitBilingualPair(NSString *explicitAr,
+                                            NSString *explicitEn,
+                                            NSString *genericPrimary,
+                                            NSString * __autoreleasing *outAr,
+                                            NSString * __autoreleasing *outEn) {
+    NSString *ar = [explicitAr ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *en = [explicitEn ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *primary = [genericPrimary ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+
+    if (ar.length == 0 && primary.length > 0) {
+        if (PPVetMedicineContainsArabicScript(primary) || !PPVetMedicineContainsLatinLetters(primary)) {
+            ar = primary;
+        }
+    }
+    if (en.length == 0 && primary.length > 0 && !PPVetMedicineContainsArabicScript(primary)) {
+        en = primary;
+    }
+    if (ar.length > 0 && !PPVetMedicineContainsArabicScript(ar) && PPVetMedicineContainsLatinLetters(ar) && en.length > 0 && [ar isEqualToString:en]) {
+        ar = @"";
+    }
+    if (en.length > 0 && PPVetMedicineContainsArabicScript(en)) {
+        if (ar.length == 0) ar = en;
+        en = @"";
+    }
+
+    if (outAr) *outAr = ar ?: @"";
+    if (outEn) *outEn = en ?: @"";
+}
+
+- (NSString *)title {
+    if (_explicitTitle != nil) return _explicitTitle;
+    return Language.isRTL ? (_titleAr ?: @"") : (_titleEn ?: @"");
+}
+
+- (void)setTitle:(NSString *)title {
+    _explicitTitle = [title copy];
+}
+
+- (NSString *)medicineDescription {
+    if (_explicitMedicineDescription != nil) return _explicitMedicineDescription;
+    return Language.isRTL ? (_medicineDescriptionAr ?: @"") : (_medicineDescriptionEn ?: @"");
+}
+
+- (void)setMedicineDescription:(NSString *)medicineDescription {
+    _explicitMedicineDescription = [medicineDescription copy];
+}
 
 - (instancetype)init {
     self = [super init];
     if (self) {
         _medicineID = @"";
-        _title = @"";
-        _medicineDescription = @"";
+        _titleAr = @"";
+        _titleEn = @"";
+        _medicineDescriptionAr = @"";
+        _medicineDescriptionEn = @"";
         _imageUrl = @"";
         _blurHash = @"";
         _vetId = @"";
@@ -217,8 +297,10 @@ static void PPVetManagerGetDocumentsServerThenCache(FIRQuery *query,
         return NO;
     }
 
-    NSString *title = (self.title ?: @"").lowercaseString;
-    NSString *desc = (self.medicineDescription ?: @"").lowercaseString;
+    NSString *title = [[NSString stringWithFormat:@"%@ %@ %@",
+                        _explicitTitle ?: @"", _titleAr ?: @"", _titleEn ?: @""] lowercaseString];
+    NSString *desc = [[NSString stringWithFormat:@"%@ %@ %@",
+                       _explicitMedicineDescription ?: @"", _medicineDescriptionAr ?: @"", _medicineDescriptionEn ?: @""] lowercaseString];
 
     // Definite medical indicators take precedence
     if ([title containsString:@"مضاد"] || [title containsString:@"دواء"] ||
@@ -254,12 +336,16 @@ static void PPVetManagerGetDocumentsServerThenCache(FIRQuery *query,
 }
 
 - (NSString *)title_lowercase {
-    return self.title.lowercaseString ?: @"";
+    return [[NSString stringWithFormat:@"%@ %@ %@",
+             _explicitTitle ?: @"", _titleAr ?: @"", _titleEn ?: @""]
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString ?: @"";
 }
 
 - (NSDictionary *)toDictionary {
-    NSString *title = self.title ?: @"";
-    NSString *desc = self.medicineDescription ?: @"";
+    NSString *arTitle = _explicitTitle ?: (_titleAr.length > 0 ? _titleAr : (_titleEn ?: @""));
+    NSString *enTitle = _titleEn.length > 0 ? _titleEn : arTitle;
+    NSString *arDesc = _explicitMedicineDescription ?: (_medicineDescriptionAr.length > 0 ? _medicineDescriptionAr : (_medicineDescriptionEn ?: @""));
+    NSString *enDesc = _medicineDescriptionEn.length > 0 ? _medicineDescriptionEn : arDesc;
     NSString *ownerID = self.userId ?: @"";
     NSInteger quantity = MAX(0, self.stockQuantity);
     NSMutableArray<NSString *> *imageURLs = [NSMutableArray array];
@@ -269,14 +355,14 @@ static void PPVetManagerGetDocumentsServerThenCache(FIRQuery *query,
     NSMutableDictionary *dict = [@{
         @"accessKindType": @(PPVetMedicineAccessKindType),
         @"type": @(PPVetMedicineAccessKindType),
-        @"name": title,
-        @"nameEn": title,
-        @"title": title,
+        @"name": arTitle,
+        @"nameEn": enTitle,
+        @"title": arTitle,
         @"title_lowercase": self.title_lowercase,
         @"searchTitle": self.title_lowercase,
-        @"desc": desc,
-        @"descEn": desc,
-        @"description": desc,
+        @"desc": arDesc,
+        @"descEn": enDesc,
+        @"description": arDesc,
         @"imageUrl": self.imageUrl ?: @"",
         @"imageURLsArray": imageURLs.copy,
         @"blurHash": self.blurHash ?: @"",
@@ -305,14 +391,35 @@ static void PPVetManagerGetDocumentsServerThenCache(FIRQuery *query,
 + (instancetype)fromDictionary:(NSDictionary *)dict withID:(NSString *)medicineID {
     VetMedicineModel *model = [[VetMedicineModel alloc] init];
     model.medicineID = medicineID ?: @"";
-    NSString *name = PPVetManagerSafeString(dict[@"name"]);
-    NSString *nameEn = PPVetManagerSafeString(dict[@"nameEn"]);
-    NSString *title = PPVetManagerSafeString(dict[@"title"]);
-    model.title = title.length > 0 ? title : (name.length > 0 ? name : nameEn);
-    NSString *desc = PPVetManagerSafeString(dict[@"desc"]);
-    NSString *descEn = PPVetManagerSafeString(dict[@"descEn"]);
-    NSString *legacyDescription = PPVetManagerSafeString(dict[@"description"]);
-    model.medicineDescription = legacyDescription.length > 0 ? legacyDescription : (desc.length > 0 ? desc : descEn);
+    NSString *explicitArTitle = PPVetManagerSafeString(dict[@"nameAr"]).length > 0
+        ? PPVetManagerSafeString(dict[@"nameAr"])
+        : PPVetManagerSafeString(dict[@"titleAr"]);
+    NSString *explicitEnTitle = PPVetManagerSafeString(dict[@"nameEn"]).length > 0
+        ? PPVetManagerSafeString(dict[@"nameEn"])
+        : PPVetManagerSafeString(dict[@"titleEn"]);
+    NSString *genericTitle = PPVetManagerSafeString(dict[@"name"]).length > 0
+        ? PPVetManagerSafeString(dict[@"name"])
+        : PPVetManagerSafeString(dict[@"title"]);
+    NSString *parsedTitleAr = @"";
+    NSString *parsedTitleEn = @"";
+    PPVetMedicineSplitBilingualPair(explicitArTitle, explicitEnTitle, genericTitle, &parsedTitleAr, &parsedTitleEn);
+    model.titleAr = parsedTitleAr;
+    model.titleEn = parsedTitleEn;
+
+    NSString *explicitArDesc = PPVetManagerSafeString(dict[@"descAr"]).length > 0
+        ? PPVetManagerSafeString(dict[@"descAr"])
+        : PPVetManagerSafeString(dict[@"descriptionAr"]);
+    NSString *explicitEnDesc = PPVetManagerSafeString(dict[@"descEn"]).length > 0
+        ? PPVetManagerSafeString(dict[@"descEn"])
+        : PPVetManagerSafeString(dict[@"descriptionEn"]);
+    NSString *genericDesc = PPVetManagerSafeString(dict[@"desc"]).length > 0
+        ? PPVetManagerSafeString(dict[@"desc"])
+        : PPVetManagerSafeString(dict[@"description"]);
+    NSString *parsedDescAr = @"";
+    NSString *parsedDescEn = @"";
+    PPVetMedicineSplitBilingualPair(explicitArDesc, explicitEnDesc, genericDesc, &parsedDescAr, &parsedDescEn);
+    model.medicineDescriptionAr = parsedDescAr;
+    model.medicineDescriptionEn = parsedDescEn;
     NSString *imageUrl = PPVetManagerFirstImageURL(dict[@"imageUrl"]);
     if (imageUrl.length == 0) {
         imageUrl = PPVetManagerFirstImageURL(dict[@"imageURLsArray"]);

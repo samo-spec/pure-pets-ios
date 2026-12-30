@@ -10,6 +10,7 @@
 #import "JGProgressHUD.h"
 #import "Language.h"
 #import "selectArchiveVC.h"
+#import "PPAuthScaffoldView.h"
 @interface selectArchiveVC ()<UITableViewDelegate, UITableViewDataSource, ABCellMenuViewDelegate> {
     NSString *recivedRingID;
     int reloadAnimationFlag;
@@ -185,12 +186,8 @@ static NSString *menuCellIdentifier = @"Default Cell";
     _titleLa.textColor = [UIColor secondaryLabelColor];
     [_topBarView addSubview:_titleLa];
 
-    _dismissButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _dismissButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [_dismissButton setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
-    _dismissButton.tintColor = AppPrimaryTextClr;
-    _dismissButton.backgroundColor = [AppForgroundColr colorWithAlphaComponent:0.70];
-    _dismissButton.layer.cornerRadius = 18.0;
+    _topBarView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    _dismissButton = [PPAuthScaffoldView navigationBackButton];
     [_dismissButton addTarget:self action:@selector(dismissBTN:) forControlEvents:UIControlEventTouchUpInside];
     [_topBarView addSubview:_dismissButton];
 
@@ -280,13 +277,8 @@ static NSString *menuCellIdentifier = @"Default Cell";
     [_AddBTN addTarget:self action:@selector(addarchiveBTN:) forControlEvents:UIControlEventTouchUpInside];
     [_addConteinerView addSubview:_AddBTN];
 
-    UIButton *closeArchiveBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    closeArchiveBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [closeArchiveBtn setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
-    closeArchiveBtn.tintColor = AppPrimaryTextClr;
-    closeArchiveBtn.backgroundColor = [AppForgroundColr colorWithAlphaComponent:0.78];
-    closeArchiveBtn.layer.cornerRadius = 16.0;
-    closeArchiveBtn.layer.masksToBounds = YES;
+    _archiveView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    UIButton *closeArchiveBtn = [PPAuthScaffoldView navigationBackButton];
     [closeArchiveBtn addTarget:self action:@selector(closeArchiveBTN:) forControlEvents:UIControlEventTouchUpInside];
     [_archiveView addSubview:closeArchiveBtn];
 
@@ -301,17 +293,14 @@ static NSString *menuCellIdentifier = @"Default Cell";
 
     [NSLayoutConstraint activateConstraints:@[
         [self.popupTitleLabel.topAnchor constraintEqualToAnchor:_archiveView.topAnchor constant:20.0],
-        [self.popupTitleLabel.leadingAnchor constraintEqualToAnchor:_archiveView.leadingAnchor constant:18.0],
+        [self.popupTitleLabel.leadingAnchor constraintEqualToAnchor:closeArchiveBtn.trailingAnchor constant:12.0],
 
         [closeArchiveBtn.topAnchor constraintEqualToAnchor:_archiveView.topAnchor constant:18.0],
-        [closeArchiveBtn.trailingAnchor constraintEqualToAnchor:_archiveView.trailingAnchor constant:-18.0],
-        [closeArchiveBtn.widthAnchor constraintEqualToConstant:32.0],
-        [closeArchiveBtn.heightAnchor constraintEqualToConstant:32.0],
-
-        [self.popupTitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:closeArchiveBtn.leadingAnchor constant:-12.0],
+        [closeArchiveBtn.leadingAnchor constraintEqualToAnchor:_archiveView.leadingAnchor constant:18.0],
+        [self.popupTitleLabel.trailingAnchor constraintEqualToAnchor:_archiveView.trailingAnchor constant:-18.0],
 
         [self.popupSubtitleLabel.topAnchor constraintEqualToAnchor:self.popupTitleLabel.bottomAnchor constant:6.0],
-        [self.popupSubtitleLabel.leadingAnchor constraintEqualToAnchor:_archiveView.leadingAnchor constant:18.0],
+        [self.popupSubtitleLabel.leadingAnchor constraintEqualToAnchor:self.popupTitleLabel.leadingAnchor],
         [self.popupSubtitleLabel.trailingAnchor constraintEqualToAnchor:_archiveView.trailingAnchor constant:-18.0],
 
         [_RingID.topAnchor constraintEqualToAnchor:self.popupSubtitleLabel.bottomAnchor constant:16.0],
@@ -361,16 +350,14 @@ static NSString *menuCellIdentifier = @"Default Cell";
         [self.sheetHandleView.heightAnchor constraintEqualToConstant:5.0],
 
         [_dismissButton.topAnchor constraintEqualToAnchor:_topBarView.topAnchor constant:18.0],
-        [_dismissButton.trailingAnchor constraintEqualToAnchor:_topBarView.trailingAnchor constant:-18.0],
-        [_dismissButton.widthAnchor constraintEqualToConstant:36.0],
-        [_dismissButton.heightAnchor constraintEqualToConstant:36.0],
+        [_dismissButton.leadingAnchor constraintEqualToAnchor:_topBarView.leadingAnchor constant:18.0],
 
         [_titleLa.topAnchor constraintEqualToAnchor:self.sheetHandleView.bottomAnchor constant:18.0],
-        [_titleLa.leadingAnchor constraintEqualToAnchor:_topBarView.leadingAnchor constant:20.0],
-        [_titleLa.trailingAnchor constraintLessThanOrEqualToAnchor:_dismissButton.leadingAnchor constant:-12.0],
+        [_titleLa.leadingAnchor constraintEqualToAnchor:_dismissButton.trailingAnchor constant:12.0],
+        [_titleLa.trailingAnchor constraintEqualToAnchor:_topBarView.trailingAnchor constant:-20.0],
 
         [_titleLabel.topAnchor constraintEqualToAnchor:_titleLa.bottomAnchor constant:6.0],
-        [_titleLabel.leadingAnchor constraintEqualToAnchor:_topBarView.leadingAnchor constant:20.0],
+        [_titleLabel.leadingAnchor constraintEqualToAnchor:_titleLa.leadingAnchor],
         [_titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.heroIconView.leadingAnchor constant:-16.0],
 
         [self.summaryLabel.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:10.0],

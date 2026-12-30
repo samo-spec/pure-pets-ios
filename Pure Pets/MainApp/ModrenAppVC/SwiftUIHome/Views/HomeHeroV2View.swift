@@ -1026,6 +1026,8 @@ struct HomeHeroV2ArtworkAsset {
 /// Home category artwork shares the SwiftUI and product image cache.
 @available(iOS 15.0, *)
 private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
+    // Rebind the existing UIKit view on sign-in/out even when the URL is unchanged.
+    @ObservedObject private var imageAccount = AppFeedImageScopeObserver.shared
     let urlString: String
     let placeholder: UIImage?
 
@@ -1076,17 +1078,22 @@ private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
             }
             return
         }
-        let resolvedPlaceholder = placeholder?.withRenderingMode(.alwaysOriginal)
-
         context.coordinator.generation &+= 1
         let expectedGeneration = context.coordinator.generation
         context.coordinator.boundURL = urlString
         context.coordinator.boundScope = scope
 
         context.coordinator.task?.cancel()
-        imageView.image = resolvedPlaceholder
+        context.coordinator.task = nil
+        let targetSize = CGSize(width: 320, height: 320)
+        if let cached = AppRemoteImagePipeline.cachedThumbnail(urlString: urlString, displaySize: targetSize),
+           AppRemoteImagePipeline.bindingScope == scope {
+            imageView.image = cached.withRenderingMode(.alwaysOriginal)
+            return
+        }
+        imageView.image = placeholder?.withRenderingMode(.alwaysOriginal)
         context.coordinator.task = AppRemoteImagePipeline.load(
-            urlString: urlString, displaySize: CGSize(width: 320, height: 320)
+            urlString: urlString, displaySize: targetSize
         ) { [weak imageView, weak coordinator = context.coordinator] image in
             guard let imageView, let coordinator,
                   coordinator.generation == expectedGeneration,

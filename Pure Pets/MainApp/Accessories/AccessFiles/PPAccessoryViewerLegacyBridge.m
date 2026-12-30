@@ -470,6 +470,34 @@ static UIViewController *PPAccessoryResolvedPresenter(
     return PPAccessoryBridgeTrimmedString(subcategory.SubKindName);
 }
 
+static BOOL PPAccessoryBridgeContainsArabicScript(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 0x0600 && ch <= 0x06FF) ||
+            (ch >= 0x0750 && ch <= 0x077F) ||
+            (ch >= 0x08A0 && ch <= 0x08FF) ||
+            (ch >= 0xFB50 && ch <= 0xFDFF) ||
+            (ch >= 0xFE70 && ch <= 0xFEFF)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL PPAccessoryBridgeContainsLatinLetters(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 + (NSString *)accessoryCategoryNameForAccessory:(PetAccessory *)accessory
 {
     NSString *categoryID =
@@ -481,9 +509,31 @@ static UIViewController *PPAccessoryResolvedPresenter(
         [MainKindsModel mainKindModelForID:accessory.petMainCategoryID];
     PPAccessoryCategoryModel *category =
         [model accessoryCategoryForID:categoryID];
-    NSString *displayName =
-        PPAccessoryBridgeTrimmedString([category displayName]);
-    return displayName.length > 0 ? displayName : categoryID;
+    if (!category) {
+        for (NSNumber *kindNum in accessory.petMainCategoryIDs ?: @[]) {
+            MainKindsModel *candidate = [MainKindsModel mainKindModelForID:kindNum.integerValue];
+            category = [candidate accessoryCategoryForID:categoryID];
+            if (category) break;
+        }
+    }
+    if (!category) {
+        for (MainKindsModel *candidate in MainKindsArrayManager.shared.MainKindsArray ?: @[]) {
+            category = [candidate accessoryCategoryForID:categoryID];
+            if (category) break;
+        }
+    }
+    NSString *displayName = PPAccessoryBridgeTrimmedString(
+        Language.isRTL ? category.nameAr : category.nameEn
+    );
+    if (displayName.length == 0) {
+        NSString *generic = PPAccessoryBridgeTrimmedString([category displayName]);
+        BOOL hasAr = PPAccessoryBridgeContainsArabicScript(generic);
+        BOOL hasEn = PPAccessoryBridgeContainsLatinLetters(generic);
+        if ((Language.isRTL && hasAr) || (!Language.isRTL && !hasAr && hasEn)) {
+            displayName = generic;
+        }
+    }
+    return displayName ?: @"";
 }
 
 + (NSString *)typeNameForAccessory:(PetAccessory *)accessory
@@ -501,23 +551,172 @@ static UIViewController *PPAccessoryResolvedPresenter(
     return [accessory stockStatusText] ?: @"";
 }
 
+static BOOL PPAccessoryBridgeIsUniversalSizeCode(NSString *value)
+{
+    NSString *upper = [PPAccessoryBridgeTrimmedString(value) uppercaseString];
+    if (upper.length == 0) return NO;
+    NSSet<NSString *> *codes = [NSSet setWithArray:@[
+        @"XXS", @"XS", @"S", @"M", @"L", @"XL", @"XXL", @"XXXL",
+        @"2XL", @"3XL", @"4XL", @"5XL"
+    ]];
+    if ([codes containsObject:upper]) return YES;
+    NSRegularExpression *dimensionRegex = [NSRegularExpression
+        regularExpressionWithPattern:@"^[0-9٠-٩.,\\s×xX/*+-]+$"
+                             options:0
+                               error:nil];
+    return [dimensionRegex numberOfMatchesInString:upper
+                                           options:0
+                                             range:NSMakeRange(0, upper.length)] > 0;
+}
+
+static NSString *PPAccessoryBridgeNormalizeWesternDigits(NSString *value)
+{
+    if (value.length == 0) return @"";
+    NSMutableString *out = [NSMutableString stringWithCapacity:value.length];
+    for (NSUInteger i = 0; i < value.length; i++) {
+        unichar ch = [value characterAtIndex:i];
+        if (ch >= 0x0660 && ch <= 0x0669) {
+            [out appendFormat:@"%C", (unichar)('0' + (ch - 0x0660))];
+        } else if (ch >= 0x06F0 && ch <= 0x06F9) {
+            [out appendFormat:@"%C", (unichar)('0' + (ch - 0x06F0))];
+        } else {
+            [out appendFormat:@"%C", ch];
+        }
+    }
+    return out;
+}
+
+static NSString *PPAccessoryBridgeLocalizedUnitToken(NSString *rawUnit, BOOL isRTL)
+{
+    NSString *trimmed = PPAccessoryBridgeTrimmedString(rawUnit);
+    if (trimmed.length == 0) return @"";
+    NSString *lower = [trimmed lowercaseString];
+    if ([lower isEqualToString:@"kg"] || [lower isEqualToString:@"kgs"] ||
+        [lower isEqualToString:@"kilogram"] || [lower isEqualToString:@"kilograms"] ||
+        [trimmed isEqualToString:@"كجم"] || [trimmed isEqualToString:@"كغ"] ||
+        [trimmed isEqualToString:@"كيلو"] || [trimmed isEqualToString:@"كيلوغرام"] ||
+        [trimmed isEqualToString:@"كيلوجرام"]) {
+        return isRTL ? @"كجم" : @"kg";
+    }
+    if ([lower isEqualToString:@"g"] || [lower isEqualToString:@"gm"] ||
+        [lower isEqualToString:@"gram"] || [lower isEqualToString:@"grams"] ||
+        [trimmed isEqualToString:@"جم"] || [trimmed isEqualToString:@"غ"] ||
+        [trimmed isEqualToString:@"جرام"] || [trimmed isEqualToString:@"غرام"]) {
+        return isRTL ? @"جم" : @"g";
+    }
+    if ([lower isEqualToString:@"mg"] || [trimmed isEqualToString:@"ملغ"] || [trimmed isEqualToString:@"مجم"]) {
+        return isRTL ? @"ملغ" : @"mg";
+    }
+    if ([lower isEqualToString:@"ml"] || [lower isEqualToString:@"milliliter"] ||
+        [lower isEqualToString:@"milliliters"] || [trimmed isEqualToString:@"مل"] ||
+        [trimmed isEqualToString:@"ملل"]) {
+        return isRTL ? @"مل" : @"ml";
+    }
+    if ([lower isEqualToString:@"l"] || [lower isEqualToString:@"liter"] ||
+        [lower isEqualToString:@"liters"] || [lower isEqualToString:@"litre"] ||
+        [lower isEqualToString:@"litres"] || [trimmed isEqualToString:@"لتر"]) {
+        return isRTL ? @"لتر" : @"L";
+    }
+    if ([lower isEqualToString:@"cm"] || [trimmed isEqualToString:@"سم"]) {
+        return isRTL ? @"سم" : @"cm";
+    }
+    if ([lower isEqualToString:@"mm"] || [trimmed isEqualToString:@"مم"]) {
+        return isRTL ? @"مم" : @"mm";
+    }
+    if ([lower isEqualToString:@"oz"] || [trimmed isEqualToString:@"أونصة"]) {
+        return isRTL ? @"أونصة" : @"oz";
+    }
+    if ([lower isEqualToString:@"lb"] || [lower isEqualToString:@"lbs"] || [trimmed isEqualToString:@"رطل"]) {
+        return isRTL ? @"رطل" : @"lb";
+    }
+    if ([lower isEqualToString:@"pcs"] || [lower isEqualToString:@"pc"] ||
+        [lower isEqualToString:@"piece"] || [lower isEqualToString:@"pieces"] ||
+        [trimmed isEqualToString:@"قطعة"] || [trimmed isEqualToString:@"قطع"] ||
+        [trimmed isEqualToString:@"حبة"]) {
+        return isRTL ? @"قطعة" : @"pcs";
+    }
+    BOOL hasAr = PPAccessoryBridgeContainsArabicScript(trimmed);
+    BOOL hasEn = PPAccessoryBridgeContainsLatinLetters(trimmed);
+    if (isRTL && !hasAr && hasEn) return @"";
+    if (!isRTL && hasAr) return @"";
+    return trimmed;
+}
+
+static NSString *PPAccessoryBridgeSanitizeMeasurementString(NSString *rawValue, BOOL isRTL)
+{
+    NSString *trimmed = PPAccessoryBridgeTrimmedString(rawValue);
+    if (trimmed.length == 0) return @"";
+    if (PPAccessoryBridgeIsUniversalSizeCode(trimmed)) {
+        return isRTL ? trimmed : PPAccessoryBridgeNormalizeWesternDigits(trimmed);
+    }
+
+    NSString *lower = [trimmed lowercaseString];
+    if ([lower isEqualToString:@"small"] || [trimmed isEqualToString:@"صغير"]) {
+        return isRTL ? @"صغير" : @"Small";
+    }
+    if ([lower isEqualToString:@"medium"] || [trimmed isEqualToString:@"وسط"] || [trimmed isEqualToString:@"متوسط"]) {
+        return isRTL ? @"متوسط" : @"Medium";
+    }
+    if ([lower isEqualToString:@"large"] || [trimmed isEqualToString:@"كبير"]) {
+        return isRTL ? @"كبير" : @"Large";
+    }
+    if ([lower isEqualToString:@"extra large"] || [trimmed isEqualToString:@"كبير جدا"] || [trimmed isEqualToString:@"كبير جداً"]) {
+        return isRTL ? @"كبير جداً" : @"Extra Large";
+    }
+
+    // Parse simple `<number><optional space><unit>` expressions so units localize cleanly.
+    NSString *western = PPAccessoryBridgeNormalizeWesternDigits(trimmed);
+    NSRegularExpression *measureRegex = [NSRegularExpression
+        regularExpressionWithPattern:@"^([0-9]+(?:\\.[0-9]+)?)\\s*([^0-9\\s]+)$"
+                             options:0
+                               error:nil];
+    NSTextCheckingResult *match = [measureRegex firstMatchInString:western
+                                                           options:0
+                                                             range:NSMakeRange(0, western.length)];
+    if (match && match.numberOfRanges == 3) {
+        NSString *numStr = [western substringWithRange:[match rangeAtIndex:1]];
+        NSString *unitRaw = [western substringWithRange:[match rangeAtIndex:2]];
+        NSString *localizedUnit = PPAccessoryBridgeLocalizedUnitToken(unitRaw, isRTL);
+        if (localizedUnit.length > 0) {
+            NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
+            formatter.locale = [NSLocale localeWithLocaleIdentifier:isRTL ? @"ar_QA" : @"en_QA"];
+            formatter.maximumFractionDigits = 2;
+            formatter.minimumFractionDigits = 0;
+            double numeric = [numStr doubleValue];
+            NSString *formattedNum = [formatter stringFromNumber:@(numeric)] ?: numStr;
+            return [NSString stringWithFormat:@"%@ %@", formattedNum, localizedUnit];
+        }
+    }
+
+    BOOL hasAr = PPAccessoryBridgeContainsArabicScript(trimmed);
+    BOOL hasEn = PPAccessoryBridgeContainsLatinLetters(trimmed);
+    if (!isRTL && hasAr) {
+        return @"";
+    }
+    if (isRTL && !hasAr && hasEn) {
+        return @"";
+    }
+    return trimmed;
+}
+
 + (NSString *)weightTextForAccessory:(PetAccessory *)accessory
 {
-    NSString *stored = PPAccessoryBridgeTrimmedString(accessory.weightText);
+    BOOL isRTL = Language.isRTL;
+    NSString *stored = PPAccessoryBridgeSanitizeMeasurementString(accessory.weightText, isRTL);
     if (stored.length > 0) {
         return stored;
     }
-    if (!accessory.weight) {
+    if (!accessory.weight || accessory.weight.doubleValue <= 0.0) {
         return @"";
     }
 
     NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:
-        Language.isRTL ? @"ar_QA" : @"en_QA"];
+        isRTL ? @"ar_QA" : @"en_QA"];
     formatter.maximumFractionDigits = 2;
     formatter.minimumFractionDigits = 0;
     NSString *number = [formatter stringFromNumber:accessory.weight] ?: @"";
-    NSString *unit = PPAccessoryBridgeTrimmedString(accessory.weightUnit);
+    NSString *unit = PPAccessoryBridgeLocalizedUnitToken(accessory.weightUnit, isRTL);
     return unit.length > 0
         ? [NSString stringWithFormat:@"%@ %@", number, unit]
         : number;
@@ -525,7 +724,7 @@ static UIViewController *PPAccessoryResolvedPresenter(
 
 + (NSString *)sizeTextForAccessory:(PetAccessory *)accessory
 {
-    return PPAccessoryBridgeTrimmedString(accessory.size);
+    return PPAccessoryBridgeSanitizeMeasurementString(accessory.size, Language.isRTL);
 }
 
 + (NSString *)locationNameForAccessory:(PetAccessory *)accessory
@@ -810,8 +1009,10 @@ static UIViewController *PPAccessoryResolvedPresenter(
     }
     FIRFirestore *db = [FIRFirestore firestore];
     FIRDocumentReference *ref = [[db collectionWithPath:@"petAccessories"] documentWithPath:cleanID];
-    return [ref addSnapshotListener:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
-        if (error || !snapshot) {
+    // A metadata-only acknowledgement can turn an unchanged cached preview
+    // into server-confirmed price and stock. Never commit a local deletion.
+    return [ref addSnapshotListenerWithIncludeMetadataChanges:YES listener:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
+        if (error || !snapshot || snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 onUpdate(PPAccessoryLiveUpdateStatusFailed, nil);
             });

@@ -501,31 +501,34 @@ static NSInteger const PPIntroBodyTag = 104;
 
     __weak LOTAnimationView *weakAnimationView = animationView;
     __weak UIImageView *weakFallbackSymbol = fallbackSymbol;
-    [AppClasses setAnimationNamed:animationName
-                            ToView:animationView
-                         withSpeed:0.86
-                        completion:^(BOOL success) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            LOTAnimationView *strongAnimationView = weakAnimationView;
-            UIImageView *strongFallbackSymbol = weakFallbackSymbol;
-            if (!strongAnimationView || !success) {
-                return;
-            }
+    // The cache lookup and bundled JSON read are synchronous. Keep view updates on main.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        [AppClasses setAnimationNamed:animationName
+                                ToView:animationView
+                             withSpeed:0.86
+                            completion:^(BOOL success) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                LOTAnimationView *strongAnimationView = weakAnimationView;
+                UIImageView *strongFallbackSymbol = weakFallbackSymbol;
+                if (!strongAnimationView || !success) {
+                    return;
+                }
 
-            strongAnimationView.alpha = 0.0;
-            strongFallbackSymbol.alpha = 0.0;
-            if (!UIAccessibilityIsReduceMotionEnabled()) {
-                [strongAnimationView play];
-            }
+                strongAnimationView.alpha = 0.0;
+                strongFallbackSymbol.alpha = 0.0;
+                if (!UIAccessibilityIsReduceMotionEnabled()) {
+                    [strongAnimationView play];
+                }
 
-            [UIView animateWithDuration:0.42
-                                  delay:0.0
-                                options:UIViewAnimationOptionCurveEaseOut
-                             animations:^{
-                strongAnimationView.alpha = 1.0;
-            } completion:nil];
-        });
-    }];
+                [UIView animateWithDuration:0.42
+                                      delay:0.0
+                                    options:UIViewAnimationOptionCurveEaseOut
+                                 animations:^{
+                    strongAnimationView.alpha = 1.0;
+                } completion:nil];
+            });
+        }];
+    });
 }
 
 - (void)pp_prepareVisualStageGlow:(UIView *)glowView {

@@ -118,9 +118,8 @@ struct PPMarketplaceDataViewScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasPresentedEntrance = false
     @State private var hasCompletedInitialEntrance = false
-    @State private var bridgeScrollInteractionIsActive = false
+    @State private var cellRevealLedger = PPMarketplaceCellRevealLedger()
     @State private var dockIsPinned = false
-    @State private var measuredScrollContentHeight: CGFloat = 0
     @State private var retainedScrollContentHeight: CGFloat = 0
     @State private var seamLifetime = PPMarketplaceSeamLifetime()
     private var seamDriver: PPMarketplaceSeamDriver { seamLifetime.driver }
@@ -184,7 +183,8 @@ struct PPMarketplaceDataViewScreen: View {
                                     store: store,
                                     availableWidth: proxy.size.width,
                                     availableHeight: proxy.size.height,
-                                    hasCompletedInitialEntrance: hasCompletedInitialEntrance
+                                    hasCompletedInitialEntrance: hasCompletedInitialEntrance,
+                                    cellRevealLedger: cellRevealLedger
                                 )
                                 .padding(
                                     .horizontal,
@@ -258,12 +258,7 @@ struct PPMarketplaceDataViewScreen: View {
                                         isReplacingContext: store.isReplacingContext,
                                         contentTransitionIntent: store.contentTransitionIntent,
                                         contentRevision: store.contentRevision,
-                                        naturalContentHeight: measuredScrollContentHeight,
-                                        onRestorationCompleted: {
-                                            DispatchQueue.main.async {
-                                                retainedScrollContentHeight = 0
-                                            }
-                                        }
+                                        onRestorationCompleted: releaseRetainedHeightIfIdle
                                     )
                                     .accessibilityHidden(true)
                                 }
@@ -293,11 +288,13 @@ struct PPMarketplaceDataViewScreen: View {
                                 Color.clear
                                     .preference(
                                         key: PPMarketplaceScrollContentHeightPreferenceKey.self,
-                                        value: contentProxy.size.height
+                                        value: store.isReplacingContext ? contentProxy.size.height : 0
                                     )
                                     .preference(
                                         key: PPMarketplaceScrollStackMinYPreferenceKey.self,
-                                        value: contentProxy.frame(in: .named("pp.marketplace.scroll")).minY
+                                        value: PPMarketplaceScrollGeometry.seamMinY(
+                                            contentProxy.frame(in: .named("pp.marketplace.scroll")).minY
+                                        )
                                     )
                             }
                         }
@@ -325,15 +322,18 @@ struct PPMarketplaceDataViewScreen: View {
                     .onPreferenceChange(
                         PPMarketplaceScrollContentHeightPreferenceKey.self
                     ) { height in
-                        guard abs(measuredScrollContentHeight - height) > 0.5 else { return }
+                        // Lazy stacks refine their height during ordinary scrolling.
+                        // Only a live context handoff needs a retained height.
+                        guard store.isReplacingContext, height.isFinite, height > 0 else { return }
+                        let floor = PPMarketplaceScrollGeometry.replacementFloor(
+                            content: height, viewport: proxy.size.height
+                        )
+                        guard floor > retainedScrollContentHeight else { return }
+                        let revision = store.contentRevision
                         DispatchQueue.main.async {
-                            measuredScrollContentHeight = max(0, height)
-                            if store.isReplacingContext {
-                                retainedScrollContentHeight = max(
-                                    retainedScrollContentHeight,
-                                    min(max(measuredScrollContentHeight, proxy.size.height), proxy.size.height + 300)
-                                )
-                            }
+                            guard store.isReplacingContext, store.contentRevision == revision,
+                                  floor > retainedScrollContentHeight else { return }
+                            retainedScrollContentHeight = floor
                         }
                     }
                     .onChange(of: store.isReplacingContext) { isReplacing in
@@ -345,9 +345,7 @@ struct PPMarketplaceDataViewScreen: View {
                             )
                         } else {
                             seamDriver.triggerPulse()
-                            DispatchQueue.main.async {
-                                retainedScrollContentHeight = 0
-                            }
+                            releaseRetainedHeightIfIdle()
                         }
                     }
                     .onChange(of: store.currentSection.rawValue) { _ in
@@ -482,16 +480,23 @@ struct PPMarketplaceDataViewScreen: View {
         }
     }
 
+    private func releaseRetainedHeightIfIdle() {
+        DispatchQueue.main.async {
+            guard !store.isReplacingContext, retainedScrollContentHeight > 0 else { return }
+            retainedScrollContentHeight = 0
+        }
+    }
+
     private func endScrollGestureIfNeeded() {
-        guard bridgeScrollInteractionIsActive else { return }
-        bridgeScrollInteractionIsActive = false
+        guard cellRevealLedger.scrollActive else { return }
+        cellRevealLedger.scrollActive = false
         store.setMarketplaceScrollActive(false)
         store.bridge.userDidEndScrolling()
     }
 
     private func updateBridgeScrollInteraction(isActive: Bool) {
-        guard bridgeScrollInteractionIsActive != isActive else { return }
-        bridgeScrollInteractionIsActive = isActive
+        guard cellRevealLedger.scrollActive != isActive else { return }
+        cellRevealLedger.scrollActive = isActive
         store.setMarketplaceScrollActive(isActive)
         if isActive {
             store.bridge.userDidBeginScrolling()
@@ -737,7 +742,6 @@ private struct PPMarketplaceScrollStabilityController: UIViewRepresentable {
     let isReplacingContext: Bool
     let contentTransitionIntent: PPMarketplaceContentTransitionIntent
     let contentRevision: Int
-    let naturalContentHeight: CGFloat
     let onRestorationCompleted: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -757,7 +761,6 @@ private struct PPMarketplaceScrollStabilityController: UIViewRepresentable {
             isReplacingContext: isReplacingContext,
             contentTransitionIntent: contentTransitionIntent,
             contentRevision: contentRevision,
-            naturalContentHeight: naturalContentHeight,
             onRestorationCompleted: onRestorationCompleted
         )
     }
@@ -775,13 +778,11 @@ private struct PPMarketplaceScrollStabilityController: UIViewRepresentable {
         private var contentSizeObservation: NSKeyValueObservation?
         private var capture: Capture?
         private var wasReplacingContext = false
-        private var lastContentRevision: Int?
         private var lastHandledSectionChangeRevision: Int?
         private var restorationToken = 0
         private var previousScrollEnabled = true
         private var ownsScrollLock = false
         private var isDismantled = false
-        private var latestNaturalContentHeight: CGFloat = 0
         private var latestRestorationCompletion: (() -> Void)?
 
         func update(
@@ -789,11 +790,9 @@ private struct PPMarketplaceScrollStabilityController: UIViewRepresentable {
             isReplacingContext: Bool,
             contentTransitionIntent: PPMarketplaceContentTransitionIntent,
             contentRevision: Int,
-            naturalContentHeight: CGFloat,
             onRestorationCompleted: @escaping () -> Void
         ) {
             isDismantled = false
-            latestNaturalContentHeight = max(0, naturalContentHeight)
             latestRestorationCompletion = onRestorationCompleted
 
             DispatchQueue.main.async { [weak self, weak anchorView] in
@@ -806,12 +805,14 @@ private struct PPMarketplaceScrollStabilityController: UIViewRepresentable {
                 }
                 self.bind(to: scrollView)
 
-                // If this is a major section change, reset scroll to top once
+                // Reset to the top once per major section revision
                 // and clear any retained context offset.
                 if case .sectionChange = contentTransitionIntent {
+                    self.restorationToken &+= 1
                     self.unlockScrollViewIfNeeded()
                     self.capture = nil
                     self.wasReplacingContext = false
+                    guard self.lastHandledSectionChangeRevision != contentRevision else { return }
                     self.lastHandledSectionChangeRevision = contentRevision
                     let minimumY = -scrollView.adjustedContentInset.top
                     if abs(scrollView.contentOffset.y - minimumY) > 0.5 {
@@ -846,11 +847,9 @@ private struct PPMarketplaceScrollStabilityController: UIViewRepresentable {
                         )
                     } else {
                         self.unlockScrollViewIfNeeded()
-                        self.clampScrollOffset(in: scrollView)
                     }
                     self.wasReplacingContext = false
                 }
-                self.lastContentRevision = contentRevision
                 self.clampScrollOffset(in: scrollView)
             }
         }
@@ -868,16 +867,17 @@ private struct PPMarketplaceScrollStabilityController: UIViewRepresentable {
 
         private func bind(to scrollView: UIScrollView) {
             guard self.scrollView !== scrollView else { return }
+            restorationToken &+= 1
             unlockScrollViewIfNeeded()
             contentSizeObservation?.invalidate()
             self.scrollView = scrollView
             capture = nil
             wasReplacingContext = false
-            lastContentRevision = nil
             lastHandledSectionChangeRevision = nil
             contentSizeObservation = scrollView.observe(\.contentSize, options: [.new]) { [weak self] sv, _ in
-                DispatchQueue.main.async {
-                    self?.clampScrollOffset(in: sv)
+                DispatchQueue.main.async { [weak self, weak sv] in
+                    guard let self, let sv, !self.isDismantled, self.scrollView === sv else { return }
+                    self.clampScrollOffset(in: sv)
                 }
             }
         }
@@ -919,6 +919,7 @@ private struct PPMarketplaceScrollStabilityController: UIViewRepresentable {
                 guard let self,
                       !self.isDismantled,
                       let scrollView,
+                      self.scrollView === scrollView,
                       self.restorationToken == token else {
                     return
                 }
@@ -1012,7 +1013,7 @@ private struct PPMarketplaceContent: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.scenePhase) private var scenePhase
     @State private var pinterestPartition = PPMarketplacePinterestPartition()
-    @State private var cellRevealLedger = PPMarketplaceCellRevealLedger()
+    let cellRevealLedger: PPMarketplaceCellRevealLedger
     @State private var stageArrivalOffset: CGSize = .zero
     @State private var stageArrivalScale: CGFloat = 1.0
     @State private var stageArrivalOpacity: Double = 1.0
@@ -1408,6 +1409,7 @@ private struct PPMarketplaceContent: View {
             VStack(alignment: .leading, spacing: PPSpace.base) {
                 PPMarketplaceFocusCarousel(
                     records: store.records,
+                    revision: store.recordsRevision,
                     bridge: store.bridge,
                     loadMore: { store.prefetchMarketplaceImages(after: $0, targetSize: thumbnailSize) }
                 )
@@ -1467,6 +1469,7 @@ private struct PPMarketplaceContent: View {
             ?? store.currentSection.rawValue
         let columns = pinterestPartition.columns(
             records: store.records,
+            revision: store.recordsRevision,
             count: pinterestColumnCount,
             width: columnWidth,
             context: "\(partitionSectionRawValue)|\(pinterestContentSizeCategory.rawValue)|\(Language.currentLanguageCode() ?? "en")",
@@ -1543,6 +1546,8 @@ private struct PPMarketplaceContent: View {
 @available(iOS 15.0, *)
 @MainActor
 final class PPMarketplaceCellRevealLedger {
+    // Read on mount, never publish a view-tree update for a pan.
+    var scrollActive = false
     private var activeWaveID: Int = -1
     private var revealedIDs: Set<String> = []
 
@@ -1555,6 +1560,10 @@ final class PPMarketplaceCellRevealLedger {
     func hasRevealed(_ id: String, in waveID: Int) -> Bool {
         prepare(for: waveID)
         return revealedIDs.contains(id)
+    }
+
+    func startsVisible(_ id: String, in waveID: Int) -> Bool {
+        scrollActive || hasRevealed(id, in: waveID)
     }
 
     func markRevealed(_ id: String, in waveID: Int) {
@@ -1579,6 +1588,7 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.scenePhase) private var scenePhase
 
+    private static let entranceLimit = 8
     @State private var isRevealed: Bool
     @State private var revealGeneration: Int = 0
 
@@ -1600,37 +1610,33 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
         self.isRightToLeft = isRightToLeft
         self.initialLeadIn = max(0, initialLeadIn)
         self.ledger = ledger
-        _isRevealed = State(initialValue: ledger.hasRevealed(recordID, in: waveID))
+        // A scroll-created card should use its cached pixels on the first frame.
+        _isRevealed = State(initialValue: ordinal >= Self.entranceLimit || ledger.startsVisible(recordID, in: waveID))
     }
 
     func body(content: Content) -> some View {
-        let resolved = cellMotionIsDisabled || isRevealed
+        let resolved = !isViewportWaveCard || isRevealed || ledger.scrollActive || cellMotionIsDisabled
         content
             .opacity(resolved ? 1 : 0)
             .scaleEffect(resolved ? 1 : stagedScale, anchor: .top)
             .offset(resolved ? .zero : stagedOffset)
-            .animation(cellMotionIsDisabled ? nil : entranceAnimation, value: isRevealed)
+            .animation(!isViewportWaveCard || ledger.scrollActive || cellMotionIsDisabled ? nil : entranceAnimation, value: isRevealed)
             .onAppear {
                 triggerReveal(forceReplay: false)
             }
             .onChange(of: waveID) { _ in
-                if ordinal < 8 {
-                    triggerReveal(forceReplay: true)
-                } else {
-                    ledger.markRevealed(recordID, in: waveID)
-                    isRevealed = true
-                }
+                triggerReveal(forceReplay: true)
             }
             .onChange(of: cellMotionIsDisabled) { disabled in
-                if disabled {
+                if disabled && isViewportWaveCard {
                     revealGeneration &+= 1
                     ledger.markRevealed(recordID, in: waveID)
                     isRevealed = true
                 }
             }
             .onDisappear {
-                revealGeneration &+= 1
                 if !isRevealed {
+                    revealGeneration &+= 1
                     isRevealed = true
                 }
             }
@@ -1641,13 +1647,10 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
     }
 
     private var isViewportWaveCard: Bool {
-        ordinal < 8
+        ordinal < Self.entranceLimit
     }
 
     private var stagedOffset: CGSize {
-        guard isViewportWaveCard else {
-            return CGSize(width: 0, height: 12)
-        }
         switch intent {
         case .sectionChange(let direction):
             let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
@@ -1668,7 +1671,6 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
     }
 
     private var stagedScale: CGFloat {
-        guard isViewportWaveCard else { return 0.982 }
         switch intent {
         case .sectionChange(_):
             return 0.956
@@ -1682,7 +1684,6 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
     }
 
     private var staggerDelay: Double {
-        guard isViewportWaveCard else { return 0 }
         let base: Double
         if columnCount > 1 {
             let row = ordinal / columnCount
@@ -1700,9 +1701,6 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
     }
 
     private var entranceAnimation: Animation {
-        guard isViewportWaveCard else {
-            return .spring(response: 0.32, dampingFraction: 0.88)
-        }
         let spring: Animation
         switch intent {
         case .sectionChange(_):
@@ -1718,19 +1716,24 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
     }
 
     private func triggerReveal(forceReplay: Bool) {
-        if cellMotionIsDisabled {
-            revealGeneration &+= 1
-            ledger.markRevealed(recordID, in: waveID)
-            isRevealed = true
+        guard isViewportWaveCard else {
+            if !isRevealed {
+                revealGeneration &+= 1
+                isRevealed = true
+            }
             return
         }
-
-        if !forceReplay && isRevealed {
-            ledger.markRevealed(recordID, in: waveID)
-            return
-        }
-
         ledger.markRevealed(recordID, in: waveID)
+        if !forceReplay && isRevealed { return }
+        if ledger.scrollActive || cellMotionIsDisabled {
+            guard !isRevealed else { return }
+            revealGeneration &+= 1
+            var settled = Transaction()
+            settled.disablesAnimations = true
+            withTransaction(settled) { isRevealed = true }
+            return
+        }
+
         revealGeneration &+= 1
         let token = revealGeneration
 
@@ -1792,30 +1795,27 @@ private final class PPMarketplacePinterestPartition {
     private var geometryKey = ""
     private var recordIDs: [String] = []
     private var assignments: [String: Int] = [:]
-    private var recordObjects: [ObjectIdentifier] = []
+    private var cachedRevision: UUID?
     private var cachedColumns: [[PPMarketplacePinterestItem]] = []
 
     func columns(
         records: [PPMarketplaceItemRecord],
+        revision: UUID,
         count: Int,
         width: CGFloat,
         context: String,
         height: (PPMarketplaceItemRecord) -> CGFloat
     ) -> [[PPMarketplacePinterestItem]] {
         let key = "\(count)|\(width)|\(context)"
+        if geometryKey == key, cachedRevision == revision { return cachedColumns }
         let incomingIDs = records.map(\.id)
-        let incomingObjects = records.map { ObjectIdentifier($0.viewModel) }
-        if geometryKey == key, recordIDs == incomingIDs, recordObjects == incomingObjects {
-            return cachedColumns
-        }
-        let extendsCurrentRecords = incomingIDs.count >= recordIDs.count &&
-            Array(incomingIDs.prefix(recordIDs.count)) == recordIDs
+        let extendsCurrentRecords = incomingIDs.starts(with: recordIDs)
         if geometryKey != key || !extendsCurrentRecords {
             assignments.removeAll(keepingCapacity: true)
         }
         geometryKey = key
         recordIDs = incomingIDs
-        recordObjects = incomingObjects
+        cachedRevision = revision
 
         var columns = Array(repeating: [PPMarketplacePinterestItem](), count: count)
         var heights = Array(repeating: CGFloat.zero, count: count)

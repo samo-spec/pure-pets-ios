@@ -71,7 +71,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)uploadAccessory:(PetAccessory *)accessory
            imageObjects:(NSArray<UIImage *> *)images
              completion:(void (^)(NSError * _Nullable error))completion;
-- (PetAccessory *)getAccessoryID:(NSString *)accessID;
+- (nullable PetAccessory *)getAccessoryID:(NSString *)accessID;
+- (nullable PetAccessory *)cachedAccessoryForID:(NSString *)accessID;
 - (void)cacheAccessory:(PetAccessory *)accessory;
 - (void)loadAllAccessories:(void (^)(NSArray<PetAccessory *> *accessories))updateBlock;
 ////////

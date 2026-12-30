@@ -299,40 +299,39 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
 
     dispatch_group_t group = dispatch_group_create();
     NSMutableDictionary<NSString *, ServiceModel *> *uniqueMap = [NSMutableDictionary dictionary];
-    NSLock *lock = [[NSLock alloc] init];
+    // Keep all four query results in callback order without decoding
+    // under a lock or blocking the main queue.
+    dispatch_queue_t worker = dispatch_queue_create("com.purepets.services.discovery",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     __block NSError *lastError = nil;
 
     for (FIRQuery *query in queries) {
         dispatch_group_enter(group);
         [query getDocumentsWithCompletion:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
-            if (error) {
-                [lock lock];
-                lastError = error;
-                [lock unlock];
-            } else if (snapshot) {
-                [lock lock];
-                for (FIRDocumentSnapshot *doc in snapshot.documents) {
-                    if (!uniqueMap[doc.documentID]) {
-                        ServiceModel *model = [[ServiceModel alloc] initWithDictionary:doc.data documentID:doc.documentID];
-                        if (model && model.isLive) {
-                            uniqueMap[doc.documentID] = model;
+            dispatch_async(worker, ^{
+                if (error) {
+                    lastError = error;
+                } else if (snapshot) {
+                    for (FIRDocumentSnapshot *doc in snapshot.documents) {
+                        if (!uniqueMap[doc.documentID]) {
+                            ServiceModel *model = [[ServiceModel alloc] initWithDictionary:doc.data documentID:doc.documentID];
+                            if (model && model.isLive) {
+                                uniqueMap[doc.documentID] = model;
+                            }
                         }
                     }
                 }
-                [lock unlock];
-            }
-            dispatch_group_leave(group);
+                dispatch_group_leave(group);
+            });
         }];
     }
 
-    dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_BACKGROUND, 0), ^{
-        [lock lock];
+    dispatch_group_notify(group, worker, ^{
         NSArray<ServiceModel *> *allModels = [uniqueMap.allValues sortedArrayUsingComparator:^NSComparisonResult(ServiceModel *a, ServiceModel *b) {
             NSDate *dateA = a.updatedAt ?: a.createdAt ?: a.timestamp ?: a.availableDate ?: [NSDate distantPast];
             NSDate *dateB = b.updatedAt ?: b.createdAt ?: b.timestamp ?: b.availableDate ?: [NSDate distantPast];
             return [dateB compare:dateA];
         }];
-        [lock unlock];
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) {

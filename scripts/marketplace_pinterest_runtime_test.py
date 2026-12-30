@@ -16,16 +16,17 @@ checks=r'''
 let partition = PPMarketplacePinterestPartition()
 let rows = (0..<250).map { PPMarketplaceItemRecord(id: String($0), viewModel: TestModel()) }
 var calls = 0
-func pack(_ records: [PPMarketplaceItemRecord], width: CGFloat = 170, context: String = "all", count: Int = 2) -> [[PPMarketplacePinterestItem]] {
-    partition.columns(records: records, count: count, width: width, context: context) { record in
+let firstRevision = UUID()
+func pack(_ records: [PPMarketplaceItemRecord], revision: UUID = UUID(), width: CGFloat = 170, context: String = "all", count: Int = 2) -> [[PPMarketplacePinterestItem]] {
+    partition.columns(records: records, revision: revision, count: count, width: width, context: context) { record in
         calls += 1
         return 280 + CGFloat(Int(record.id)! % 4) * 25
     }
 }
 func ids(_ result: [[PPMarketplacePinterestItem]]) -> [[String]] { result.map { $0.map(\.id) } }
-let first = pack(rows)
+let first = pack(rows, revision: firstRevision)
 precondition(calls == 250)
-for _ in 0..<500 { precondition(ids(pack(rows)) == ids(first)) }
+for _ in 0..<500 { precondition(ids(pack(rows, revision: firstRevision)) == ids(first)) }
 precondition(calls == 250, "unchanged feed must not measure/repack cards")
 let extended = rows + [PPMarketplaceItemRecord(id:"250", viewModel:TestModel())]
 let appended = pack(extended)
@@ -37,7 +38,13 @@ let replaced = pack(updated)
 precondition(replaced.flatMap{$0}.first{$0.id=="0"}!.record.viewModel === updated[0].viewModel)
 let filtered = pack(Array(updated.reversed()), context:"filtered")
 precondition(Set(filtered.flatMap{$0}.map(\.id)).count == 251)
-let resized = pack(updated, width:220, count:3)
+let resized = pack(updated, revision: firstRevision, width:220, count:3)
+let beforeWidthChange = calls
+_ = pack(updated, revision: firstRevision, width:260, count:3)
+precondition(calls == beforeWidthChange + updated.count)
+let beforeLocaleChange = calls
+_ = pack(updated, revision: firstRevision, width:260, context:"ar", count:3)
+precondition(calls == beforeLocaleChange + updated.count)
 precondition(resized.count == 3)
 precondition(resized.flatMap{$0}.count == 251)
 precondition(pack([], context:"empty").allSatisfy{$0.isEmpty})

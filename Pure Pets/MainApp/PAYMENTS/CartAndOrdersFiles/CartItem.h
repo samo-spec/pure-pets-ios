@@ -24,6 +24,8 @@ typedef NS_ENUM(NSInteger, OrderStatus)
 
 @property (nonatomic, strong) NSString *itemID;
 @property (nonatomic, strong) NSString *name;
+@property (nonatomic, copy, nullable) NSString *nameAr;
+@property (nonatomic, copy, nullable) NSString *nameEn;
 @property (nonatomic, assign) NSInteger quantity;
 @property (nonatomic, assign) NSInteger stockQuantity; // NSNotFound when unknown
 /// The effective (charged) unit price — always use this for calculations.
@@ -72,6 +74,8 @@ typedef NS_ENUM(NSInteger, OrderStatus)
 - (NSDictionary *)firestoreDictionary;
 - (instancetype)initWithAccessory:(PetAccessory *)accessory quantity:(NSInteger)qty;
 - (instancetype)initWithDictionary:(NSDictionary *)dict;
+- (NSString *)localizedOptionsSummary;
+- (NSString *)localizedSizeText;
 // In your header file (.h)
 + (NSString *)stringFromOrderStatus:(OrderStatus)status;
 

@@ -137,6 +137,7 @@ static NSString *PPMarketplaceTrimmedString(id value)
 @property (nonatomic, strong) NSMutableSet<NSString *> *providerIdentityFetchesInFlight;
 @property (nonatomic, strong) NSMutableOrderedSet<NSString *> *pendingProviderIdentityIDs;
 @property (nonatomic, strong) NSMutableSet<NSString *> *hydratedProviderIDs;
+@property (nonatomic, copy, nullable) NSSet<NSString *> *activeProviderIdentityIDs;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) NSTimeInterval lastOpenItemTime;
 @property (nonatomic, copy, nullable) NSString *lastOpenItemId;
@@ -205,6 +206,8 @@ static NSString *PPMarketplaceTrimmedString(id value)
         } else if (self.itemsDidChange) {
             self.itemsDidChange();
         }
+        [self hydrateProviderIdentitiesForItems:self.viewModel.items
+                                        section:self.viewModel.currentSection];
     };
     self.viewModel.onError = ^(NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
@@ -1423,10 +1426,16 @@ static NSString *PPMarketplaceTrimmedString(id value)
         }
         [self.providerIdentityFetchesInFlight removeObject:providerID];
         [self.hydratedProviderIDs addObject:providerID];
+        NSDictionary *previousIdentity = self.providerIdentityCache[providerID] ?: @{};
         [self pp_storeProviderIdentityForID:providerID
                                      title:resolvedTitle
                                   photoURL:resolvedPhotoURL];
-        if (self.providerIdentitiesDidChange) {
+        // Keep late results cached, but avoid a full catalog recount for a
+        // departed provider, an unchanged profile or a failed lookup.
+        NSDictionary *identity = self.providerIdentityCache[providerID] ?: @{};
+        if (self.providerIdentitiesDidChange &&
+            [self.activeProviderIdentityIDs containsObject:providerID] &&
+            ![previousIdentity isEqualToDictionary:identity]) {
             self.providerIdentitiesDidChange();
         }
         [self pp_drainProviderIdentityQueue];
@@ -1448,6 +1457,14 @@ static NSString *PPMarketplaceTrimmedString(id value)
                                    section:(PPDataSection)section
 {
     if (![self sectionSupportsProviderFilter:section]) {
+        self.activeProviderIdentityIDs = nil;
+        [self.pendingProviderIdentityIDs removeAllObjects];
+        return;
+    }
+    // Keep active IDs until the next committed catalogue. Stop starting
+    // old lookups, but let outstanding results reach the retained shop list.
+    // The store rejects them while replacing the browsing context.
+    if (self.viewModel.isLoading && items.count == 0) {
         [self.pendingProviderIdentityIDs removeAllObjects];
         return;
     }
@@ -1458,6 +1475,7 @@ static NSString *PPMarketplaceTrimmedString(id value)
             [providerIDs addObject:providerID];
         }
     }
+    self.activeProviderIdentityIDs = providerIDs.set;
     [self.pendingProviderIdentityIDs removeAllObjects];
     for (NSString *providerID in providerIDs) {
         if (![self.hydratedProviderIDs containsObject:providerID] &&

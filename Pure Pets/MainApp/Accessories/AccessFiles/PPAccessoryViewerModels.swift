@@ -83,6 +83,68 @@ enum PPAccessoryViewerL10n {
         PPAccessoryViewerLegacyBridge.isRTL() ? "، " : ", "
     }
 
+    static func containsArabicScript(_ value: String) -> Bool {
+        for scalar in value.unicodeScalars {
+            let v = scalar.value
+            if (0x0600...0x06FF).contains(v) ||
+                (0x0750...0x077F).contains(v) ||
+                (0x08A0...0x08FF).contains(v) ||
+                (0xFB50...0xFDFF).contains(v) ||
+                (0xFE70...0xFEFF).contains(v) {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func containsLatinLetters(_ value: String) -> Bool {
+        for scalar in value.unicodeScalars {
+            let v = scalar.value
+            if (65...90).contains(v) || (97...122).contains(v) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Universal measurement/size codes (e.g. "XS", "XL", "250g", "2 kg", "500ml")
+    /// remain valid in both locales, whereas prose words must match the active language.
+    static func isUniversalCodeOrMeasurement(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !containsArabicScript(trimmed) else { return false }
+        if !containsLatinLetters(trimmed) { return true }
+        let upper = trimmed.uppercased()
+        let sizes: Set<String> = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "2XL", "3XL", "4XL"]
+        if sizes.contains(upper) { return true }
+        let hasDigit = trimmed.unicodeScalars.contains { CharacterSet.decimalDigits.contains($0) }
+        return hasDigit && trimmed.count <= 16
+    }
+
+    static func strictlyLocalized(ar: String, en: String, canonical: String = "", fallback: String = "") -> String {
+        let isRTL = PPAccessoryViewerLegacyBridge.isRTL()
+        let cleanAr = ar.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanEn = en.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCanonical = canonical.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if isRTL {
+            if !cleanAr.isEmpty && (containsArabicScript(cleanAr) || isUniversalCodeOrMeasurement(cleanAr)) {
+                return cleanAr
+            }
+            if !cleanCanonical.isEmpty && (containsArabicScript(cleanCanonical) || isUniversalCodeOrMeasurement(cleanCanonical)) {
+                return cleanCanonical
+            }
+            return fallback
+        } else {
+            if !cleanEn.isEmpty && !containsArabicScript(cleanEn) {
+                return cleanEn
+            }
+            if !cleanCanonical.isEmpty && !containsArabicScript(cleanCanonical) {
+                return cleanCanonical
+            }
+            return fallback
+        }
+    }
+
     static func decimal(_ value: Double) -> String {
         let formatter = PPAccessoryViewerLegacyBridge.isRTL()
             ? arabicDecimalFormatter
@@ -769,12 +831,12 @@ struct PPAccessoryViewerOptionValue: Identifiable, Equatable {
     }
 
     var localizedName: String {
-        let isRTL = PPAccessoryViewerLegacyBridge.isRTL()
-        let preferred = isRTL ? nameAr : nameEn
-        let fallback = isRTL ? nameEn : nameAr
-        if !preferred.isEmpty { return preferred }
-        if !fallback.isEmpty { return fallback }
-        return canonicalValue.isEmpty ? id : canonicalValue
+        PPAccessoryViewerL10n.strictlyLocalized(
+            ar: nameAr,
+            en: nameEn,
+            canonical: canonicalValue,
+            fallback: PPAccessoryViewerL10n.isUniversalCodeOrMeasurement(id) ? id.uppercased() : ""
+        )
     }
 
     var accessibilityName: String {
@@ -910,12 +972,21 @@ struct PPAccessoryViewerOptionDefinition: Identifiable, Equatable {
     }
 
     var localizedName: String {
-        let isRTL = PPAccessoryViewerLegacyBridge.isRTL()
-        let preferred = isRTL ? nameAr : nameEn
-        let fallback = isRTL ? nameEn : nameAr
-        if !preferred.isEmpty { return preferred }
-        if !fallback.isEmpty { return fallback }
-        return key.isEmpty ? id : key
+        let keyLower = (key.isEmpty ? id : key).lowercased()
+        let fallbackTitle: String = {
+            switch keyLower {
+            case "color", "colour": return PPAccessoryViewerL10n.text("Color")
+            case "size": return PPAccessoryViewerL10n.text("Size")
+            case "weight": return PPAccessoryViewerL10n.text("accessory_view_weight_label")
+            default: return PPAccessoryViewerL10n.text("accessory_view_options_title")
+            }
+        }()
+        return PPAccessoryViewerL10n.strictlyLocalized(
+            ar: nameAr,
+            en: nameEn,
+            canonical: "",
+            fallback: fallbackTitle
+        )
     }
 
     var isColor: Bool {
@@ -980,7 +1051,11 @@ enum PPAccessoryVariantConfigurationState: Equatable {
 struct PPAccessoryViewerVariant: Identifiable, Equatable {
     let id: String
     let productId: String
-    let name: String
+    let nameAr: String
+    let nameEn: String
+    var name: String {
+        PPAccessoryViewerL10n.strictlyLocalized(ar: nameAr, en: nameEn)
+    }
     let hex: String
     let sortOrder: Int
     let isDefault: Bool
@@ -1032,16 +1107,15 @@ struct PPAccessoryViewerVariant: Identifiable, Equatable {
         // across every axis and remains stable when display metadata changes.
         self.id = productId
 
-        // Arabic is the product's primary language, English the secondary.
-        let nameAr = (color["nameAr"] as? String)?.trimmingCharacters(
+        // Preserve both Arabic and English variant names so UI never mixes languages.
+        let parsedAr = (color["nameAr"] as? String)?.trimmingCharacters(
             in: .whitespacesAndNewlines
         ) ?? ""
-        let nameEn = (color["nameEn"] as? String)?.trimmingCharacters(
+        let parsedEn = (color["nameEn"] as? String)?.trimmingCharacters(
             in: .whitespacesAndNewlines
         ) ?? ""
-        let preferred = PPAccessoryViewerLegacyBridge.isRTL() ? nameAr : nameEn
-        let fallback = PPAccessoryViewerLegacyBridge.isRTL() ? nameEn : nameAr
-        self.name = !preferred.isEmpty ? preferred : fallback
+        self.nameAr = parsedAr
+        self.nameEn = parsedEn
 
         self.hex = (color["hex"] as? String)?.trimmingCharacters(
             in: .whitespacesAndNewlines

@@ -1029,8 +1029,8 @@ private struct MessagingEditSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Button(localized("chat.cancel"), action: close)
-                    .foregroundStyle(.secondary)
+                PPSheetBackButton(action: close)
+                    .accessibilityLabel(localized("chat.cancel"))
                     .disabled(saving)
                 Spacer(minLength: 0)
                 if saving {

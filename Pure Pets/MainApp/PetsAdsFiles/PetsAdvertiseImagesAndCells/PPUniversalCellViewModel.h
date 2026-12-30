@@ -61,6 +61,7 @@ NS_ASSUME_NONNULL_BEGIN
                 ppDataSection:(PPDataSection)ppDataSection;
 - (instancetype)initSkeleton;
 - (instancetype)initSkeletonForDataSection:(PPDataSection)section;
+- (void)refreshLocalizedContent;
 
 @end
 

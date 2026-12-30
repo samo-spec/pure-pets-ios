@@ -9,6 +9,7 @@
 #import "PPSelectOptionViewController.h"
 #import "Styling.h"
 #import "Language.h"
+#import "PPAuthScaffoldView.h"
 #import "PPOptionCell.h"
 #import <QuartzCore/QuartzCore.h>
 #import "OptionModel.h"
@@ -668,8 +669,9 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
     grabber.hidden = shouldHideCustomGrabber;
     [container addSubview:grabber];
 
-    // 2. Circular glass close button
-    UIButton *closeBtn = [self pp_ButtonWithSystemName:@"xmark" action:@selector(pp_dismissAction)];
+    // 2. Leading sheet dismissal
+    UIButton *closeBtn = [PPAuthScaffoldView navigationBackButton];
+    [closeBtn addTarget:self action:@selector(pp_dismissAction) forControlEvents:UIControlEventTouchUpInside];
     [container addSubview:closeBtn];
 
     // 3. Optional task symbol. The calling flow owns the semantic name, so the
@@ -737,9 +739,7 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
     if (shouldHideCustomGrabber) {
         [constraints addObjectsFromArray:@[
             [closeBtn.topAnchor constraintEqualToAnchor:container.topAnchor constant:14.0],
-            [closeBtn.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-sideInset],
-            [closeBtn.widthAnchor constraintEqualToConstant:32.0],
-            [closeBtn.heightAnchor constraintEqualToConstant:32.0]
+            [closeBtn.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:sideInset]
         ]];
     } else {
         [constraints addObjectsFromArray:@[
@@ -749,9 +749,7 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
             [grabber.heightAnchor constraintEqualToConstant:5.0],
 
             [closeBtn.topAnchor constraintEqualToAnchor:grabber.bottomAnchor constant:12.0],
-            [closeBtn.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-sideInset],
-            [closeBtn.widthAnchor constraintEqualToConstant:32.0],
-            [closeBtn.heightAnchor constraintEqualToConstant:32.0]
+            [closeBtn.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:sideInset]
         ]];
     }
 

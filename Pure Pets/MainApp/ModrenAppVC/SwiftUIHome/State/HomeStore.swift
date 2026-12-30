@@ -258,6 +258,7 @@ final class HomeStore: ObservableObject {
     private var promotionRotationGeneration = 0
     private var initialMainKindID: Int?
     private var orderResolutionGeneration = 0
+    private var resolvingOrder: (owner: String, ids: [String])?
     private var started = false
     private static let visibilityRefreshInterval: TimeInterval = 60
     private var lastAcceptedRefresh: TimeInterval?
@@ -338,8 +339,13 @@ final class HomeStore: ObservableObject {
         initial.bottomContentClearance = router.bottomContentClearance()
         self.committedState = initial
 
-        resolvedRepository.onEvent = { [weak self] event in
-            self?.handle(event)
+        resolvedRepository.onRefreshAccepted = { [weak self] in
+            // Includes notification-driven refreshes initiated inside the bridge.
+            self?.lastAcceptedRefresh = ProcessInfo.processInfo.systemUptime
+            self?.invalidateSettledShelves()
+        }
+        resolvedRepository.onEvents = { [weak self] events in
+            self?.handleBridgeEvents(events)
         }
         installObservers()
         rebuildState()
@@ -366,7 +372,6 @@ final class HomeStore: ObservableObject {
         started = true
         state.phase = state.config.cameFromCache ? .warmLoading : .coldLoading
         repository.start()
-        lastAcceptedRefresh = ProcessInfo.processInfo.systemUptime
         restartHeroRotation()
         restartPromotionRotation()
     }
@@ -417,7 +422,7 @@ final class HomeStore: ObservableObject {
         guard !refreshCompletionPending else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if let lastAcceptedRefresh, now - lastAcceptedRefresh < Self.visibilityRefreshInterval { return }
-        if repository.refresh() { lastAcceptedRefresh = now }
+        repository.refresh()
     }
 
     func setReduceMotion(_ enabled: Bool) {
@@ -561,6 +566,7 @@ final class HomeStore: ObservableObject {
 
     func handleReselection() {
         scrollToTopGeneration += 1
+        guard !refreshCompletionPending else { return }
         repository.refresh()
     }
 
@@ -1325,6 +1331,22 @@ final class HomeStore: ObservableObject {
         !promotions.isEmpty
     }
 
+    private func handleBridgeEvents(_ events: [HomeRepositoryEvent]) {
+        // Initial configuration and guest resets can deliver multiple urgent
+        // callbacks together. Publish their final state in the same main turn.
+        // Public-only bursts still go through the existing scroll deferral.
+        if events.count > 1, events.contains(where: { event in
+            switch event {
+            case .orders, .petProfiles, .petReminders, .homeConfig: return true
+            default: return false
+            }
+        }) {
+            flushPublicEvents(including: events)
+        } else {
+            for event in events { handle(event) }
+        }
+    }
+
     private func handle(_ event: HomeRepositoryEvent) {
         // Only public catalog events are staged across an active fling. Account,
         // location, connectivity and error events keep their original delivery order.
@@ -1382,11 +1404,15 @@ final class HomeStore: ObservableObject {
     }
 
     private func handleBatch(_ events: [HomeRepositoryEvent], scopedSources: Set<Int> = []) {
-        withStateBatch { applyEventBatch(events, scopedSources: scopedSources) }
+        let currentUID = Auth.auth().currentUser?.uid
+        let eligible = events.filter { $0.belongs(to: currentUID) }
+        guard !eligible.isEmpty || !scopedSources.isEmpty else { return }
+        withStateBatch { applyEventBatch(eligible, scopedSources: scopedSources) }
     }
 
     private func applyEventBatch(_ events: [HomeRepositoryEvent], scopedSources: Set<Int> = []) {
-        let sources = Set(events.compactMap { sourceRawValue(for: $0) }).union(scopedSources)
+        let globalSources = Set(events.compactMap { sourceRawValue(for: $0) })
+        let sources = globalSources.union(scopedSources)
         let affected = sources.reduce(into: Set<Int>()) { result, source in
             result.formUnion(sectionIDsAffected(by: source))
         }
@@ -1430,7 +1456,13 @@ final class HomeStore: ObservableObject {
         for source in sources.sorted() {
             let changed = remaining.intersection(sectionIDsAffected(by: source))
             remaining.subtract(changed)
-            publishOrQueueSectionReloads(for: source, changedSectionIDs: changed)
+            // A category response cannot complete the independent global read.
+            // Global-first responses are released by waitingForScopedRefresh.
+            if globalSources.contains(source) {
+                publishOrQueueSectionReloads(for: source, changedSectionIDs: changed)
+            } else {
+                queueOrPublishSectionDataReload(changed)
+            }
         }
         queueOrPublishSectionDataReload(remaining)
     }
@@ -1440,7 +1472,7 @@ final class HomeStore: ObservableObject {
         case let .mainKinds(models):
             mainKinds = models
             markLoaded(PPHomeBridgeSource.mainKinds.rawValue)
-        case let .promotions(models):
+        case let .promotions(models, _):
             promotions = models
             markLoaded(PPHomeBridgeSource.promotions.rawValue)
         case let .accessories(models):
@@ -1463,13 +1495,13 @@ final class HomeStore: ObservableObject {
         case let .services(models):
             services = models
             markLoaded(PPHomeBridgeSource.services.rawValue)
-        case let .petProfiles(models):
+        case let .petProfiles(models, _):
             petProfiles = models
             markLoaded(PPHomeBridgeSource.petProfiles.rawValue)
-        case let .petReminders(models):
+        case let .petReminders(models, _):
             petReminders = models
             markLoaded(PPHomeBridgeSource.petReminders.rawValue)
-        case let .orders(models):
+        case let .orders(models, _):
             companionOrderOwnerUID = nil
             recentOrders = models
             markLoaded(PPHomeBridgeSource.orders.rawValue)
@@ -1525,13 +1557,22 @@ final class HomeStore: ObservableObject {
 
     }
 
+    private func invalidateSettledShelves() {
+        // Invalidate once at the start of the accepted generation. A fast
+        // shelf must survive a slower global response from the same refresh.
+        for source in Self.categoryShelfSources {
+            scopedShelves.invalidateSettled(source: source.rawValue)
+        }
+    }
+
     private func markLoaded(_ source: Int) {
         loadedSources.insert(source)
-        scopedShelves.invalidateSettled(source: source)
         sourceErrors.removeValue(forKey: source)
     }
 
     private func beginTrackedRefresh() -> Int? {
+        // Deliver callbacks already received before assigning the new generation.
+        repository.drainPendingEvents()
         flushPublicEvents()
         refreshRequestGeneration += 1
         let generation = refreshRequestGeneration
@@ -1570,7 +1611,6 @@ final class HomeStore: ObservableObject {
             return nil
         }
 
-        lastAcceptedRefresh = ProcessInfo.processInfo.systemUptime
         refreshTimeoutTask?.cancel()
         refreshTimeoutTask = Task { [weak self] in
             try? await Task<Never, Never>.sleep(
@@ -1923,10 +1963,15 @@ final class HomeStore: ObservableObject {
     }
 
     private func resolveBuyAgain() {
-        orderResolutionGeneration += 1
-        let generation = orderResolutionGeneration
         let ownerUID = Auth.auth().currentUser?.uid
         let itemIDs = HomeModelAdapter.orderItemIDs(from: recentOrders, limit: 8)
+        // Orders and catalog callbacks can request the same products in one
+        // refresh. Share only unfinished work for this owner and ordered list.
+        if let pending = resolvingOrder, pending.owner == ownerUID, pending.ids == itemIDs,
+           UserManager.shared().isUserLoggedIn() { return }
+        orderResolutionGeneration += 1
+        let generation = orderResolutionGeneration
+        resolvingOrder = nil
         let affectedSectionIDs: Set<Int> = [
             HomeLegacySectionID.buyAgain.rawValue,
             HomeLegacySectionID.hero.rawValue,
@@ -1945,9 +1990,11 @@ final class HomeStore: ObservableObject {
             ))
             return
         }
+        resolvingOrder = (ownerUID, itemIDs)
         repository.resolveAccessories(ids: itemIDs) { [weak self] resolved in
-            guard let self, generation == self.orderResolutionGeneration,
-                  UserManager.shared().isUserLoggedIn(),
+            guard let self, generation == self.orderResolutionGeneration else { return }
+            self.resolvingOrder = nil
+            guard UserManager.shared().isUserLoggedIn(),
                   ownerUID == Auth.auth().currentUser?.uid else {
                 return
             }
@@ -2046,6 +2093,7 @@ final class HomeStore: ObservableObject {
         defer { os_signpost(.end, log: Self.refreshLog, name: "home.presentation.rebuild", signpostID: signpostID) }
         let previousHeroIDs = state.heroPages.map(\.id)
         let previousPromotionIDs = state.promotionPages.map(\.id)
+        let wasLoggedIn = state.isUserLoggedIn
         state.isUserLoggedIn = UserManager.shared().isUserLoggedIn()
         if !state.isUserLoggedIn {
             // A guest rebuild must never briefly publish the previous account's
@@ -2056,9 +2104,15 @@ final class HomeStore: ObservableObject {
             buyAgainAccessories.removeAll()
             companionOrderOwnerUID = nil
             orderResolutionGeneration += 1
-            cardViewModelCache.removeAll(keepingCapacity: true)
-            productFactsCache.removeAll(keepingCapacity: true)
-            UserDefaults.standard.removeObject(forKey: Self.selectedPetKey)
+            resolvingOrder = nil
+            // Only crossing the account boundary invalidates guest-safe cards.
+            if wasLoggedIn {
+                cardViewModelCache.removeAll(keepingCapacity: true)
+                productFactsCache.removeAll(keepingCapacity: true)
+            }
+            if wasLoggedIn || UserDefaults.standard.object(forKey: Self.selectedPetKey) != nil {
+                UserDefaults.standard.removeObject(forKey: Self.selectedPetKey)
+            }
         }
         state.categories = HomeModelAdapter.categories(from: mainKinds)
         state.pets = HomeModelAdapter.pets(from: petProfiles)
@@ -2650,6 +2704,7 @@ final class HomeStore: ObservableObject {
         let isLoggedIn = state.isUserLoggedIn
         if cardViewModelCache.count > 512 {
             cardViewModelCache.removeAll(keepingCapacity: true)
+            productFactsCache.removeAll(keepingCapacity: true)
         }
         if productFactsCache.count > 512 {
             productFactsCache.removeAll(keepingCapacity: true)

@@ -270,7 +270,12 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     private let categoryApplyAction: (Int, Int) -> Void
 
     @Published private(set) var loadState: PPMarketplaceLoadState = .loading
-    @Published private(set) var records: [PPMarketplaceItemRecord] = []
+    // A unique snapshot survives unrelated view updates and changes on every
+    // assignment, including replacements that reuse the same product IDs.
+    private(set) var recordsRevision = UUID()
+    @Published private(set) var records: [PPMarketplaceItemRecord] = [] {
+        didSet { recordsRevision = UUID() }
+    }
     @Published private(set) var currentSection: PPDataSection
     @Published private(set) var currentMainKindTitle: String
     @Published private(set) var currentSubKindTitle: String
@@ -319,6 +324,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     private var scrollInteractionActive = false
     private var providerIdentityRefreshPending = false
     private var prefetchGeneration = 0
+    private var prefetchScope: String?
     private var providerIdentityRefreshScheduled = false
     private var quickFilterMenuSessionToken = 0
     private var quickFilterDismissWorkItem: DispatchWorkItem?
@@ -567,6 +573,11 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         guard !isReplacingContext, !bridge.isLoading,
               records.indices.contains(record.ordinal),
               records[record.ordinal].id == record.id else { return }
+        let scope = AppRemoteImagePipeline.bindingScope
+        if prefetchScope != scope {
+            cancelMarketplacePrefetch()
+            prefetchScope = scope
+        }
         let previousDirection = prefetchDirection
         let jump = lastPrefetchOrdinal.map { abs(record.ordinal - $0) > 8 } ?? false
         if let last = lastPrefetchOrdinal {
@@ -578,13 +589,26 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             lastPrefetchOrdinal = record.ordinal
         }
         let generation = prefetchGeneration
-        let offsets = (1...6).map { record.ordinal + $0 * prefetchDirection }
-        let candidates = offsets.compactMap { records.indices.contains($0) ? records[$0] : nil }
-        func key(for url: String) -> String { "\(url)|\(targetSize.width)|\(targetSize.height)" }
-        let desired = Set(candidates.compactMap { candidate in
-            candidate.viewModel.imageURL.flatMap { $0.isEmpty ? nil : key(for: $0) }
-        })
-        if previousDirection != prefetchDirection || jump {
+        let resetWindow = previousDirection != prefetchDirection || jump
+        guard resetWindow || prefetchTokens.count < 4 else { return }
+        let candidates = (1...6).compactMap { offset -> (url: String, size: CGSize, key: String)? in
+            let index = record.ordinal + offset * prefetchDirection
+            guard records.indices.contains(index) else { return nil }
+            let candidate = records[index]
+            guard let url = candidate.viewModel.imageURL, !url.isEmpty else { return nil }
+            let size: CGSize
+            if #available(iOS 16.0, *) {
+                size = targetSize
+            } else if candidate.viewModel.modelObject is ServiceModel, !candidate.viewModel.isOwner {
+                // This fallback uses service artwork from a different model.
+                return nil
+            } else {
+                size = PPMarketplaceCompatibilityCard.imageSize(for: layout)
+            }
+            return (url, size, "\(url)|\(size.width)|\(size.height)")
+        }
+        if resetWindow {
+            let desired = Set(candidates.map { $0.key })
             for stale in Array(imagePrefetchTasks.keys) where !desired.contains(stale) {
                 prefetchTokens.removeValue(forKey: stale)
                 imagePrefetchTasks.removeValue(forKey: stale)?.cancel()
@@ -594,13 +618,12 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         prefetchFailures = prefetchFailures.filter { now.timeIntervalSince($0.value) < 15 }
         for candidate in candidates {
             guard prefetchTokens.count < 4 else { break }
-            guard let url = candidate.viewModel.imageURL, !url.isEmpty else { continue }
-            let key = key(for: url)
+            let (url, size, key) = candidate
             guard !prefetchedImageKeys.contains(key), prefetchTokens[key] == nil,
                   prefetchFailures[key] == nil else { continue }
             let token = UUID()
             prefetchTokens[key] = token
-            if let task = AppRemoteImagePipeline.load(urlString: url, displaySize: targetSize, retryCount: 0, isPrefetch: true, completion: { [weak self] image in
+            if let task = AppRemoteImagePipeline.load(urlString: url, displaySize: size, retryCount: 0, isPrefetch: true, completion: { [weak self] image in
                 Task { @MainActor in
                     guard let self, self.prefetchGeneration == generation,
                           self.prefetchTokens[key] == token else { return }
@@ -1002,7 +1025,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             objectWillChange.send()
             group.selectedValue = value
             synchronizeMedicineFilters(in: draft, changedGroupID: groupID, newValue: value)
-            updateFilterPreview()
+            // Sort changes order only. A new result snapshot still refreshes the draft count.
+            if groupID != PPFilterIDSort { updateFilterPreview() }
         }
         UISelectionFeedbackGenerator().selectionChanged()
     }
@@ -1219,6 +1243,9 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     private func scheduleProviderIdentityRefresh() {
+        // A section switch restores its shop before results arrive. Never reconcile
+        // that selection against the temporary empty list or the previous section.
+        guard !bridgeContextCommitPending, !bridge.isLoading, !rawItems.isEmpty else { return }
         if scrollInteractionActive {
             providerIdentityRefreshPending = true
             return
@@ -1228,6 +1255,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self else { return }
             self.providerIdentityRefreshScheduled = false
+            guard !self.bridgeContextCommitPending, !self.bridge.isLoading,
+                  !self.rawItems.isEmpty else { return }
             if self.scrollInteractionActive {
                 self.providerIdentityRefreshPending = true
                 return
@@ -1418,6 +1447,11 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         if !records.isEmpty {
             updateErrorMessage = message
             loadState = .content
+            // The retained list may have received profile changes while
+            // loading suppressed callbacks. Reconcile locally after scrolling.
+            if bridge.sectionSupportsProviderFilter(currentSection) {
+                scheduleProviderIdentityRefresh()
+            }
             return
         }
         loadState = isOffline ? .offline(message) : .failed(message)
@@ -1452,10 +1486,6 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         }) {
             providerOptions = nextOptions
         }
-        bridge.hydrateProviderIdentities(
-            items: rawItems,
-            section: currentSection
-        )
         if let selectedProviderID,
            !providerOptions.contains(where: { $0.providerID == selectedProviderID }) {
             selectedProviderIDs[currentSection.rawValue] = nil
@@ -1507,13 +1537,10 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     private func updateFilterPreview() {
-        guard let filterDraft else {
-            filterPreviewCount = records.count
-            return
-        }
-        filterPreviewCount = bridge.previewResultCount(
-            for: filterDraft, matchingProviderID: selectedProviderID
-        )
+        let count = filterDraft.map {
+            bridge.previewResultCount(for: $0, matchingProviderID: selectedProviderID)
+        } ?? records.count
+        if count != filterPreviewCount { filterPreviewCount = count }
     }
 
     private func normalizeCategoryDraftSubKind() {
@@ -1550,6 +1577,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         setContentTransitionIntent(intent)
         awaitsBridgeContentTransition = true
         bridgeContextCommitPending = true
+        providerIdentityRefreshPending = false
         pendingCellEntranceWave = true
         isReplacingContext = true
         if records.isEmpty {

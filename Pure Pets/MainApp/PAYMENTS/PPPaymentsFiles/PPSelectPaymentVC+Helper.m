@@ -7,6 +7,7 @@
 
 #import <Pure_Pets-Swift.h>
 #import "PPSelectPaymentVC+Helper.h"
+#import "PPAuthScaffoldView.h"
 #import "UserPaymentInstrumentManager.h"
 #import "CartManager.h"
 #import "CartViewController.h"
@@ -57,12 +58,9 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
     title.adjustsFontForContentSizeCategory = YES;
     title.textAlignment = Language.alignmentForCurrentLanguage;
     title.numberOfLines = 0;
-    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButton *close = [PPAuthScaffoldView navigationBackButton];
     [close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
-    close.tintColor = AppPrimaryTextClr;
-    close.backgroundColor = AppSurfColor;
     close.accessibilityLabel = kLang(@"checkout_user_close");
-    PPApplyContinuousCorners(close, PPTouchTargetMin / 2.0);
     [close addTarget:self action:@selector(closeList) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, close]];
     top.translatesAutoresizingMaskIntoConstraints = NO;
@@ -88,8 +86,6 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
     [self.view addSubview:self.list];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [close.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
-        [close.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
         [top.topAnchor constraintEqualToAnchor:safe.topAnchor constant:PPSpaceLG],
         [top.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:PPScreenMargin],
         [top.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-PPScreenMargin],
@@ -102,7 +98,7 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)self.list.collectionViewLayout;
-    CGFloat inset = MAX(PPScreenMargin, (CGRectGetWidth(self.list.bounds) - 680.0) / 2);
+    CGFloat inset = PPPaymentColumnInset(CGRectGetWidth(self.list.bounds));
     if (fabs(layout.sectionInset.left - inset) > 0.5) {
         layout.sectionInset = UIEdgeInsetsMake(0, inset, PPSpaceBase, inset);
     }
@@ -148,6 +144,16 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
 
     NSMutableArray<UserPaymentInstrument *> *result = [NSMutableArray array];
     
+    // Cash on Delivery (default choice)
+    if (cashMethod && [CartManager sharedManager].cashOnDeliveryEnabled) {
+        NSString *cashSubtitle = cashMethod.methodDescription.length > 0
+        ? cashMethod.methodDescription
+        : kLang(@"payment_cash_delivery_desc");
+        [result addObject:[self pp_makeBuiltInInstrumentWithID:kPPBuiltInCashInstrumentID
+                                                        method:cashMethod
+                                                      subtitle:cashSubtitle]];
+    }
+
     // Built-in Cards / QIB
     if (qibMethod && [CartManager sharedManager].onlinePaymentEnabled) {
         NSString *qibSubtitle = qibMethod.methodDescription.length > 0
@@ -177,16 +183,6 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
         [result addObject:[self pp_makeBuiltInInstrumentWithID:@"built_in_naps"
                                                         method:napsMethod
                                                       subtitle:napsMethod.methodDescription]];
-    }
-
-    // Cash on Delivery
-    if (cashMethod && [CartManager sharedManager].cashOnDeliveryEnabled) {
-        NSString *cashSubtitle = cashMethod.methodDescription.length > 0
-        ? cashMethod.methodDescription
-        : kLang(@"payment_cash_delivery_desc");
-        [result addObject:[self pp_makeBuiltInInstrumentWithID:kPPBuiltInCashInstrumentID
-                                                        method:cashMethod
-                                                      subtitle:cashSubtitle]];
     }
 
     for (UserPaymentInstrument *instrument in self.userInstruments) {
@@ -242,6 +238,15 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
 
     if (!resolved && !self.paymentSelectionWasExplicit) {
         for (UserPaymentInstrument *instrument in displayed) {
+            if ([instrument.instrumentID isEqualToString:kPPBuiltInCashInstrumentID]) {
+                resolved = instrument;
+                break;
+            }
+        }
+    }
+
+    if (!resolved && !self.paymentSelectionWasExplicit) {
+        for (UserPaymentInstrument *instrument in displayed) {
             if (instrument.isDefault) {
                 resolved = instrument;
                 break;
@@ -250,7 +255,7 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
     }
 
     if (!resolved && !self.paymentSelectionWasExplicit) {
-        resolved = displayed.firstObject; // Default to built-in QIB
+        resolved = displayed.firstObject;
     }
 
     PPCurrentUser.SelectedInstrument = resolved;
@@ -345,7 +350,7 @@ static NSString *PPPaymentSelectionNormalizedMethodID(NSString *methodID)
                 [label.topAnchor constraintEqualToAnchor:note.topAnchor],
                 [label.centerXAnchor constraintEqualToAnchor:note.centerXAnchor],
                 [label.widthAnchor constraintLessThanOrEqualToAnchor:note.widthAnchor constant:-2 * PPScreenMargin],
-                [label.widthAnchor constraintLessThanOrEqualToConstant:680]
+                [label.widthAnchor constraintLessThanOrEqualToConstant:PPPaymentColumnMaxWidth]
             ]];
         }
         return note;
@@ -366,7 +371,7 @@ referenceSizeForFooterInSection:(NSInteger)section {
         for (UserPaymentInstrument *item in [self pp_displayedInstruments]) {
             if ([PPPaymentSelectionNormalizedMethodID(item.methodID) isEqualToString:@"cash"]) continue;
             CGFloat available = CGRectGetWidth(collectionView.bounds);
-            CGFloat textWidth = MAX(1, MIN(680, available - 2 * PPScreenMargin));
+            CGFloat textWidth = MAX(1, available - 2 * PPPaymentColumnInset(available));
             CGFloat noteHeight = [[self pp_methodNote] sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height;
             return CGSizeMake(available, ceil(noteHeight) + PPSpaceBase);
         }
@@ -436,33 +441,21 @@ referenceSizeForHeaderInSection:(NSInteger)section {
 - (NSArray<UserPaymentInstrument *> *)pp_rowsForCollection:(UICollectionView *)collection
                                             hasDisclosure:(BOOL *)hasDisclosure {
     NSArray<UserPaymentInstrument *> *eligible = [self pp_displayedInstruments];
-    if (hasDisclosure) *hasDisclosure = NO;
-    if (collection != self.paymentCollection) {
-        // Match the two leading shortcuts without changing default-resolution order.
-        NSMutableArray *sorted = [NSMutableArray arrayWithCapacity:eligible.count];
-        for (UserPaymentInstrument *item in eligible) {
-            if ([item.instrumentID isEqualToString:kPPBuiltInCashInstrumentID]) {
-                [sorted insertObject:item atIndex:[eligible.firstObject.instrumentID isEqualToString:kPPBuiltInQIBInstrumentID] ? 1 : 0];
-            } else {
-                [sorted addObject:item];
-            }
-        }
-        return sorted;
-    }
-    NSMutableArray *primary = [NSMutableArray array];
-    UserPaymentInstrument *current = nil;
+    BOOL compact = collection == self.paymentCollection;
+    NSMutableArray<UserPaymentInstrument *> *rows = [NSMutableArray arrayWithCapacity:eligible.count];
+    NSString *selectedID = PPCurrentUser.SelectedInstrument.instrumentID;
     for (UserPaymentInstrument *instrument in eligible) {
-        if ([instrument.instrumentID isEqualToString:kPPBuiltInQIBInstrumentID] ||
-            [instrument.instrumentID isEqualToString:kPPBuiltInCashInstrumentID]) {
-            [primary addObject:instrument];
-        } else if ([instrument.instrumentID isEqualToString:PPCurrentUser.SelectedInstrument.instrumentID]) {
-            current = instrument;
+        // This is display order only. Keep the default and saved selection resolution intact.
+        if ([instrument.instrumentID isEqualToString:kPPBuiltInCashInstrumentID]) {
+            [rows insertObject:instrument atIndex:0];
+        } else if (!compact || [instrument.instrumentID isEqualToString:kPPBuiltInQIBInstrumentID] ||
+                   [instrument.instrumentID isEqualToString:selectedID]) {
+            [rows addObject:instrument];
         }
     }
-    if (current) [primary addObject:current];
-    if (!primary.count && eligible.firstObject) [primary addObject:eligible.firstObject];
-    if (hasDisclosure) *hasDisclosure = eligible.count > primary.count;
-    return primary;
+    if (!rows.count && eligible.firstObject) [rows addObject:eligible.firstObject];
+    if (hasDisclosure) *hasDisclosure = compact && eligible.count > rows.count;
+    return rows;
 }
 
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {

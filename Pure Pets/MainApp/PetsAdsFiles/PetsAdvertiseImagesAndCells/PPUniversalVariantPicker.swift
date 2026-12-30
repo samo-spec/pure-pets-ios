@@ -248,25 +248,32 @@ private struct PPUniversalVariantPickerContent: View {
             if phase == .active { store.resume() }
             else if phase == .background { store.pause() }
         }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: Notification.Name("LanguageDidChangeNotification")
+            )
+        ) { _ in
+            store.refreshForLanguageChange()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: Notification.Name("PPLanguageDidChangeNotification")
+            )
+        ) { _ in
+            store.refreshForLanguageChange()
+        }
     }
 
     private var header: some View {
         HStack(alignment: .top, spacing: PPSpace.base) {
+            PPSheetBackButton(action: close)
+                .disabled(isMutating)
+                .accessibilityIdentifier("pp.universal.variant.close")
             Text(PPAccessoryViewerL10n.text("variant_sheet_title"))
                 .font(PPAccessoryTypography.headline)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .background(Color.ppSurface, in: Circle())
-            }
-            .buttonStyle(PPVariantPressStyle())
-            .disabled(isMutating)
-            .accessibilityLabel(PPAccessoryViewerL10n.text("Done"))
-            .accessibilityIdentifier("pp.universal.variant.close")
         }
         .frame(maxWidth: 620)
         .padding(.horizontal, PPSpace.xl)

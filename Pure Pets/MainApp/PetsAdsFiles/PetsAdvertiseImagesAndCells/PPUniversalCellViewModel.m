@@ -7,6 +7,9 @@
 #import "CitiesManager.h"
 #import "MainKindsModel.h"
 #import "SubKindModel.h"
+#import "VetManager.h"
+#import "PetCareHelpers.h"
+#import "CartItem.h"
 
 static NSString *PPUniversalLocalizedString(NSString *key, NSString *fallback)
 {
@@ -268,7 +271,9 @@ static NSNumber *PPUniversalPetAdFinalPrice(PetAd *ad)
             firstAccessoryImageURL = PPUniversalSafeString(accessory.imageURLsArray.firstObject);
         }
 
-        _title = accessory.name ?: PPUniversalLocalizedString(@"UntitledAccessory", PPUniversalLocalizedPair(@"Untitled accessory", @"منتج بدون اسم"));
+        _title = accessory.name.length > 0
+            ? accessory.name
+            : PPUniversalLocalizedString(@"UntitledAccessory", PPUniversalLocalizedPair(@"Untitled accessory", @"منتج بدون اسم"));
         _subtitle = PPUniversalAccessorySubtitle(accessory);
         _ModelID = accessory.accessoryID.length > 0 ? accessory.accessoryID : _ModelID;
         _mediaMetadata = firstMedia;
@@ -530,6 +535,139 @@ static NSNumber *PPUniversalPetAdFinalPrice(PetAd *ad)
     }
 
     return self;
+}
+
+- (void)refreshLocalizedContent
+{
+    if (_skeleton || !_ModelObject) {
+        return;
+    }
+
+    _currencyCode = PPUniversalLocalizedString(@"Rials", @"QAR");
+
+    if ([_ModelObject isKindOfClass:[PetAccessory class]]) {
+        PetAccessory *accessory = (PetAccessory *)_ModelObject;
+        _title = accessory.name.length > 0
+            ? accessory.name
+            : PPUniversalLocalizedString(@"UntitledAccessory", PPUniversalLocalizedPair(@"Untitled accessory", @"منتج بدون اسم"));
+        _subtitle = PPUniversalAccessorySubtitle(accessory);
+        NSInteger effectiveStock = (accessory.productFamilyId.length > 0 && accessory.totalAvailableStock > 0)
+            ? accessory.totalAvailableStock
+            : accessory.quantity;
+        if (accessory.isOutOfStock && accessory.productFamilyId.length == 0) {
+            effectiveStock = 0;
+        }
+        _stockStatusText = accessory.stockStatusText ?: @"";
+        if (effectiveStock <= 0 && (accessory.productFamilyId.length == 0 || !accessory.hasInStockVariants)) {
+            _availabilityText = PPUniversalLocalizedString(@"Out of stock", PPUniversalLocalizedPair(@"Out of stock", @"غير متوفر"));
+        } else if (effectiveStock < 5 && accessory.productFamilyId.length == 0) {
+            _availabilityText = [NSString stringWithFormat:@"%@ %ld %@",
+                                 PPUniversalLocalizedString(@"Only", PPUniversalLocalizedPair(@"Only", @"متبقي")),
+                                 (long)accessory.quantity,
+                                 PPUniversalLocalizedString(@"left in stock", PPUniversalLocalizedPair(@"left in stock", @"في المخزون"))];
+        } else {
+            _availabilityText = _stockStatusText.length > 0
+                ? _stockStatusText
+                : PPUniversalLocalizedString(@"Available", PPUniversalLocalizedPair(@"Available", @"متوفر"));
+        }
+        _badgeText = [PetAccessory typeTextForAccessory:accessory] ?: @"";
+        _contextualReasonText = accessory.isNew
+            ? PPUniversalLocalizedString(@"New", PPUniversalLocalizedPair(@"New", @"جديد"))
+            : @"";
+        if (accessory.hasVariablePrice) {
+            _priceText = [PetAccessory formattedPriceRangeForAccessory:accessory] ?: @"";
+        } else {
+            _priceText = [GM formatPrice:(accessory.finalPrice ?: accessory.price)
+                            currencyCode:_currencyCode] ?: @"";
+        }
+        if (_hasVariants) {
+            NSInteger colorCount = [accessory distinctColorCount];
+            NSInteger sizeCount = accessory.availableSizes.count;
+            NSInteger variantCount = accessory.variantCount;
+            BOOL hasMultipleOptions = (colorCount > 1 && sizeCount > 1);
+            BOOL hasMultipleColors = (colorCount > 1);
+            BOOL hasMultipleSizes = (sizeCount > 1);
+            BOOL hasVariantDifference = accessory.hasVariablePrice || (variantCount > 1);
+            if (hasMultipleOptions) {
+                _variantInfoText = PPUniversalLocalizedString(@"MultipleOptions", PPUniversalLocalizedPair(@"Multiple options", @"خيارات متعددة"));
+            } else if (hasMultipleColors) {
+                NSString *format = PPUniversalLocalizedString(@"ColorsAvailableFormat", PPUniversalLocalizedPair(@"%ld Colors", @"%ld ألوان"));
+                _variantInfoText = [NSString stringWithFormat:format, (long)colorCount];
+            } else if (hasMultipleSizes) {
+                NSString *format = PPUniversalLocalizedString(@"SizesAvailableFormat", PPUniversalLocalizedPair(@"%ld Sizes", @"%ld مقاسات"));
+                _variantInfoText = [NSString stringWithFormat:format, (long)sizeCount];
+            } else if (hasVariantDifference) {
+                _variantInfoText = PPUniversalLocalizedString(@"OptionsAvailable", PPUniversalLocalizedPair(@"Options available", @"خيارات متوفرة"));
+            }
+        }
+    } else if ([_ModelObject isKindOfClass:[VetMedicineModel class]]) {
+        VetMedicineModel *medicine = (VetMedicineModel *)_ModelObject;
+        NSString *currency = PPPetCareMedicineCurrencyCode(medicine);
+        NSNumber *price = @(MAX(medicine.price, 0.0));
+        NSString *fallbackTitle = PPPetCareLocalized(@"pet_care_medicine_untitled", @"Medicine");
+        NSString *fallbackSubtitle = PPPetCareLocalized(@"pet_care_medicine_default_subtitle", @"Care essentials prepared by approved veterinary partners.");
+        _currencyCode = currency;
+        _title = medicine.title.length > 0 ? medicine.title : fallbackTitle;
+        _subtitle = medicine.medicineDescription.length > 0 ? medicine.medicineDescription : fallbackSubtitle;
+        _priceText = [GM formatPrice:price currencyCode:currency] ?: [NSString stringWithFormat:@"%.2f %@", medicine.price, currency];
+        NSArray<NSString *> *names = PPPetCareListedSpecies(medicine);
+        NSMutableArray<NSString *> *isolated = [NSMutableArray arrayWithCapacity:names.count];
+        for (NSString *name in names) {
+            [isolated addObject:[NSString stringWithFormat:@"\u2068%@\u2069", name]];
+        }
+        NSString *listed = isolated.count ? [isolated componentsJoinedByString:kLang(@"medicine_record_list_separator")]
+                                         : kLang(@"medicine_record_not_supplied");
+        _careListedSpeciesText = [NSString stringWithFormat:kLang(@"care_listing_species"), listed];
+        BOOL eligible = PPPetCareMedicinePurchaseEligible(medicine);
+        _careListingAvailable = eligible && medicine.stockQuantity > 0;
+        _availabilityText = kLang(!eligible ? @"pet_care_medicine_not_available"
+            : (_careListingAvailable ? @"pet_care_medicine_available" : @"pet_care_medicine_out_of_stock"));
+        _stockStatusText = medicine.stockQuantity > 0
+            ? [NSString stringWithFormat:PPPetCareLocalized(@"pet_care_viewer_stock_units_format", @"%ld in stock"), (long)medicine.stockQuantity]
+            : PPPetCareLocalized(@"pet_care_medicine_out_of_stock", @"Out of stock");
+    } else if ([_ModelObject isKindOfClass:[PetAd class]]) {
+        PetAd *ad = (PetAd *)_ModelObject;
+        NSString *resolvedLocation = ad.locationName ?: @"";
+        if (resolvedLocation.length == 0 && ad.adLocation > 0) {
+            resolvedLocation = [CitiesManager.shared cityNameForID:ad.adLocation] ?: @"";
+        }
+        _location = resolvedLocation;
+        _subtitle = PPUniversalAdSubtitle(ad, resolvedLocation);
+        _priceText = _finalPrice ? [GM formatPrice:_finalPrice currencyCode:_currencyCode] : @"";
+        _availabilityText = ad.isSold
+            ? PPUniversalLocalizedString(@"Sold", PPUniversalLocalizedPair(@"Sold", @"تم البيع"))
+            : PPUniversalLocalizedString(@"Available", PPUniversalLocalizedPair(@"Available", @"متوفر"));
+        _badgeText = PPUniversalAdBadgeText(ad);
+    } else if ([_ModelObject isKindOfClass:[ServiceModel class]]) {
+        ServiceModel *service = (ServiceModel *)_ModelObject;
+        _priceText = [GM formatPrice:_finalPrice currencyCode:_currencyCode] ?: @"";
+        _availabilityText = service.localizedAvailabilityStatus.length > 0
+            ? service.localizedAvailabilityStatus
+            : (service.isAvailable
+               ? PPUniversalLocalizedString(@"Available", PPUniversalLocalizedPair(@"Available", @"متوفر"))
+               : PPUniversalLocalizedString(@"Unavailable", PPUniversalLocalizedPair(@"Unavailable", @"غير متوفر")));
+        _badgeText = service.localizedTypeName.length > 0
+            ? service.localizedTypeName
+            : PPUniversalLocalizedString(@"services", PPUniversalLocalizedPair(@"Service", @"خدمة"));
+    } else if ([_ModelObject isKindOfClass:[CartItem class]]) {
+        CartItem *cartItem = (CartItem *)_ModelObject;
+        _title = cartItem.name.length > 0
+            ? cartItem.name
+            : PPUniversalLocalizedString(@"cart_cell_unnamed_item", PPUniversalLocalizedPair(@"Product", @"منتج"));
+        _priceText = [GM formatPrice:@(cartItem.price) currencyCode:_currencyCode] ?: @"";
+        _availabilityText = cartItem.stockQuantity == NSNotFound
+            ? PPUniversalLocalizedString(@"cart_quantity_availability_unknown", PPUniversalLocalizedPair(@"Check availability", @"تحقق من التوفر"))
+            : (cartItem.stockQuantity <= 0
+               ? PPUniversalLocalizedString(@"Out of stock", PPUniversalLocalizedPair(@"Out of stock", @"غير متوفر"))
+               : PPUniversalLocalizedString(@"Available", PPUniversalLocalizedPair(@"Available", @"متوفر")));
+    }
+
+    if (_discountPercent.doubleValue > 0.0) {
+        _discountText = [NSString stringWithFormat:@"%@%%", _discountPercent];
+    } else if (_discountAmount.doubleValue > 0.0) {
+        NSString *formattedAmount = [GM formatPrice:_discountAmount currencyCode:_currencyCode] ?: _discountAmount.stringValue;
+        _discountText = [NSString stringWithFormat:@"%@ %@", PPUniversalLocalizedPair(@"Save", @"وفر"), formattedAmount];
+    }
 }
 
 - (instancetype)initSkeleton

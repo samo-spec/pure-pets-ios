@@ -6,6 +6,7 @@
 //
 
 #import "viewDataVC.h"
+#import "PPAuthScaffoldView.h"
 #import "AppDelegate.h"
 #import "PPHomeCartNavButton.h"
 #import "CartManager.h"
@@ -40,7 +41,6 @@ typedef enum : NSUInteger {
 @property (nonatomic, assign) CGSize lastEmptyCardGradientSize;
 @property (nonatomic, assign) CGSize lastBottomActionsGradientSize;
 @property (nonatomic, strong) PPHomeCartNavButton *cartNavButton;
-@property (nonatomic, strong) PPHomeCartNavButton *dismissNavButton;
 
  @end
 
@@ -153,6 +153,10 @@ typedef enum : NSUInteger {
         [self.imageGallery.heightAnchor constraintGreaterThanOrEqualToConstant:minGalleryHeight]
     ]];
     [self addActionsView];
+    if (!self.navigationController) {
+        self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+        [PPAuthScaffoldView installSheetBackButtonInView:self.view target:self action:@selector(dismiss)];
+    }
     
     
     [self initializeForm];
@@ -741,12 +745,8 @@ else if(indexPath.row == 5){
     
     self.navigationItem.rightBarButtonItems = @[cartItem, editBarButtonItem];
     
-    // 3. Setup Dismiss Button (using PPHomeCartNavButton for the "badge bellow" requirement)
-    self.dismissNavButton = [[PPHomeCartNavButton alloc] init];
-    [self.dismissNavButton setIconName:@"multiply"];
-    [self.dismissNavButton addTarget:self action:@selector(dismiss) forControlEvents:UIControlEventTouchUpInside];
-    UIBarButtonItem *dismissItem = [[UIBarButtonItem alloc] initWithCustomView:self.dismissNavButton];
-    self.navigationItem.leftBarButtonItem = dismissItem;
+    self.navigationController.navigationBar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView sheetBackItemWithTarget:self action:@selector(dismiss)];
     
     [self pp_navBarSetTitleViewCentered:titleView];
     [self pp_cartDidUpdate];

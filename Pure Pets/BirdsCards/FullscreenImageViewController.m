@@ -1,6 +1,7 @@
 //  FullscreenImageViewController.m
 
 #import "FullscreenImageViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "PPAlertHelper.h"
 #import <UIKit/UIKit.h>
 
@@ -34,19 +35,6 @@
     [self.imageView.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor].active = YES;
     [self.imageView.widthAnchor constraintEqualToConstant:300].active = YES;
     [self.imageView.heightAnchor constraintEqualToConstant:300].active = YES;
-    
-    
-    [self.close.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16].active = YES;
-    [self.close.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:16].active = YES;
-    [self.close.widthAnchor constraintEqualToConstant:50].active = YES;
-    [self.close.heightAnchor constraintEqualToConstant:50].active = YES;
-    
-    [self.printButton.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16].active = YES;
-    [self.printButton.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:16].active = YES;
-    [self.printButton.widthAnchor constraintEqualToConstant:50].active = YES;
-    [self.printButton.heightAnchor constraintEqualToConstant:50].active = YES;
-    [self.view bringSubviewToFront:self.printButton];
-    [self.view bringSubviewToFront:self.close];
     [self.view sendSubviewToBack:self.ContainerView];
     
 }
@@ -79,17 +67,19 @@
     // Print button setup (as before)
     self.printButton = [self pp_ButtonWithSystemName:@"printer.filled.and.paper" action:@selector(printImage:)];
     self.printButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.ContainerView addSubview:self.printButton];
-    
-    
-    
+    [self.view addSubview:self.printButton];
+
     UITapGestureRecognizer *tapRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
     [self.view addGestureRecognizer:tapRecognizer];
     
-    
-    self.close = [self pp_ButtonWithSystemName:@"multiply" action:@selector(close:)];
-    self.close.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.ContainerView addSubview:self.close];
+    self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.close = [PPAuthScaffoldView installSheetBackButtonInView:self.view target:self action:@selector(close:)];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.printButton.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPScreenMargin],
+        [self.printButton.centerYAnchor constraintEqualToAnchor:self.close.centerYAnchor],
+        [self.printButton.widthAnchor constraintEqualToConstant:50],
+        [self.printButton.heightAnchor constraintEqualToConstant:50]
+    ]];
     
     _titleLabel = [[UILabel alloc] init];
     _titleLabel.backgroundColor = [UIColor colorWithHexString:@"#F4F4F4"];

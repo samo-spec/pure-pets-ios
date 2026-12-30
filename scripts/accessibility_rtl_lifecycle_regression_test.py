@@ -249,9 +249,17 @@ def main():
         "MainApp/PAYMENTS/PPPaymentsFiles/PPSelectPaymentVC.m",
         [
             r"self\.heroTitleLabel\.accessibilityTraits\s*=\s*UIAccessibilityTraitHeader;",
-            r"self\.heroBackButton\.accessibilityLabel\s*=\s*kLang\(@\"Back\"\);"
+            r"self\.heroBackButton\s*=\s*\[PPAuthScaffoldView navigationBackButton\];"
         ],
-        "PPSelectPaymentVC provides accessible header trait and back button label"
+        "PPSelectPaymentVC provides an accessible header and the shared back button"
+    ), "Group 2")
+
+    run_check(lambda: check_file_patterns(
+        "MainApp/UserFiles/SignIn Files/PPAuthScaffoldView.m",
+        [
+            r"\+ \(UIButton \*\)navigationBackButton\s*\{[^}]*button\.accessibilityLabel\s*=\s*kLang\(@\"Back\"\);"
+        ],
+        "The shared back button has a localized accessibility label"
     ), "Group 2")
 
     run_check(lambda: check_file_patterns(

@@ -2397,6 +2397,11 @@ private struct CommunityCaseFormScreen: View {
 
     private var apexHeader: some View {
         HStack(alignment: .center, spacing: 12) {
+            PPSheetBackButton {
+                CommunityHaptics.light()
+                presentationMode.wrappedValue.dismiss()
+            }
+            .accessibilityLabel(PPAdoptLang("Cancel"))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: kind == .missing ? "exclamationmark.triangle.fill" : "shield.checkered")
@@ -2419,25 +2424,6 @@ private struct CommunityCaseFormScreen: View {
             }
 
             Spacer()
-
-            Button {
-                CommunityHaptics.light()
-                presentationMode.wrappedValue.dismiss()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(PPAdoptLang("Cancel"))
-                        .font(CommunityFont.medium(14))
-                }
-                .foregroundStyle(Color.ppTextSecondary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.ppSurface, in: Capsule())
-                .overlay(Capsule().stroke(Color.ppBorder.opacity(0.7), lineWidth: 0.8))
-                .shadow(color: Color.black.opacity(0.04), radius: 4, y: 2)
-            }
-            .buttonStyle(CommunityPressStyle())
         }
         .padding(.bottom, 2)
     }
@@ -3567,10 +3553,8 @@ private struct CommunityCityPickerSheet: View {
             }
             .navigationTitle(PPAdoptLang("community_location_select_city"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() }
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }
@@ -3653,10 +3637,8 @@ private struct CommunityDistrictPickerSheet: View {
             }
             .navigationTitle(PPAdoptLang("community_location_select_district"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() }
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }
@@ -3739,10 +3721,8 @@ private struct CommunitySpeciesPickerSheet: View {
             }
             .navigationTitle(PPAdoptLang("community_species"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() }
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }
@@ -3825,10 +3805,8 @@ private struct CommunityBreedPickerSheet: View {
             }
             .navigationTitle(PPAdoptLang("Breed"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() }
-                }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) {
+                presentationMode.wrappedValue.dismiss()
             }
         }
     }
@@ -4397,7 +4375,7 @@ private struct CommunitySightingFormScreen: View {
                 }
             }
             .navigationTitle(PPAdoptLang("community_submit_sighting"))
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() } } }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() }
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .onAppear {
@@ -5754,7 +5732,7 @@ private struct CommunityPrivateReason: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(PPAdoptLang("Cancel")) { dismiss() } } }
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel")) { dismiss() }
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .disabled(busy)
@@ -6710,10 +6688,8 @@ private struct CommunityAdoptionApplicationReasonSheet: View {
             }
             .navigationTitle(PPAdoptLang(action.titleKey))
             .navigationBarTitleDisplayMode(.inline)
+            .ppSheetBackToolbar(label: PPAdoptLang("Cancel"), action: onCancel)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPAdoptLang("Cancel"), action: onCancel)
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(PPAdoptLang("community_application_reason_submit")) {
                         onSubmit(makePayload())
@@ -7302,7 +7278,7 @@ private struct CommunityContentReportScreen: View {
         if targetType == "adoption_listing" { values.insert("fake_adoption_listing", at: 0) }
         return values
     }
-    var body: some View { NavigationView { Form { Picker(PPAdoptLang("community_report_reason"), selection: $reason) { ForEach(reasons, id: \.self) { Text(PPAdoptLang("community_report_reason_\($0)")).tag($0) } }; Section(header: Text(PPAdoptLang("community_report_details"))) { TextEditor(text: $details).frame(minHeight: 120) }; if let errorMessage { Text(errorMessage).foregroundStyle(.red) }; Button(PPAdoptLang("community_report_submit")) { Task { await submit() } }.disabled(details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || submitting) }.navigationTitle(PPAdoptLang("community_report_content")).toolbar { ToolbarItem(placement: .cancellationAction) { Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() } } } }.navigationViewStyle(StackNavigationViewStyle()) }
+    var body: some View { NavigationView { Form { Picker(PPAdoptLang("community_report_reason"), selection: $reason) { ForEach(reasons, id: \.self) { Text(PPAdoptLang("community_report_reason_\($0)")).tag($0) } }; Section(header: Text(PPAdoptLang("community_report_details"))) { TextEditor(text: $details).frame(minHeight: 120) }; if let errorMessage { Text(errorMessage).foregroundStyle(.red) }; Button(PPAdoptLang("community_report_submit")) { Task { await submit() } }.disabled(details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || submitting) }.navigationTitle(PPAdoptLang("community_report_content")).ppSheetBackToolbar(label: PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() } }.navigationViewStyle(StackNavigationViewStyle()) }
     private func submit() async { submitting = true; do { try await PPCommunityService.shared.report(targetType: targetType, targetID: targetID, reason: reason, details: details); onFinished() } catch { errorMessage = error.localizedDescription }; submitting = false }
 }
 

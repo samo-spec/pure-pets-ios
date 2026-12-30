@@ -169,16 +169,13 @@ struct PPMedicineViewerScreen: View {
     private var photoSheet: some View {
         VStack(spacing: 12) {
             HStack {
+                PPSheetBackButton { showingPhoto = false }
+                    .accessibilityLabel(PPMedicineViewerL10n.text("Close"))
+                    .keyboardShortcut(.cancelAction)
                 Text(verbatim: snapshot.title)
                     .font(medicineFont(19, style: .headline, bold: true))
                     .lineLimit(3)
                 Spacer()
-                Button { showingPhoto = false } label: {
-                    Image(systemName: "xmark").frame(width: 44, height: 44)
-                        .background(medicineStudioCard, in: Circle())
-                }
-                .accessibilityLabel(PPMedicineViewerL10n.text("Close"))
-                .keyboardShortcut(.cancelAction)
             }
             GeometryReader { bounds in
                 packageImage(size: bounds.size)

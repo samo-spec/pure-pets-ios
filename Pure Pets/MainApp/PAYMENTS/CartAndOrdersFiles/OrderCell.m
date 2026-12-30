@@ -638,7 +638,7 @@
 #pragma mark - Configuration (Standard / Fallback)
 
 - (void)configureWithItem:(CartItem *)item {
-    _nameLabel.text = item.name ?: @"";
+    _nameLabel.text = item.name.length > 0 ? item.name : kLang(@"cart_cell_unnamed_item");
     _quantityLabel.text = [NSString stringWithFormat:@"%@: %ld", kLang(@"QuantityLabel"), (long)item.quantity];
 
     double total = item.price * item.quantity;

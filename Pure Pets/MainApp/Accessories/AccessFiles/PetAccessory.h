@@ -26,7 +26,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, strong) NSString *accessoryID;
 @property (nonatomic, strong) NSString *name;
+@property (nonatomic, copy, nullable) NSString *nameAr;
+@property (nonatomic, copy, nullable) NSString *nameEn;
 @property (nonatomic, strong) NSString *desc;
+@property (nonatomic, copy, nullable) NSString *descAr;
+@property (nonatomic, copy, nullable) NSString *descEn;
 @property (nonatomic, strong) NSNumber *price;                     // Base/original price
 @property (nonatomic, strong, nullable) NSNumber *discountPercent;  // % discount (0–100)
 @property (nonatomic, strong, nullable) NSNumber *discountAmount;   // Absolute discount (e.g. 15.0)
@@ -123,6 +127,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *variantId;
 @property (nonatomic, copy, nullable) NSString *colorID;
 @property (nonatomic, copy, nullable) NSString *colorName;
+@property (nonatomic, copy, nullable) NSString *colorNameAr;
+@property (nonatomic, copy, nullable) NSString *colorNameEn;
 @property (nonatomic, copy, nullable) NSString *sku;
 @property (nonatomic, copy, nullable) NSString *barcode;
 

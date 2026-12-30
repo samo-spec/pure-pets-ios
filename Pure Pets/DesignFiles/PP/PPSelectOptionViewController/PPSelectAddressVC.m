@@ -2,6 +2,7 @@
 
 #import "AddressFormVC.h"
 #import "Language.h"
+#import "PPAuthScaffoldView.h"
 #import "PPAddressModel.h"
 #import "PPAddressesManager.h"
 #import "PPDesignTokens.h"
@@ -448,9 +449,6 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     self.headerTitleLabel.textColor = AppPrimaryTextClr;
     self.headerSubtitleLabel.textColor = AppSecondaryTextClr;
     self.refreshStatusLabel.textColor = AppSecondaryTextClr;
-    self.closeButton.tintColor = AppSecondaryTextClr;
-    self.closeButton.backgroundColor = [(AppForgroundColr ?: UIColor.secondarySystemGroupedBackgroundColor) colorWithAlphaComponent:1.0];
-    if (self.checkoutPresentation) self.closeButton.backgroundColor = UIColor.secondarySystemBackgroundColor;
     self.searchBar.tintColor = AppPrimaryClr;
     self.searchBar.searchTextField.textColor = AppPrimaryTextClr;
     self.searchBar.searchTextField.textAlignment = Language.alignmentForCurrentLanguage;
@@ -472,7 +470,9 @@ static const CGFloat PPAddressBottomActionsHeight = 128.0;
     self.headerTitleLabel.text = self.usesServiceLocation ? self.title : kLang(@"address_picker_title");
     self.headerTitleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
 
-    self.closeButton = [self pp_ButtonWithSystemName:@"xmark" action:@selector(pp_closeSheet)];
+    self.closeButton = [PPAuthScaffoldView navigationBackButton];
+    [self.closeButton setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+    [self.closeButton addTarget:self action:@selector(pp_closeSheet) forControlEvents:UIControlEventTouchUpInside];
     self.closeButton.accessibilityLabel = kLang(@"Close");
     self.closeButton.accessibilityIdentifier = @"addressPicker.close";
     NSArray<UIView *> *headingViews = self.presentationStyle == PPSelectOptionPresentationPush

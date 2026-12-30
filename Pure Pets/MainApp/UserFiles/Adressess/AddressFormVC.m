@@ -1893,23 +1893,15 @@ shouldChangeCharactersInRange:(NSRange)range
     NSDictionary *titleAttrs = @{ NSForegroundColorAttributeName: (AppPrimaryTextClr ?: UIColor.labelColor) };
     self.navigationController.navigationBar.titleTextAttributes = titleAttrs;
 
-    NSString *leadingImageName = self.addressFormPresent == AddressFormPresentSheet
-        ? @"xmark"
-        : ([Language isRTL] ? @"chevron.right" : @"chevron.left");
-    UIButton *leadingBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    [leadingBtn setImage:[UIImage systemImageNamed:leadingImageName] forState:UIControlStateNormal];
+    UIButton *leadingBtn = [PPAuthScaffoldView navigationBackButton];
     [leadingBtn addTarget:self action:@selector(pp_handleLeadingAction) forControlEvents:UIControlEventTouchUpInside];
-    leadingBtn.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [PPAuthScaffoldView applyNavigationButtonStyleToButton:leadingBtn];
+    if (self.addressFormPresent == AddressFormPresentSheet) leadingBtn.accessibilityLabel = kLang(@"Cancel");
     self.leadingBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:leadingBtn];
-    self.leadingBarButtonItem.accessibilityLabel = self.addressFormPresent == AddressFormPresentSheet
-        ? (kLang(@"Cancel") ?: @"Cancel")
-        : (kLang(@"Back") ?: @"Back");
+    self.navigationController.navigationBar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.navigationItem.leftBarButtonItem = self.leadingBarButtonItem;
 
     if (self.checkoutPresentation) {
-        BOOL sheet = self.addressFormPresent == AddressFormPresentSheet;
-        self.navigationItem.leftBarButtonItem = sheet ? nil : self.leadingBarButtonItem;
-        self.navigationItem.rightBarButtonItem = sheet ? self.leadingBarButtonItem : nil;
+        self.navigationItem.rightBarButtonItem = nil;
         [self pp_setSavingState:self.isSaving];
         return;
     }
@@ -1920,7 +1912,6 @@ shouldChangeCharactersInRange:(NSRange)range
     sav.accessibilityHint = kLang(@"SaveAddressHint") ?: @"Saves this address for delivery and checkout.";
     self.saveBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:sav];
 
-    self.navigationItem.leftBarButtonItem = self.leadingBarButtonItem;
     self.navigationItem.rightBarButtonItem = self.saveBarButtonItem;
     [self pp_setSavingState:self.isSaving];
 }

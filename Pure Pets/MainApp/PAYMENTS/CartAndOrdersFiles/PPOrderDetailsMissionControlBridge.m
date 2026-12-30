@@ -57,6 +57,123 @@ static NSString *PPMissionFirstText(NSDictionary *source, NSArray<NSString *> *k
     return @"";
 }
 
+static BOOL PPMissionContainsArabicScript(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 0x0600 && ch <= 0x06FF) ||
+            (ch >= 0x0750 && ch <= 0x077F) ||
+            (ch >= 0x08A0 && ch <= 0x08FF) ||
+            (ch >= 0xFB50 && ch <= 0xFDFF) ||
+            (ch >= 0xFE70 && ch <= 0xFEFF)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL PPMissionContainsLatinLetters(NSString *text)
+{
+    if (![text isKindOfClass:NSString.class] || text.length == 0) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL PPMissionIsUniversalOptionToken(NSString *value)
+{
+    NSString *trimmed = PPMissionSafeString(value);
+    if (trimmed.length == 0) return NO;
+    NSString *upper = [trimmed uppercaseString];
+    NSSet<NSString *> *codes = [NSSet setWithArray:@[
+        @"XXS", @"XS", @"S", @"M", @"L", @"XL", @"XXL", @"XXXL",
+        @"2XL", @"3XL", @"4XL", @"5XL"
+    ]];
+    if ([codes containsObject:upper]) return YES;
+    NSRegularExpression *regex = [NSRegularExpression
+        regularExpressionWithPattern:@"^[0-9٠-٩.,\\s×xX/*+-]+(?:\\s*(?:G|GM|KG|MG|ML|L|CM|MM|OZ|LB|LBS|PCS|PC))?$"
+                             options:0
+                               error:nil];
+    return [regex numberOfMatchesInString:upper options:0 range:NSMakeRange(0, upper.length)] > 0;
+}
+
+static NSString *PPMissionScriptSafeToken(NSString *rawValue, BOOL isRTL)
+{
+    NSString *trimmed = PPMissionSafeString(rawValue);
+    if (trimmed.length == 0) return @"";
+    NSString *lower = [trimmed lowercaseString];
+    if ([lower isEqualToString:@"small"] || [trimmed isEqualToString:@"صغير"]) {
+        return isRTL ? @"صغير" : @"Small";
+    }
+    if ([lower isEqualToString:@"medium"] || [trimmed isEqualToString:@"وسط"] || [trimmed isEqualToString:@"متوسط"]) {
+        return isRTL ? @"متوسط" : @"Medium";
+    }
+    if ([lower isEqualToString:@"large"] || [trimmed isEqualToString:@"كبير"]) {
+        return isRTL ? @"كبير" : @"Large";
+    }
+    if ([lower isEqualToString:@"extra large"] || [trimmed isEqualToString:@"كبير جدا"] || [trimmed isEqualToString:@"كبير جداً"]) {
+        return isRTL ? @"كبير جداً" : @"Extra Large";
+    }
+    if (PPMissionIsUniversalOptionToken(trimmed)) {
+        return trimmed;
+    }
+    BOOL hasAr = PPMissionContainsArabicScript(trimmed);
+    BOOL hasEn = PPMissionContainsLatinLetters(trimmed);
+    if (isRTL && !hasAr && hasEn) return @"";
+    if (!isRTL && hasAr) return @"";
+    return trimmed;
+}
+
+static void PPMissionSplitBilingualName(NSDictionary *dict,
+                                        NSString **outAr,
+                                        NSString **outEn)
+{
+    if (![dict isKindOfClass:NSDictionary.class]) {
+        if (outAr) *outAr = @"";
+        if (outEn) *outEn = @"";
+        return;
+    }
+    NSString *ar = PPMissionSafeString(dict[@"nameAr"] ?: dict[@"titleAr"] ?: dict[@"name_ar"]);
+    NSString *en = PPMissionSafeString(dict[@"nameEn"] ?: dict[@"titleEn"] ?: dict[@"name_en"]);
+    NSString *primary = PPMissionSafeString(dict[@"name"] ?: dict[@"title"]);
+
+    if (ar.length > 0 && !PPMissionContainsArabicScript(ar) && PPMissionContainsLatinLetters(ar)) {
+        if (en.length == 0) en = ar;
+        ar = @"";
+    }
+    if (en.length > 0 && PPMissionContainsArabicScript(en)) {
+        if (ar.length == 0) ar = en;
+        en = @"";
+    }
+    if (primary.length > 0) {
+        BOOL hasAr = PPMissionContainsArabicScript(primary);
+        BOOL hasEn = PPMissionContainsLatinLetters(primary);
+        if (hasAr) {
+            if (ar.length == 0) ar = primary;
+        } else if (hasEn) {
+            if (en.length == 0) en = primary;
+        } else {
+            if (ar.length == 0) ar = primary;
+            if (en.length == 0) en = primary;
+        }
+    }
+    if (outAr) *outAr = ar ?: @"";
+    if (outEn) *outEn = en ?: @"";
+}
+
+static NSString *PPMissionStrictLocalizedName(NSDictionary *dict, BOOL isRTL)
+{
+    NSString *ar = nil;
+    NSString *en = nil;
+    PPMissionSplitBilingualName(dict, &ar, &en);
+    return isRTL ? (ar ?: @"") : (en ?: @"");
+}
+
 static double PPMissionCoordinateNumber(id value)
 {
     if ([value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()) {
@@ -512,8 +629,29 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     [self rebuildLineItems];
     [self emitState];
     [self installAuthStateListenerIfNeeded];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:@"LanguageDidChangeNotification" object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:PPLanguageDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleLanguageDidChangeNotification:)
+                                                 name:@"LanguageDidChangeNotification"
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleLanguageDidChangeNotification:)
+                                                 name:PPLanguageDidChangeNotification
+                                               object:nil];
     [self installListenersForGeneration:self.generation];
     [self scheduleAuthorityTimeoutForGeneration:self.generation];
+}
+
+- (void)handleLanguageDidChangeNotification:(NSNotification *)notification
+{
+    (void)notification;
+    PPMissionOnMain(^{
+        if (!self.running) return;
+        [self rebuildLineItems];
+        [self resolveLineItemsIfNeeded];
+        [self emitState];
+    });
 }
 
 - (void)setScreenVisible:(BOOL)visible
@@ -549,6 +687,8 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
 {
     self.running = NO;
     self.generation += 1;
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:@"LanguageDidChangeNotification" object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:PPLanguageDidChangeNotification object:nil];
     [self stopListeners];
     if (self.authStateHandle) {
         [[FIRAuth auth] removeAuthStateDidChangeListener:self.authStateHandle];
@@ -913,7 +1053,21 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         for (id value in review[@"changes"]) {
             if (![value isKindOfClass:NSDictionary.class]) continue;
             NSDictionary *line = value;
-            NSString *name = PPMissionFirstText(line, Language.isRTL ? @[@"name", @"nameEn"] : @[@"nameEn", @"name"]);
+            BOOL isRTL = Language.isRTL;
+            NSString *name = PPMissionStrictLocalizedName(line, isRTL);
+            if (name.length == 0) {
+                NSString *lineID = [self itemIdentifierFromDictionary:line];
+                if (lineID.length > 0 && self.accessoryCache[lineID]) {
+                    name = PPMissionStrictLocalizedName(self.accessoryCache[lineID], isRTL);
+                }
+                if (name.length == 0 && lineID.length > 0) {
+                    PetAccessory *cachedAcc = [[PetAccessoryManager sharedManager] cachedAccessoryForID:lineID];
+                    name = PPMissionSafeString(isRTL ? cachedAcc.nameAr : cachedAcc.nameEn);
+                }
+                if (name.length == 0) {
+                    name = kLang(@"order_item");
+                }
+            }
             NSInteger approved = PPMissionInteger(line[@"approved"], 0);
             NSInteger ordered = PPMissionInteger(line[@"ordered"], 0);
             if (!name.length || approved < 0 || approved >= ordered) continue;
@@ -1545,57 +1699,80 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         }
         if (![rawItem isKindOfClass:NSDictionary.class]) continue;
         NSDictionary *item = rawItem;
+        BOOL isRTL = Language.isRTL;
+        NSString *langKey = isRTL ? @"ar" : @"en";
         NSString *identifier = [self itemIdentifierFromDictionary:item];
-        NSString *name = PPMissionSafeString(item[@"name"] ?: item[@"title"]);
+        NSString *name = PPMissionStrictLocalizedName(item, isRTL);
+        if (name.length == 0 && identifier.length > 0) {
+            PetAccessory *cachedAcc = [[PetAccessoryManager sharedManager] cachedAccessoryForID:identifier];
+            name = PPMissionSafeString(isRTL ? cachedAcc.nameAr : cachedAcc.nameEn);
+        }
         NSInteger quantity = MAX(1, PPMissionInteger(item[@"qty"] ?: item[@"quantity"], 1));
         double price = MAX(0.0, PPMissionDouble(item[@"price"] ?: item[@"unitPrice"] ?: item[@"finalPrice"], 0.0));
         NSString *imageURL = [self imageURLFromDictionary:item];
-        NSString *optionsSummary = PPMissionSafeString(item[@"optionsSummary"]);
+        NSString *optionsSummary = @"";
+        if ([item[@"selectedOptionsSnapshot"] isKindOfClass:NSArray.class]) {
+            NSMutableArray *parts = [NSMutableArray array];
+            for (id entry in item[@"selectedOptionsSnapshot"]) {
+                if ([entry isKindOfClass:NSDictionary.class]) {
+                    NSString *optName = @"";
+                    if ([entry[@"optionName"] isKindOfClass:NSDictionary.class]) {
+                        optName = PPMissionScriptSafeToken(entry[@"optionName"][langKey], isRTL);
+                    } else if ([entry[@"optionName"] isKindOfClass:NSString.class]) {
+                        optName = PPMissionScriptSafeToken(entry[@"optionName"], isRTL);
+                    }
+                    if (optName.length == 0) {
+                        NSString *optId = [PPMissionSafeString(entry[@"optionId"]) lowercaseString];
+                        if ([optId isEqualToString:@"color"]) optName = kLang(@"Color");
+                        else if ([optId isEqualToString:@"size"]) optName = kLang(@"Size");
+                    }
+                    NSString *valName = @"";
+                    if ([entry[@"valueName"] isKindOfClass:NSDictionary.class]) {
+                        valName = PPMissionScriptSafeToken(entry[@"valueName"][langKey], isRTL);
+                        if (valName.length == 0) {
+                            NSString *other = PPMissionSafeString(entry[@"valueName"][isRTL ? @"en" : @"ar"]);
+                            if (PPMissionIsUniversalOptionToken(other)) valName = other;
+                        }
+                    } else if ([entry[@"valueName"] isKindOfClass:NSString.class]) {
+                        valName = PPMissionScriptSafeToken(entry[@"valueName"], isRTL);
+                    }
+                    if (valName.length > 0) {
+                        [parts addObject:optName.length > 0
+                            ? [NSString stringWithFormat:@"%@: %@", optName, valName]
+                            : valName];
+                    }
+                }
+            }
+            optionsSummary = [parts componentsJoinedByString:@" · "];
+        }
+        if (optionsSummary.length == 0 &&
+            [item[@"selectedOptions"] isKindOfClass:NSDictionary.class] &&
+            ((NSDictionary *)item[@"selectedOptions"]).count > 0) {
+            NSDictionary *opts = item[@"selectedOptions"];
+            NSMutableArray *parts = [NSMutableArray array];
+            NSArray *sortedKeys = [opts.allKeys sortedArrayUsingSelector:@selector(compare:)];
+            for (NSString *k in sortedKeys) {
+                NSString *v = PPMissionScriptSafeToken([NSString stringWithFormat:@"%@", opts[k]], isRTL);
+                if (v.length > 0) {
+                    NSString *locK = [k.lowercaseString isEqualToString:@"color"] ? kLang(@"Color") :
+                                     [k.lowercaseString isEqualToString:@"size"] ? kLang(@"Size") :
+                                     PPMissionScriptSafeToken(k.capitalizedString, isRTL);
+                    [parts addObject:locK.length > 0
+                        ? [NSString stringWithFormat:@"%@: %@", locK, v]
+                        : v];
+                }
+            }
+            optionsSummary = [parts componentsJoinedByString:@" · "];
+        }
         if (optionsSummary.length == 0) {
-            if ([item[@"selectedOptionsSnapshot"] isKindOfClass:NSArray.class]) {
-                NSMutableArray *parts = [NSMutableArray array];
-                for (id entry in item[@"selectedOptionsSnapshot"]) {
-                    if ([entry isKindOfClass:NSDictionary.class]) {
-                        NSString *optName = @"";
-                        if ([entry[@"optionName"] isKindOfClass:NSDictionary.class]) {
-                            optName = Language.isRTL ? entry[@"optionName"][@"ar"] : entry[@"optionName"][@"en"];
-                        } else if ([entry[@"optionName"] isKindOfClass:NSString.class]) {
-                            optName = entry[@"optionName"];
-                        }
-                        NSString *valName = @"";
-                        if ([entry[@"valueName"] isKindOfClass:NSDictionary.class]) {
-                            valName = Language.isRTL ? entry[@"valueName"][@"ar"] : entry[@"valueName"][@"en"];
-                        } else if ([entry[@"valueName"] isKindOfClass:NSString.class]) {
-                            valName = entry[@"valueName"];
-                        }
-                        if (valName.length > 0) {
-                            if (optName.length > 0) {
-                                [parts addObject:[NSString stringWithFormat:@"%@: %@", optName, valName]];
-                            } else {
-                                [parts addObject:valName];
-                            }
-                        }
-                    }
-                }
-                optionsSummary = [parts componentsJoinedByString:@" · "];
-            } else if ([item[@"selectedOptions"] isKindOfClass:NSDictionary.class]
-                       && ((NSDictionary *)item[@"selectedOptions"]).count > 0) {
-                NSDictionary *opts = item[@"selectedOptions"];
-                NSMutableArray *parts = [NSMutableArray array];
-                NSArray *sortedKeys = [opts.allKeys sortedArrayUsingSelector:@selector(compare:)];
-                for (NSString *k in sortedKeys) {
-                    NSString *v = [NSString stringWithFormat:@"%@", opts[k]];
-                    if (v.length > 0) {
-                        NSString *locK = [k.lowercaseString isEqualToString:@"color"] ? kLang(@"Color") :
-                                         [k.lowercaseString isEqualToString:@"size"] ? kLang(@"Size") : k.capitalizedString;
-                        [parts addObject:[NSString stringWithFormat:@"%@: %@", locK, v]];
-                    }
-                }
-                optionsSummary = [parts componentsJoinedByString:@" · "];
-            } else if (PPMissionSafeString(item[@"variantColorName"]).length > 0) {
-                optionsSummary = [NSString stringWithFormat:@"%@: %@", kLang(@"Color"), item[@"variantColorName"]];
-            } else if (PPMissionSafeString(item[@"size"]).length > 0) {
-                optionsSummary = [NSString stringWithFormat:@"%@: %@", kLang(@"Size"), item[@"size"]];
+            NSString *safeColor = PPMissionScriptSafeToken(item[@"variantColorName"], isRTL);
+            NSString *safeSize = PPMissionScriptSafeToken(item[@"size"], isRTL);
+            if (safeColor.length > 0) {
+                optionsSummary = [NSString stringWithFormat:@"%@: %@", kLang(@"Color"), safeColor];
+            } else if (safeSize.length > 0) {
+                optionsSummary = [NSString stringWithFormat:@"%@: %@", kLang(@"Size"), safeSize];
+            } else {
+                optionsSummary = PPMissionScriptSafeToken(item[@"optionsSummary"], isRTL);
             }
         }
         line[@"optionsSummary"] = optionsSummary ?: @"";
@@ -1675,7 +1852,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
 
 - (void)applyAccessoryData:(NSDictionary *)data toLine:(NSMutableDictionary *)line
 {
-    NSString *name = PPMissionSafeString(data[@"name"] ?: data[@"title"]);
+    NSString *name = PPMissionStrictLocalizedName(data, Language.isRTL);
     NSString *image = [self imageURLFromDictionary:data];
     double price = MAX(0.0, PPMissionDouble(data[@"finalPrice"] ?: data[@"price"], 0.0));
     if (PPMissionSafeString(line[@"name"]).length == 0 && name.length > 0) line[@"name"] = name;
@@ -1695,12 +1872,22 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     [[[firestore collectionWithPath:@"petAccessories"] documentWithPath:identifier]
      getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
         if (!error && snapshot.exists && snapshot.data.count > 0) {
+            PetAccessory *parsed = [[PetAccessory alloc] initWithDictionary:snapshot.data
+                                                                 documentID:snapshot.documentID];
+            [[PetAccessoryManager sharedManager] cacheAccessory:parsed];
             if (completion) completion(snapshot.data);
             return;
         }
         [[[firestore collectionWithPath:@"Accessories"] documentWithPath:identifier]
          getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable fallback, NSError * _Nullable fallbackError) {
-            if (completion) completion(!fallbackError && fallback.exists ? fallback.data : nil);
+            if (!fallbackError && fallback.exists && fallback.data.count > 0) {
+                if (completion) completion(fallback.data);
+                return;
+            }
+            [[[firestore collectionWithPath:@"petMedicines"] documentWithPath:identifier]
+             getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable medSnap, NSError * _Nullable medError) {
+                if (completion) completion(!medError && medSnap.exists ? medSnap.data : nil);
+            }];
         }];
     }];
 }

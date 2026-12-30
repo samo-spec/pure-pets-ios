@@ -18,6 +18,7 @@ public final class PPHomeHostingController: UIViewController {
     private var isInitialContentReady = false
     private var didRevealInitialContent = false
     private var initialCoverLookupAttempts = 0
+    private var revealScheduled = false
     private var readinessFallbackTask: Task<Void, Never>?
 
     @objc(initWithOwner:)
@@ -174,15 +175,18 @@ public final class PPHomeHostingController: UIViewController {
     /// has a complete first presentation. The SwiftUI owner preserves the
     /// existing first-render gate after its state and layout are ready.
     private func scheduleInitialContentReveal() {
-        guard isInitialContentReady, !didRevealInitialContent else { return }
-
-        view.setNeedsLayout()
-        view.layoutIfNeeded()
-        hostingController.view.setNeedsLayout()
-        hostingController.view.layoutIfNeeded()
-
+        guard isInitialContentReady, !didRevealInitialContent, !revealScheduled else { return }
+        revealScheduled = true
+        // The phase publisher emits in willSet. Commit layout once, after
+        // SwiftUI has received the snapshot, before removing the splash.
         DispatchQueue.main.async { [weak self] in
-            self?.revealInitialContentIfPossible()
+            guard let self else { return }
+            defer { self.revealScheduled = false }
+            guard self.viewIfLoaded?.window != nil, !self.didRevealInitialContent else { return }
+            self.view.setNeedsLayout()
+            self.view.layoutIfNeeded()
+            self.hostingController.view.layoutIfNeeded()
+            self.revealInitialContentIfPossible()
         }
     }
 

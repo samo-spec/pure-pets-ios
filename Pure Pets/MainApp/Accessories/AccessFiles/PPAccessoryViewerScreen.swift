@@ -284,6 +284,20 @@ struct PPAccessoryViewerScreen: View {
             }
             store.resume()
         }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: Notification.Name("LanguageDidChangeNotification")
+            )
+        ) { _ in
+            store.refreshForLanguageChange()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: Notification.Name("PPLanguageDidChangeNotification")
+            )
+        ) { _ in
+            store.refreshForLanguageChange()
+        }
     }
 
     private func productSheet(

@@ -207,8 +207,10 @@ private struct AdoptPetList_iPhone: View {
     @FocusState private var searchFocused: Bool
     private enum ReadingTarget: Hashable { case portrait, section }
     @AccessibilityFocusState private var readingTarget: ReadingTarget?
+    @Namespace private var compareNamespace
     @State private var page: Page = .portrait
     @State private var selectedID = ""
+    @State private var pickingSecondID: String? = nil
     @State private var selectionChanged = false
     @State private var showingFilters = false
     @State private var draftKind = 0
@@ -231,6 +233,20 @@ private struct AdoptPetList_iPhone: View {
     }
     private var motion: Animation? {
         reduceMotion ? nil : .interactiveSpring(response: 0.28, dampingFraction: 0.90)
+    }
+    private var compareMotion: Animation? {
+        reduceMotion ? nil : .spring(response: 0.44, dampingFraction: 0.84, blendDuration: 0.12)
+    }
+    private var settleMotion: Animation? {
+        reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82)
+    }
+    private var pageTransition: AnyTransition {
+        reduceMotion
+            ? .identity
+            : .asymmetric(
+                insertion: .opacity.combined(with: .offset(y: 14)),
+                removal: .opacity.combined(with: .scale(scale: 0.98))
+            )
     }
 
     var body: some View {
@@ -268,7 +284,9 @@ private struct AdoptPetList_iPhone: View {
                 }
             }
             .onChange(of: page) { destination in
-                reader.scrollTo("adoption.top", anchor: .top)
+                withAnimation(compareMotion) {
+                    reader.scrollTo("adoption.top", anchor: .top)
+                }
                 readingTarget = destination == .portrait ? .portrait : .section
             }
         }
@@ -279,7 +297,8 @@ private struct AdoptPetList_iPhone: View {
         }
         .onAppear { didNavigate = false }
         .onChange(of: store.filterRevision) { _ in
-            page = .portrait
+            pickingSecondID = nil
+            withAnimation(compareMotion) { page = .portrait }
             selectedID = ""
             selectionChanged = false
         }
@@ -290,13 +309,15 @@ private struct AdoptPetList_iPhone: View {
             else { otherMissing = false }
             if missing || otherMissing {
                 if missing { selectedID = "" }
-                page = .portrait
+                pickingSecondID = nil
+                withAnimation(compareMotion) { page = .portrait }
                 selectionChanged = !ids.isEmpty && !store.hasUnresolvedFilters
                 if selectionChanged {
                     UIAccessibility.post(notification: .announcement, argument: PPAdoptLang("adopt_browse_expired"))
                 }
             } else if ids.count < 2 && !store.hasMore {
-                page = .portrait
+                pickingSecondID = nil
+                withAnimation(compareMotion) { page = .portrait }
             }
         }
     }
@@ -307,7 +328,13 @@ private struct AdoptPetList_iPhone: View {
                 if let close = onClose {
                     Button {
                         searchFocused = false
-                        if page == .portrait { close() } else { page = .portrait }
+                        if page == .portrait {
+                            close()
+                        } else if case .pair = page {
+                            transition(to: .choosing, haptic: AdoptHaptics.impactLight)
+                        } else {
+                            transition(to: .portrait, haptic: AdoptHaptics.impactLight)
+                        }
                     } label: {
                         Image(systemName: "chevron.backward")
                             .font(.system(size: 18, weight: .semibold))
@@ -459,16 +486,12 @@ private struct AdoptPetList_iPhone: View {
 
     private var filterTitle: some View {
         HStack {
+            PPSheetBackButton { showingFilters = false }
+                .accessibilityLabel(PPAdoptLang("Cancel"))
             Text(PPAdoptLang("adopt_browse_filters"))
                 .font(AdoptFont.bold(23, relativeTo: .title2))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: PPSpace.sm)
-            Button { showingFilters = false } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel(PPAdoptLang("Cancel"))
         }
     }
 
@@ -537,19 +560,33 @@ private struct AdoptPetList_iPhone: View {
                 primaryAction: { store.requestRefresh() }
             )
         } else if let current = selected {
-            switch page {
-            case .directory:
-                directory(current, choosing: false)
-            case .choosing:
-                if current.documentID == selectedID { directory(current, choosing: true) }
-                else { portrait(current) }
-            case let .pair(otherID):
-                if current.documentID == selectedID, otherID != current.documentID,
-                   let other = pets.first(where: { $0.documentID == otherID }) {
-                    comparison(current, other)
-                } else { portrait(current) }
-            case .portrait:
-                portrait(current)
+            Group {
+                switch page {
+                case .directory:
+                    directory(current, choosing: false)
+                        .transition(pageTransition)
+                case .choosing:
+                    if current.documentID == selectedID {
+                        directory(current, choosing: true)
+                            .transition(pageTransition)
+                    } else {
+                        portrait(current)
+                            .transition(pageTransition)
+                    }
+                case let .pair(otherID):
+                    if current.documentID == selectedID, otherID != current.documentID,
+                       let other = pets.first(where: { $0.documentID == otherID }) {
+                        comparison(current, other)
+                            .id("compare.pair.\(current.documentID).\(other.documentID)")
+                            .transition(pageTransition)
+                    } else {
+                        portrait(current)
+                            .transition(pageTransition)
+                    }
+                case .portrait:
+                    portrait(current)
+                        .transition(pageTransition)
+                }
             }
         } else if store.hasMore {
             AdoptPageControl(store: store)
@@ -591,6 +628,7 @@ private struct AdoptPetList_iPhone: View {
         VStack(alignment: .leading, spacing: PPSpace.base) {
             AdoptPetLeadCard(
                 pet: pet, pets: pets, cached: store.shouldShowCachedBanner,
+                namespace: compareNamespace,
                 onSelect: select, onOpen: open
             )
             .accessibilityFocused($readingTarget, equals: .portrait)
@@ -609,7 +647,7 @@ private struct AdoptPetList_iPhone: View {
                             .background(Color.ppSecondarySurface,
                                         in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
                     }
-                    .buttonStyle(AdoptPressStyle())
+                    .buttonStyle(AdoptPressStyle(pressedScale: 0.95))
                     .layoutPriority(1)
                     .accessibilityIdentifier("adoption.compare")
                 }
@@ -650,6 +688,8 @@ private struct AdoptPetList_iPhone: View {
                                                           lineWidth: contrast == .increased ? 3 : 2)
                                             .padding(-4)
                                     }
+                                    .scaleEffect(active && !reduceMotion ? 1.03 : 1.0)
+                                    .animation(motion, value: active)
                                 Text(adoptPetTitle(pet))
                                     .font(AdoptFont.bold(16, relativeTo: .subheadline))
                                     .foregroundStyle(active ? Color.ppAdoptionInk : Color.ppTextPrimary)
@@ -675,39 +715,53 @@ private struct AdoptPetList_iPhone: View {
     }
 
     private func directory(_ current: AdoptPetModel, choosing: Bool) -> some View {
-        LazyVStack(alignment: .leading, spacing: PPSpace.sm) {
+        let candidates = choosing ? pets.filter { $0.documentID != current.documentID } : pets
+        return LazyVStack(alignment: .leading, spacing: PPSpace.sm) {
             sectionHeader(
                 choosing ? PPAdoptLang("adopt_browse_choose") : countTitle,
                 action: PPAdoptLang(choosing ? "Cancel" : "adopt_browse_portraits"),
                 symbol: choosing ? nil : "square.grid.2x2"
-            ) { page = .portrait }
+            ) {
+                transition(to: .portrait, haptic: AdoptHaptics.impactLight)
+            }
 
             if choosing {
                 petRow(current, selected: true)
                     .padding(.horizontal, PPSpace.md)
                     .background(Color.ppAdoptionSoftSurface,
                                 in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                            .strokeBorder(Color.ppAdoptionPrimary.opacity(0.28), lineWidth: 1)
+                    }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isSelected)
             }
 
-            ForEach(pets, id: \.documentID) { pet in
-                if !choosing || pet.documentID != current.documentID {
-                    Button {
-                        if choosing {
-                            enter(.pair(pet.documentID), from: current)
-                        } else {
-                            open(pet)
-                        }
-                    } label: {
-                        petRow(pet, selected: false)
+            ForEach(Array(candidates.enumerated()), id: \.element.documentID) { index, pet in
+                let isPicking = choosing && pickingSecondID == pet.documentID
+                Button {
+                    if choosing {
+                        pickComparisonPartner(pet, from: current)
+                    } else {
+                        open(pet)
                     }
-                    .buttonStyle(AdoptPressStyle())
-                    .accessibilityLabel(cardAccessibilityLabel(for: pet, cached: store.shouldShowCachedBanner))
-                    .accessibilityHint(PPAdoptLang(choosing ? "adopt_browse_compare_hint" : "adopt_list_open_profile_hint"))
-                    .onAppear { store.loadNextIfNeeded(current: pet) }
-                    Divider()
+                } label: {
+                    petRow(pet, selected: isPicking)
+                        .padding(.horizontal, isPicking ? PPSpace.md : 0)
+                        .background(
+                            isPicking ? Color.ppAdoptionSoftSurface : Color.clear,
+                            in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                        )
+                        .animation(settleMotion, value: isPicking)
                 }
+                .buttonStyle(AdoptPressStyle(pressedScale: 0.98))
+                .adoptStaggeredEntrance(index: index, baseDelay: choosing ? 0.05 : 0.02, step: 0.032)
+                .accessibilityLabel(cardAccessibilityLabel(for: pet, cached: store.shouldShowCachedBanner))
+                .accessibilityHint(PPAdoptLang(choosing ? "adopt_browse_compare_hint" : "adopt_list_open_profile_hint"))
+                .onAppear { store.loadNextIfNeeded(current: pet) }
+                Divider()
+                    .adoptStaggeredEntrance(index: index, baseDelay: choosing ? 0.05 : 0.02, step: 0.032)
             }
             AdoptPageControl(store: store)
         }
@@ -718,6 +772,7 @@ private struct AdoptPetList_iPhone: View {
             AdoptPortrait(pet: pet, small: true)
                 .frame(width: 82, height: 82)
                 .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                .matchedGeometryEffect(id: "adopt.portrait.\(pet.documentID)", in: compareNamespace)
             VStack(alignment: .leading, spacing: PPSpace.xs) {
                 Text(adoptPetTitle(pet))
                     .font(AdoptFont.bold(20, relativeTo: .headline))
@@ -737,10 +792,21 @@ private struct AdoptPetList_iPhone: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !large || selected {
-                Image(systemName: selected ? "checkmark" : "chevron.forward")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(selected ? Color.ppAdoptionInk : Color.ppTextSecondary)
-                    .accessibilityHidden(true)
+                ZStack {
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(Color.ppAdoptionInk)
+                            .transition(reduceMotion ? .identity : .scale(scale: 0.55).combined(with: .opacity))
+                    } else {
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .transition(reduceMotion ? .identity : .opacity)
+                    }
+                }
+                .animation(settleMotion, value: selected)
+                .accessibilityHidden(true)
             }
         }
         .padding(.vertical, PPSpace.xs)
@@ -750,53 +816,84 @@ private struct AdoptPetList_iPhone: View {
 
     private func comparison(_ first: AdoptPetModel, _ second: AdoptPetModel) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
-            sectionHeader(PPAdoptLang("adopt_browse_pair"), action: PPAdoptLang("Done")) { page = .portrait }
+            sectionHeader(PPAdoptLang("adopt_browse_pair"), action: PPAdoptLang("Done")) {
+                transition(to: .portrait, haptic: AdoptHaptics.impactLight)
+            }
             if large {
-                comparisonHeader(first)
+                comparisonHeader(first, index: 0)
                 profileButton(first)
-                comparisonHeader(second)
+                    .adoptStaggeredEntrance(index: 1, baseDelay: 0.10, step: 0.045)
+                comparisonHeader(second, index: 1)
                 profileButton(second)
+                    .adoptStaggeredEntrance(index: 2, baseDelay: 0.10, step: 0.045)
             } else {
                 // Separate rows keep both actions aligned if only one name wraps.
-                HStack(alignment: .top, spacing: PPSpace.md) {
-                    comparisonHeader(first)
-                    comparisonHeader(second)
+                ZStack {
+                    HStack(alignment: .top, spacing: PPSpace.md) {
+                        comparisonHeader(first, index: 0)
+                        comparisonHeader(second, index: 1)
+                    }
+                    comparisonSplitBadge
+                        .offset(y: -18)
                 }
                 HStack(spacing: PPSpace.md) {
                     profileButton(first)
                     profileButton(second)
                 }
+                .adoptStaggeredEntrance(index: 1, baseDelay: 0.12, step: 0.045)
             }
 
-            compareField("adopt_browse_breed", first, second, value: adoptBrowseBreed)
-            compareField("adopt_browse_age", first, second) { PPAdoptFormattedAge(months: $0.ageMonths) }
-            compareField("gender", first, second) { PPAdoptGenderLabel($0.gender) }
-            compareField("adopt_browse_place", first, second) { $0.mCityName }
+            compareField("adopt_browse_breed", first, second, index: 2, value: adoptBrowseBreed)
+            compareField("adopt_browse_age", first, second, index: 3) { PPAdoptFormattedAge(months: $0.ageMonths) }
+            compareField("gender", first, second, index: 4) { PPAdoptGenderLabel($0.gender) }
+            compareField("adopt_browse_place", first, second, index: 5) { $0.mCityName }
 
-            Button { page = .choosing } label: {
+            Button {
+                transition(to: .choosing, haptic: AdoptHaptics.selection)
+            } label: {
                 Text(PPAdoptLang("adopt_browse_change"))
                     .font(AdoptFont.bold(16, relativeTo: .headline))
                     .foregroundStyle(Color.ppAdoptionInk)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(AdoptPressStyle())
+            .adoptStaggeredEntrance(index: 6, baseDelay: 0.14, step: 0.045)
         }
     }
 
-    private func comparisonHeader(_ pet: AdoptPetModel) -> some View {
+    private var comparisonSplitBadge: some View {
+        Image(systemName: "rectangle.split.2x1.fill")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(Color.ppAdoptionInk)
+            .frame(width: 32, height: 32)
+            .background(Color.ppSurface, in: Circle())
+            .overlay {
+                Circle()
+                    .strokeBorder(Color.ppAdoptionPrimary.opacity(0.32), lineWidth: 1)
+            }
+            .shadow(color: Color.black.opacity(0.10), radius: 6, y: 2)
+            .adoptStaggeredEntrance(index: 0, baseDelay: 0.16, step: 0.0, scaleFrom: 0.6, yOffset: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private func comparisonHeader(_ pet: AdoptPetModel, index: Int) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
             AdoptPortrait(pet: pet, small: false)
                 .aspectRatio(large ? 1.8 : 1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                .matchedGeometryEffect(id: "adopt.portrait.\(pet.documentID)", in: compareNamespace)
             Text(adoptPetTitle(pet))
                 .font(AdoptFont.bold(21, relativeTo: .headline))
                 .foregroundStyle(Color.ppTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+                .adoptStaggeredEntrance(index: index, baseDelay: 0.08, step: 0.04, yOffset: 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func compareField(_ field: String, _ first: AdoptPetModel, _ second: AdoptPetModel,
+                              index: Int,
                               value: (AdoptPetModel) -> String) -> some View {
         VStack(spacing: PPSpace.sm) {
             Divider()
@@ -815,6 +912,7 @@ private struct AdoptPetList_iPhone: View {
                 }
             }
         }
+        .adoptStaggeredEntrance(index: index, baseDelay: 0.10, step: 0.05, yOffset: 12)
     }
 
     private func comparisonValue(_ pet: AdoptPetModel, value: String) -> some View {
@@ -885,13 +983,52 @@ private struct AdoptPetList_iPhone: View {
         }
     }
 
+    private func transition(to destination: Page, haptic: (() -> Void)? = nil) {
+        searchFocused = false
+        pickingSecondID = nil
+        haptic?()
+        withAnimation(compareMotion) {
+            page = destination
+        }
+    }
+
     private func enter(_ destination: Page, from pet: AdoptPetModel) {
         guard !store.hasUnresolvedFilters, pets.contains(where: { $0.documentID == pet.documentID }) else { return }
         selectionChanged = false
         selectedID = pet.documentID
         searchFocused = false
-        AdoptHaptics.selection()
-        page = destination
+        pickingSecondID = nil
+        AdoptHaptics.impactLight()
+        withAnimation(compareMotion) {
+            page = destination
+        }
+    }
+
+    private func pickComparisonPartner(_ partner: AdoptPetModel, from current: AdoptPetModel) {
+        guard pickingSecondID == nil,
+              !store.hasUnresolvedFilters,
+              partner.documentID != current.documentID,
+              pets.contains(where: { $0.documentID == current.documentID }),
+              pets.contains(where: { $0.documentID == partner.documentID }) else { return }
+        selectionChanged = false
+        selectedID = current.documentID
+        searchFocused = false
+        AdoptHaptics.impactMedium()
+        if reduceMotion {
+            page = .pair(partner.documentID)
+            return
+        }
+        withAnimation(settleMotion) {
+            pickingSecondID = partner.documentID
+        }
+        let targetID = partner.documentID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) {
+            guard pickingSecondID == targetID else { return }
+            withAnimation(compareMotion) {
+                pickingSecondID = nil
+                page = .pair(targetID)
+            }
+        }
     }
 
     private func select(_ pet: AdoptPetModel) {
@@ -926,6 +1063,51 @@ private struct AdoptPetList_iPhone: View {
         store.revalidateAfterAdding()
         onAddPet()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { didNavigate = false }
+    }
+}
+
+private struct AdoptStaggeredEntranceModifier: ViewModifier {
+    let index: Int
+    let baseDelay: Double
+    let step: Double
+    let scaleFrom: CGFloat
+    let yOffset: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(reduceMotion || visible ? 1 : 0)
+            .scaleEffect(reduceMotion || visible ? 1 : scaleFrom)
+            .offset(y: reduceMotion || visible ? 0 : yOffset)
+            .onAppear {
+                guard !reduceMotion, !visible else { return }
+                let delay = baseDelay + Double(min(index, 7)) * step
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.84).delay(delay)) {
+                    visible = true
+                }
+            }
+    }
+}
+
+private extension View {
+    func adoptStaggeredEntrance(
+        index: Int,
+        baseDelay: Double = 0.04,
+        step: Double = 0.035,
+        scaleFrom: CGFloat = 0.985,
+        yOffset: CGFloat = 14
+    ) -> some View {
+        modifier(
+            AdoptStaggeredEntranceModifier(
+                index: index,
+                baseDelay: baseDelay,
+                step: step,
+                scaleFrom: scaleFrom,
+                yOffset: yOffset
+            )
+        )
     }
 }
 
@@ -1541,6 +1723,7 @@ private struct AdoptPetLeadCard: View {
     let pet: AdoptPetModel
     let pets: [AdoptPetModel]
     let cached: Bool
+    let namespace: Namespace.ID
     let onSelect: (AdoptPetModel) -> Void
     let onOpen: (AdoptPetModel) -> Void
 
@@ -1582,6 +1765,7 @@ private struct AdoptPetLeadCard: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+                .matchedGeometryEffect(id: "adopt.portrait.\(pet.documentID)", in: namespace)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(cardAccessibilityLabel(for: pet, cached: cached))
                 .accessibilityHint(PPAdoptLang("adopt_list_open_profile_hint"))

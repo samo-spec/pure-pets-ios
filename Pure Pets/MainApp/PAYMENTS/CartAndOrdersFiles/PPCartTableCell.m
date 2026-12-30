@@ -56,9 +56,6 @@ static NSString *PPCartLocalizedSnapshotName(id value)
     if (![value isKindOfClass:NSDictionary.class]) return @"";
     NSString *language = Language.isRTL ? @"ar" : @"en";
     id name = value[language];
-    if (![name isKindOfClass:NSString.class] || ![name length]) {
-        name = value[Language.isRTL ? @"en" : @"ar"];
-    }
     return [name isKindOfClass:NSString.class] ? name : @"";
 }
 
@@ -1142,9 +1139,12 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.nameLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
                            scaledFontForFont:[GM boldFontWithSize:nameSize]
                            compatibleWithTraitCollection:self.traitCollection];
-    // Preserve legacy summaries, but prefer the snapshot's current-language display names.
+    // Strictly use active-language option/size labels without cross-language fallback.
     NSString *options = [self pp_optionsTextForItem:item];
-    if (!options.length && item.size.length) options = item.size;
+    if (!options.length) {
+        NSString *safeSize = [item localizedSizeText];
+        if (safeSize.length) options = safeSize;
+    }
     if (options.length) {
         self.variantOptionsLabel.text = options;
         self.variantOptionsLabel.accessibilityLabel = [NSString stringWithFormat:@"%@: %@", kLang(@"accessory_view_options_title"), options];
@@ -1185,31 +1185,25 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
 
 - (NSString *)pp_optionsTextForItem:(CartItem *)item
 {
-    NSMutableArray<NSString *> *parts = [NSMutableArray array];
-    NSArray *snapshots = [item.selectedOptionsSnapshot isKindOfClass:NSArray.class] ? item.selectedOptionsSnapshot : @[];
-    for (id raw in snapshots) {
-        if (![raw isKindOfClass:NSDictionary.class]) continue;
-        NSString *name = PPCartLocalizedSnapshotName(raw[@"optionName"]);
-        NSString *value = PPCartLocalizedSnapshotName(raw[@"valueName"]);
-        if (value.length) {
-            [parts addObject:name.length ? [NSString stringWithFormat:@"%@: %@", PPCartIsolatedText(name), PPCartIsolatedText(value)] : PPCartIsolatedText(value)];
+    NSString *strictSummary = [item localizedOptionsSummary];
+    if (strictSummary.length == 0) {
+        return @"";
+    }
+    NSMutableArray<NSString *> *isolatedParts = [NSMutableArray array];
+    for (NSString *segment in [strictSummary componentsSeparatedByString:@" · "]) {
+        if (segment.length == 0) continue;
+        NSRange colon = [segment rangeOfString:@": "];
+        if (colon.location != NSNotFound) {
+            NSString *lhs = [segment substringToIndex:colon.location];
+            NSString *rhs = [segment substringFromIndex:colon.location + colon.length];
+            [isolatedParts addObject:[NSString stringWithFormat:@"%@: %@",
+                                      PPCartIsolatedText(lhs),
+                                      PPCartIsolatedText(rhs)]];
+        } else {
+            [isolatedParts addObject:PPCartIsolatedText(segment)];
         }
     }
-    if (parts.count) return [parts componentsJoinedByString:@" · "];
-    // Legacy cart documents retain exact selected values without guessing translated names.
-    if ([item.selectedOptions isKindOfClass:NSDictionary.class] && item.selectedOptions.count) {
-        NSArray *keys = [item.selectedOptions.allKeys filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id key, NSDictionary *bindings) {
-            return [key isKindOfClass:NSString.class];
-        }]];
-        for (NSString *key in [keys sortedArrayUsingSelector:@selector(compare:)]) {
-            NSString *value = item.selectedOptions[key];
-            if (![value isKindOfClass:NSString.class] || !value.length) continue;
-            NSString *name = [key.lowercaseString isEqualToString:@"color"] ? kLang(@"Color") :
-                             [key.lowercaseString isEqualToString:@"size"] ? kLang(@"Size") : key;
-            [parts addObject:[NSString stringWithFormat:@"%@: %@", PPCartIsolatedText(name), PPCartIsolatedText(value)]];
-        }
-    }
-    return parts.count ? [parts componentsJoinedByString:@" · "] : (item.optionsSummary ?: @"");
+    return [isolatedParts componentsJoinedByString:@" · "];
 }
 
 - (void)pp_loadImageForItem:(CartItem *)item
@@ -1242,7 +1236,9 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
 - (void)pp_updateAccessibility
 {
     if (!self.currentItem) return;
-    NSString *name = self.currentItem.name ?: @"";
+    NSString *name = self.currentItem.name.length > 0
+        ? self.currentItem.name
+        : kLang(@"cart_cell_unnamed_item");
     self.nameLabel.accessibilityTraits = UIAccessibilityTraitStaticText;
     self.nameLabel.accessibilityHint = nil;
     self.quantityLabel.accessibilityLabel = kLang(@"a11y_cart_qty_stepper");

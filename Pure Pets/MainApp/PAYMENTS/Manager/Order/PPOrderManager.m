@@ -385,7 +385,7 @@ static NSString *PPOrderCheckoutCurrencyOrDefault(NSString *currencyCode) {
     return PPOrderIsSupportedCheckoutCurrency(normalized) ? normalized : @"QAR";
 }
 
-static NSString *PPOrderResolvedCurrencyCode(void) {
+NSString *PPOrderResolvedCurrencyCode(void) {
     return PPOrderCheckoutCurrencyOrDefault([CountryModel safeCurrentCurrencyCode]);
 }
 

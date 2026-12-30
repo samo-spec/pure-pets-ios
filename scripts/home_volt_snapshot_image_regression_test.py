@@ -59,6 +59,6 @@ card = (home / "Views/HomeUniversalCard.swift").read_text()
 universal = (root / "MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift").read_text()
 assert "context.coordinator.boundScope != scope" in hero and "coordinator.boundScope == scope" in hero
 assert "context.coordinator.scope != scope" in card and "coordinator?.scope == scope" in card
-assert "let requestScope = isHomeFeedShelf ? AppRemoteImagePipeline.bindingScope : nil" in universal
+assert "let requestScope = (isHomeFeedShelf || marketplaceThumbnailSize != nil) ? AppRemoteImagePipeline.bindingScope : nil" in universal
 assert "requestScope == nil || AppRemoteImagePipeline.bindingScope == requestScope" in universal
 print("PASS scoped Home image binding source contracts")

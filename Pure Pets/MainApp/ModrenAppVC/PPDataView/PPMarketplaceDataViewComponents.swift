@@ -469,7 +469,22 @@ struct PPMarketplaceTopDeckBackground: View {
     }
 }
 
-/// Isolated kinetic driver observing scroll travel without re-evaluating collection cells.
+/// Only the seam consumes this scroll coordinate. Keep physical offsets intact
+/// for scrolling, restoration, the pinned dock and accessibility.
+enum PPMarketplaceScrollGeometry {
+    static let maximumHeroHeight: CGFloat = 420
+    static let underflowDistance: CGFloat = 34
+
+    static func seamMinY(_ minY: CGFloat) -> CGFloat {
+        // All seam channels have saturated beyond the tallest possible hero.
+        max(minY, -(maximumHeroHeight + underflowDistance))
+    }
+
+    static func replacementFloor(content: CGFloat, viewport: CGFloat) -> CGFloat {
+        min(max(content, viewport), viewport + 300)
+    }
+}
+
 /// Read-only projection of the seam's actual pin state. The deck observes
 /// only this boolean rather than invalidating its controls on scroll frames.
 @available(iOS 15.0, *)
@@ -537,7 +552,7 @@ final class PPMarketplaceSeamDriver: ObservableObject {
 
             if self.rawDockMinY.isFinite, self.rawDockMinY > 2.0 {
                 let candidateHeight = self.rawDockMinY - self.rawStackMinY
-                if candidateHeight >= 40, candidateHeight <= 420 {
+                if candidateHeight >= 40, candidateHeight <= PPMarketplaceScrollGeometry.maximumHeroHeight {
                     self.inferredHeroHeight = candidateHeight
                 }
             }
@@ -550,7 +565,7 @@ final class PPMarketplaceSeamDriver: ObservableObject {
             let pinThreshold: CGFloat = self.progress.isDockPinned ? 4 : 1
             let nextPinned = travel > 1 && self.rawDockMinY <= pinThreshold
             let nextCollapse = nextPinned ? 1 : min(max(travel / heroSpan, 0), 1)
-            let nextUnderflow = min(max((travel - heroSpan) / 34.0, 0), 1)
+            let nextUnderflow = min(max((travel - heroSpan) / PPMarketplaceScrollGeometry.underflowDistance, 0), 1)
             let nextOverscroll = min(max(self.rawStackMinY / 68.0, 0), 1)
 
             func significant(_ next: CGFloat, _ current: CGFloat) -> Bool {
@@ -1170,6 +1185,7 @@ struct PPMarketplaceHero: View {
     var isEntrancePresented: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .headline) private var mainKindTitleSize: CGFloat = 20
     @ScaledMetric(relativeTo: .headline) private var pickerTitleSize: CGFloat = 18
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -1358,7 +1374,8 @@ struct PPMarketplaceHero: View {
         ) {
             categoryMenuLabel(
                 text: store.currentMainKindTitle,
-                isMenuPresented: presentedMenuID == "main-kind"
+                isMenuPresented: presentedMenuID == "main-kind",
+                titleSize: mainKindTitleSize
             )
         }
         .disabled(store.isReplacingContext)
@@ -1397,7 +1414,8 @@ struct PPMarketplaceHero: View {
         ) {
             categoryMenuLabel(
                 text: store.currentSubKindTitle,
-                isMenuPresented: presentedMenuID == "sub-kind"
+                isMenuPresented: presentedMenuID == "sub-kind",
+                titleSize: pickerTitleSize
             )
         }
         .disabled(store.isReplacingContext)
@@ -1417,11 +1435,12 @@ struct PPMarketplaceHero: View {
 
     private func categoryMenuLabel(
         text: String,
-        isMenuPresented: Bool
+        isMenuPresented: Bool,
+        titleSize: CGFloat
     ) -> some View {
         HStack(spacing: 4) {
             Text(text)
-                .font(PPMarketplaceBagStyle.pickerFont(size: pickerTitleSize))
+                .font(PPMarketplaceBagStyle.pickerFont(size: titleSize))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.down")
@@ -2442,6 +2461,7 @@ private struct PPMarketplaceServiceCard: View {
 @available(iOS 15.0, *)
 struct PPMarketplaceFocusCarousel: View {
     let records: [PPMarketplaceItemRecord]
+    let revision: UUID
     let bridge: PPMarketplaceDataViewBridge
     let loadMore: (PPMarketplaceItemRecord) -> Void
 
@@ -2477,7 +2497,8 @@ struct PPMarketplaceFocusCarousel: View {
                 selectedID = records.first?.id
             }
         }
-        .onChange(of: records.map(\.id)) { ids in
+        .onChange(of: revision) { _ in
+            let ids = records.map(\.id)
             defer { previousIDs = ids }
             if let selectedID, ids.contains(selectedID) {
                 return

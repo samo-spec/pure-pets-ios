@@ -96,6 +96,27 @@ class OrderingContracts(unittest.TestCase):
         self.assertIn('!resolved && !self.paymentSelectionWasExplicit', default)
         self.assertNotIn('return displayed.firstObject', method(self.helper, 'pp_resolvedSelectedInstrument'))
 
+    def test_cash_is_first_only_when_eligible_and_does_not_select_a_method(self):
+        rows = method(self.helper, 'pp_rowsForCollection')
+        self.assertIn('[self pp_displayedInstruments]', rows)
+        self.assertRegex(rows, r'kPPBuiltInCashInstrumentID\]\)\s*\{\s*\[rows insertObject:instrument atIndex:0\];')
+        self.assertIn('!compact ||', rows)
+        self.assertIn('compact && eligible.count > rows.count', rows)
+        self.assertNotRegex(rows, r'SelectedInstrument\s*=')
+        self.assertIn('cashOnDeliveryEnabled', method(self.helper, 'pp_displayedInstruments'))
+        self.assertNotIn('pp_rowsForCollection', method(self.helper, 'pp_applyDefaultSelectionIfNeeded'))
+        self.assertIn('isEqualToString:cell.instrument.instrumentID', self.helper)
+
+    def test_checkout_measurement_and_payment_rows_use_one_column(self):
+        measurement = method(self.checkout, 'pp_paymentSectionHeightForKind')
+        layout = method(self.checkout, 'pp_updatePaymentLayoutMetrics')
+        section = method(self.checkout, 'pp_configurePaymentSection')
+        self.assertIn('PPPaymentColumnInset(resolvedWidth)', measurement)
+        self.assertIn('PPPaymentColumnInset(width)', layout)
+        self.assertIn('constraintEqualToAnchor:section.widthAnchor constant:-2.0 * PPScreenMargin', section)
+        self.assertIn('preferredWidth.priority = UILayoutPriorityRequired - 1', section)
+        self.assertIn('constraintLessThanOrEqualToConstant:PPPaymentColumnMaxWidth', section)
+
     def test_contact_save_returns_to_review_without_purchase(self):
         body = method(self.checkout, 'pp_showQIBMobileNumberSheetForAddress')
         self.assertNotIn('finishPayments', body)

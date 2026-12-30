@@ -1037,20 +1037,13 @@ private struct PPMyAdsWorkflowSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PPSpace.base) {
                 HStack(alignment: .center) {
+                    PPSheetBackButton(action: onClose)
+                        .accessibilityLabel(Text(loc("myads_cancel_btn")))
                     Text(heading)
                         .font(PPMyAdsFont.black(size: 24, relativeTo: .title2))
                         .foregroundStyle(Color.ppTextPrimary)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: PPSpace.sm)
-                    Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .frame(width: 44, height: 44)
-                            .background(Color.ppSurfaceBase, in: Circle())
-                    }
-                    .buttonStyle(PPMyAdsCardButtonStyle())
-                    .accessibilityLabel(Text(loc("myads_cancel_btn")))
                 }
 
                 switch route {

@@ -63,8 +63,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     UIStackView *_modeStack;
     UIStackView *_deckStack;
     NSLayoutConstraint *_deckContentWidthConstraint;
-    UIStackView *_navigationRow;
-    UILabel *_navigationTitle;
+    NSLayoutConstraint *_deckTop;
     UIView *_sectionRail;
     UIView *_sectionIndicator;
     UIView *_sectionBaseline;
@@ -251,6 +250,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     [_deckStack addArrangedSubview:_finderStack];
     _deckContentWidthConstraint = [_deckStack.widthAnchor constraintEqualToConstant:0];
     _deckContentWidthConstraint.priority = UILayoutPriorityRequired;
+    _deckTop = [_deckStack.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor constant:PPSpaceXS];
     _deckBottom = [_deckStack.bottomAnchor constraintEqualToAnchor:_finderConsoleSurface.bottomAnchor constant:-PPSpaceBase];
     [NSLayoutConstraint activateConstraints:@[
         [_finderConsoleSurface.topAnchor constraintEqualToAnchor:self.topAnchor],
@@ -265,7 +265,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
         [sheet.leadingAnchor constraintEqualToAnchor:_finderConsoleSurface.leadingAnchor],
         [sheet.trailingAnchor constraintEqualToAnchor:_finderConsoleSurface.trailingAnchor],
         [sheet.bottomAnchor constraintEqualToAnchor:_finderConsoleSurface.bottomAnchor],
-        [_deckStack.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor],
+        _deckTop,
         [_deckStack.centerXAnchor constraintEqualToAnchor:_finderConsoleSurface.centerXAnchor],
         _deckContentWidthConstraint,
         _deckBottom
@@ -435,25 +435,10 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
 
 - (void)installDeckBackButton:(UIButton *)back cartButton:(UIButton *)cart title:(NSString *)title
 {
-    if (!_navigationRow) {
-        _navigationTitle = PPCareLabel();
-        _navigationTitle.textAlignment = NSTextAlignmentCenter;
-        _navigationTitle.accessibilityTraits = UIAccessibilityTraitHeader;
-        _navigationRow = [[UIStackView alloc] initWithArrangedSubviews:@[back, _navigationTitle, cart]];
-        _navigationRow.accessibilityIdentifier = @"petCare.navigationRow";
-        _navigationRow.axis = UILayoutConstraintAxisHorizontal;
-        _navigationRow.alignment = UIStackViewAlignmentCenter;
-        _navigationRow.spacing = PPSpaceSM;
-        [_deckStack insertArrangedSubview:_navigationRow atIndex:0];
-    }
-    UIButton *existingBack = (UIButton *)_navigationRow.arrangedSubviews.firstObject;
-    [existingBack setImage:[back imageForState:UIControlStateNormal] forState:UIControlStateNormal];
-    existingBack.accessibilityLabel = back.accessibilityLabel;
-    existingBack.hidden = back.hidden;
-    _navigationTitle.text = title;
-    _navigationTitle.font = PPCareFont(19.0, UIFontTextStyleHeadline, YES, self.traitCollection);
-    _navigationTitle.textColor = PPPetCareTextColor();
-    [self setNeedsLayout];
+    // Navigation bar is owned and pinned by PPPetCareViewController so discovery content scrolls with the list.
+    (void)back;
+    (void)cart;
+    (void)title;
 }
 
 // Keep the same controls and targets while moving the medicine heading above
@@ -468,10 +453,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
         [_intro removeFromSuperview];
         [_finderStack insertArrangedSubview:_intro atIndex:0];
     }
-    if (_navigationRow) {
-        [_deckStack setCustomSpacing:medicines ? PPSpaceSM : PPStitchedHero.bottomPadding
-                          afterView:_navigationRow];
-    }
+    _deckTop.constant = medicines ? PPSpaceXS : PPStitchedHero.bottomPadding;
     if (medicines) _deckTintLayer.hidden = YES;
     _careContainer.hidden = medicines || accessibility;
     _companions.hidden = !medicines || accessibility;
@@ -481,11 +463,6 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     CGFloat clearance = medicines ? PPStitchedHero.bottomPadding - PPStitchedHero.seamBottomInset : 0;
     _introCopy.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 0, clearance, 0);
     _deckBottom.constant = medicines ? -PPSpaceXS : -PPSpaceBase;
-    _navigationRow.layoutMarginsRelativeArrangement = medicines;
-    _navigationRow.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(6, 0, 0, 0);
-    UIButton *back = (UIButton *)_navigationRow.arrangedSubviews.firstObject;
-    back.backgroundColor = medicines ? PPPetCareCareStudioSurface() : UIColor.clearColor;
-    back.layer.cornerRadius = medicines ? 22 : 0;
     if (medicines) { _resultLabel.textColor = PPPetCareTextColor(); }
     _resultDot.hidden = medicines;
     _consoleDivider.hidden = medicines;
@@ -677,12 +654,9 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
         [_headerTransition setNeedsDisplay];
     }
     _filterRow.semanticContentAttribute = self.semanticContentAttribute;
-    _navigationRow.semanticContentAttribute = self.semanticContentAttribute;
     [self pp_updateCareAtlasMarkForSection:section animated:NO];
     _title.text = kLang(medicines ? @"pet_care_medicine_title" : (clinics ? @"pet_care_clinics_title" : @"pet_care_vets_title"));
     _subtitle.text = kLang(medicines ? @"pet_care_discovery_medicines" : (clinics ? @"pet_care_discovery_clinics" : @"pet_care_discovery_vets"));
-    _navigationTitle.font = PPCareFont(19.0, UIFontTextStyleHeadline, YES, self.traitCollection);
-    _navigationTitle.textColor = PPPetCareTextColor();
     _title.font = PPCareFont(medicines ? 25.0 : 23.0, UIFontTextStyleTitle2, YES, self.traitCollection);
     _subtitle.font = PPCareFont(PPFontSubheadline, UIFontTextStyleSubheadline, NO, self.traitCollection);
     _resultLabel.font = PPCareFont(medicines ? 18 : PPFontFootnote, medicines ? UIFontTextStyleHeadline : UIFontTextStyleFootnote, YES, self.traitCollection);

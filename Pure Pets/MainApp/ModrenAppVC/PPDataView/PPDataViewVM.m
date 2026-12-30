@@ -90,7 +90,8 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
                                  completion:(void (^)(NSArray<PPUniversalCellViewModel *> *viewModels))completion;
 - (NSArray *)pp_applyFiltersToResults:(NSArray *)results
                           filterState:(PPFilterState *)state
-                             section:(PPDataSection)section;
+                             section:(PPDataSection)section
+                         includeSort:(BOOL)includeSort;
 - (NSArray<PPUniversalCellViewModel *> *)buildViewModelsFromModels:(NSArray *)models
                                                             section:(PPDataSection)section;
 
@@ -604,7 +605,8 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
 
     NSArray *filtered = [self pp_applyFiltersToResults:sourceResults
                                            filterState:state
-                                               section:self.currentSection];
+                                               section:self.currentSection
+                                           includeSort:NO];
     if (!matches) return filtered.count;
     for (id model in filtered) {
         if (matches(model)) count++;
@@ -867,7 +869,8 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
 
         NSArray *filtered = [weakSelf pp_applyFiltersToResults:results
                                                      filterState:filterState
-                                                        section:section];
+                                                        section:section
+                                                    includeSort:YES];
 
         os_signpost_interval_end(PPDataViewVMPerformanceLog(), filterSignpostID, "data.filter", "filteredCount=%lu", (unsigned long)filtered.count);
         
@@ -909,12 +912,14 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
 {
     return [self pp_applyFiltersToResults:results
                                filterState:self.filterState
-                                  section:self.currentSection];
+                                  section:self.currentSection
+                              includeSort:YES];
 }
 
 - (NSArray *)pp_applyFiltersToResults:(NSArray *)results
                           filterState:(PPFilterState *)state
                              section:(PPDataSection)section
+                         includeSort:(BOOL)includeSort
 {
     NSArray *filtered = [self pp_resultsRespectingUsedAccessoryFlag:results section:section];
 
@@ -1189,6 +1194,9 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
             }]];
     }
 
+    // Preview uses the same membership predicates but never displays order.
+    if (!includeSort) return filtered;
+
     // ── Sort ──
     BOOL sectionUsesSort = (isAdsSection || isAccessoriesSection || isFoodSection || isMedicinesSection);
     PPFilterGroup *sortGroup = [state groupForID:PPFilterIDSort];
@@ -1236,57 +1244,6 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
     return filtered;
 }
 
-/*
- case PPDataSectionAds: {
-     [[PetAdManager sharedManager]
-      fetchAdsForMainKind:self.mainKind
-      completion:^(NSArray<PetAd *> * _Nonnull ads) {
-         if(completion) completion(ads,nil);
-     }];
-     break;
- }
-
- case PPDataSectionAccessories:{
-     [[PetAccessoryManager sharedManager]
-      fetchAccessoriesOfKind:AccessTypeAccessory MainCategory:self.mainKind.ID completion:^(NSArray<PetAccessory *> * _Nonnull accessories) {
-         if(completion) completion(accessories,nil);
-     }];
-     break;
- }
- case PPDataSectionFood: {
-     [[PetAccessoryManager sharedManager]
-      fetchAccessoriesOfKind:AccessTypeFood MainCategory:self.mainKind.ID completion:^(NSArray<PetAccessory *> * _Nonnull accessories) {
-         if(completion) completion(accessories,nil);
-     }];
-     break;
- }
-
- case PPDataSectionVets: {
-     [[VetManager sharedManager]
-      getVetsForPetMainKindID:self.mainKind.ID completion:^(NSArray<VetModel *> * _Nonnull vets,
-                                                            NSError * _Nullable error) {
-         
-         if(completion) completion(vets,nil);
-     }];
-     break;
- }
-
- case PPDataSectionServices: {
-     [[ServicesManager sharedInstance] listenToServicesForPetMainKindID:self.mainKind.ID completion:^(NSArray<ServiceModel *> * _Nonnull services, NSError * _Nullable error) {
-         
-         if(completion) completion(services,nil);
-     }];
-     break;
- }
-
- default: {
-     if (completion) {
-         completion(@[], nil);
-     }
-     break;
- }
-}
- */
 #pragma mark - ViewModel Builder
 
 - (NSArray<PPUniversalCellViewModel *> *)buildViewModelsFromModels:(NSArray *)models
