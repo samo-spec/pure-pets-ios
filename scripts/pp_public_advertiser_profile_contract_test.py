@@ -30,7 +30,7 @@ check("legacy-owner-row-preserved-when-disabled", "if store.showsOwnerRow && !sh
       "When either preference is off, the original owner row branch remains active and layout geometry is not identity-adjusted.")
 check("product-provider-storefront-route-preserved", "private func openProductProviderProfile()" in CELL and "PPProviderStorefrontProductsViewController" in CELL,
       "Product cards retain their existing storefront route.")
-check("pet-ad-profile-route", "PPPublicUserProfileHostingController(userID: requestedOwnerID)" in CELL,
+check("pet-ad-profile-route", "PPPublicUserProfileHostingController(userID: requestedOwnerID, sourceAd: ad)" in CELL,
       "Pet-ad advertiser tap opens the dedicated public profile viewer.")
 check("public-only-card-owner-fetch", "fetchPublicProfileWithUID:uid" in HELPER and "isKindOfClass:PetAd.class" in HELPER,
       "PetAd owner identity is resolved from the public projection, not the general other-user model fetch.")
@@ -54,10 +54,15 @@ check("stale-callback-guards", "profileRequestID == requestID" in PROFILE and "a
       "Late async results cannot overwrite newer requests.")
 check("arabic-and-english-strings", all(k in EN and k in AR for k in ["public_profile_title", "public_profile_ads", "public_profile_ads_empty", "public_profile_ads_error", "public_profile_unavailable"]),
       "Public profile states and headings are localized in both languages.")
-check("message-owner-action-is-wired", "onMessageOwner" in PROFILE and "PPPetAdViewerLegacyBridge.fetchOwner" in PROFILE and "PPPetAdViewerLegacyBridge.openChat" in PROFILE,
-      "Message Owner uses the existing authenticated owner fetch and canonical direct-chat bridge.")
-check("message-owner-has-loading-and-error-recovery", "isStartingOwnerChat" in PROFILE and "setOwnerChatLoading(true)" in PROFILE and "showMessageError()" in PROFILE,
-      "The direct-chat action prevents repeated taps and reports a recoverable failure.")
+contact = PROFILE.split("private func pp_messageOwner()", 1)[1].split("private func pp_rateOwner()", 1)[0]
+check("message-owner-action-is-wired", "onMessageOwner" in PROFILE and "PPPetAdViewerLegacyBridge.fetchOwner" not in contact
+      and "PPPetAdViewerLegacyBridge.openChat" in contact and "ownerID: self.userID" in contact
+      and "peerUID:user ? nil : recipientID" in BRIDGE_M and "openChatFromController:" in BRIDGE_M,
+      "Message Owner sends the authenticated recipient to the shared opening screen before fetching a profile.")
+check("message-owner-has-loading-and-error-recovery", all(item in contact for item in [
+      "guard !store.isStartingOwnerChat", "setOwnerChatLoading(true)", "setOwnerChatLoading(false)",
+      ".userCancelled", "self.pp_showMessageError(chatError as NSError)"]),
+      "Prevent repeated taps, clear progress on completion and distinguish cancellation from an error.")
 check("owner-actions-require-authentication", "pp_performAuthenticatedAction" in PROFILE and "PPPetAdViewerLegacyBridge.presentSignIn" in PROFILE,
       "Message and rating actions recover through the existing sign-in flow.")
 check("no-add-owner-or-follow-feature-added", "add owner" not in PROFILE.lower() and "follow owner" not in PROFILE.lower(),

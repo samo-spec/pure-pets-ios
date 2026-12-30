@@ -1907,74 +1907,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
         return;
     }
 
-    [PPHUD showLoading:kLang(@"Loading")];
-
-    __weak typeof(self) weakSelf = self;
-    [[ChManager sharedManager] createOrGetChatThreadWithUser:selectedUserClass
-                                                  completion:^(ChatThreadModel *chatThread, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [PPHUD dismiss];
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self) return;
-
-            if (error) {
-                [PPAlertHelper showErrorIn:self
-                                     title:[PPFirebaseSessionBridge publicChatTitleForError:error]
-                                  subtitle:[PPFirebaseSessionBridge publicChatMessageForError:error
-                                                                                  fallbackKey:@"chat_start_failed_message"]];
-                return;
-            }
-
-            if (!chatThread) {
-                [PPAlertHelper showErrorIn:self
-                                     title:kLang(@"chat_start_failed_title")
-                                  subtitle:kLang(@"chat_start_failed_message")];
-                return;
-            }
-
-            chatThread.otherUser = selectedUserClass;
-
-            void (^presentChatBlock)(void) = ^{
-                UIViewController *presenter = [PPOverlayCoordinator pp_resolvedPresenterFrom:self];
-                BOOL presented = [PPOverlayCoordinator pp_openChatThread:chatThread
-                                                            petAdContext:nil
-                                                                  fromVC:presenter];
-                if (!presented) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        UIViewController *topPresenter = [PPOverlayCoordinator pp_resolvedPresenterFrom:self];
-                        BOOL retried = [PPOverlayCoordinator pp_openChatThread:chatThread
-                                                                  petAdContext:nil
-                                                                        fromVC:topPresenter];
-                        if (!retried) {
-                            [PPAlertHelper showErrorIn:self
-                                                 title:kLang(@"chat_start_failed_title")
-                                              subtitle:kLang(@"chat_start_failed_message")];
-                        }
-                    });
-                }
-            };
-
-            UIViewController *presentedVC = self.presentedViewController;
-            if (presentedVC && !presentedVC.isBeingDismissed) {
-                [presentedVC dismissViewControllerAnimated:YES completion:^{
-                    presentChatBlock();
-                }];
-            } else if (presentedVC && presentedVC.isBeingDismissed) {
-                id<UIViewControllerTransitionCoordinator> tc = presentedVC.transitionCoordinator ?: self.transitionCoordinator;
-                if (tc) {
-                    [tc animateAlongsideTransition:nil completion:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
-                        presentChatBlock();
-                    }];
-                } else {
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                        presentChatBlock();
-                    });
-                }
-            } else {
-                presentChatBlock();
-            }
-        });
-    }];
+    [self startChatWith:selectedUserClass];
 }
 
 - (void)openChatWithThread:(ChatThreadModel *)thread {
@@ -1986,7 +1919,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
 }
 
 - (void)pp_openMessagingThread:(ChatThreadModel *)thread {
-    if (!thread) {
+    if (!thread || self.presentedViewController || self.isBeingDismissed) {
         return;
     }
 
@@ -2027,16 +1960,22 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
     }
 
     __weak typeof(self) weakSelf = self;
+    __block UserModel *selection = nil;
     PPSelectOptionViewController *picker =
     [[PPSelectOptionViewController alloc] initWithCompletion:^(id selected) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![selected isKindOfClass:UserModel.class]) {
-            return;
-        }
-
-        self.selectedUser = selected;
-        [self selectUser:selected vcName:@"chats"];
+        if (!selection && [selected isKindOfClass:UserModel.class]) selection = selected;
     }];
+    // This picker calls onSelectOption before it dismisses its own sheet.
+    picker.onDismiss = ^{
+        if (!selection) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self.viewIfLoaded.window || self.presentedViewController ||
+                ![currentUID isEqualToString:[self pp_currentChatIdentity]]) return;
+            self.selectedUser = selection;
+            [self selectUser:selection vcName:@"chats"];
+        });
+    };
 
     picker.allOptions = options;
     picker.filteredOptions = options;
@@ -2113,16 +2052,8 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
 }
 
 - (void)startChatWith:(UserModel *)user {
-    [[ChManager sharedManager] createOrGetChatThreadWithUser:user
-                                                  completion:^(ChatThreadModel *thread, NSError *error) {
-        if (error || !thread) {
-            return;
-        }
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self pp_openMessagingThread:thread];
-        });
-    }];
+    [self.chatCellBridge collapseExpanded];
+    [ChManager.sharedManager startChatWith:user fromController:self];
 }
 
 - (void)updateThreadAtindexPath:(NSIndexPath *)indexPath withOtherUserImage:(UIImage *)otherImage {

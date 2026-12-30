@@ -852,41 +852,21 @@ public final class PPPublicUserProfileHostingController: UIViewController {
             }
             guard !store.isStartingOwnerChat else { return }
             store.setOwnerChatLoading(true)
-            PPPetAdViewerLegacyBridge.fetchOwner(id: self.userID) { [weak self] user, error in
-                guard let self else { return }
-                guard error == nil, let user else {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.profileStore?.setOwnerChatLoading(false)
+            let finishChat: @Sendable (Error?) -> Void = { [weak self] chatError in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.profileStore?.setOwnerChatLoading(false)
+                    if let chatError, (chatError as? CocoaError)?.code != .userCancelled {
+                        self.pp_showMessageError(chatError as NSError)
                     }
-                    self.pp_showMessageError(error as NSError?)
-                    return
-                }
-
-                let finishChat: @Sendable (Error?) -> Void = { [weak self] chatError in
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self else { return }
-                        self.profileStore?.setOwnerChatLoading(false)
-                        if let chatError {
-                            self.pp_showMessageError(chatError as NSError)
-                        }
-                    }
-                }
-
-                if let sourceAd = self.sourceAd {
-                    PPPetAdViewerLegacyBridge.openChat(
-                        for: user,
-                        ad: sourceAd,
-                        from: self,
-                        completion: finishChat
-                    )
-                } else {
-                    PPPetAdViewerLegacyBridge.openChat(
-                        for: user,
-                        from: self,
-                        completion: finishChat
-                    )
                 }
             }
+            PPPetAdViewerLegacyBridge.openChat(
+                ownerID: self.userID,
+                ad: self.sourceAd,
+                from: self,
+                completion: finishChat
+            )
         }
     }
 

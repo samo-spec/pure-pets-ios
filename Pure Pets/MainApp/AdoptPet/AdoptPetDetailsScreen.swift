@@ -117,6 +117,13 @@ struct AdoptPetDetailsScreen: View {
                             .font(AdoptFont.bold(21, relativeTo: .title2))
                             .accessibilityAddTraits(.isHeader)
                         Text(failure).foregroundStyle(Color.ppTextSecondary)
+                        Button(PPAdoptLang(store.currentApplicationID == nil ? "adopt_inbox_title" : "adopt_inbox_open")) {
+                            guard let source = hostViewControllerProvider() else { return }
+                            if let id = store.currentApplicationID, let viewer = PPCommunityService.customerUID {
+                                PPAdoptionApplicationsController.push(from: source, viewer: viewer, id: id)
+                            } else { PPAdoptionApplicationsController.open(from: source) }
+                        }
+                        .frame(minHeight: 44)
                         Button(PPAdoptLang("Retry")) { Task { await store.refreshOrganization() } }
                             .frame(minHeight: 44)
                     }
@@ -144,9 +151,14 @@ struct AdoptPetDetailsScreen: View {
         .navigationBarHidden(true)
         .onAppear(perform: beginEntrance)
         .task { await store.refreshOrganization() }
+        .task { await store.checkApplicationReference() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PPUserManagerDidSignOutNotification"))) { _ in
+            store.forgetApplicationReference()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            guard !store.openingApplication else { return }
+            guard !store.openingApplication, hostViewControllerProvider()?.viewIfLoaded?.window != nil else { return }
             Task { await store.refreshOrganization() }
+            Task { await store.checkApplicationReference() }
         }
         .onChange(of: store.pet.version) { _ in currentImageIndex = 0 }
         .alert(PPAdoptLang("community_error_title"), isPresented: Binding(
@@ -352,6 +364,7 @@ private struct AdoptPetDetails_iPhone: View {
                 AdoptHaptics.impactMedium()
                 store.toggleFavorite()
             }
+            .disabled(store.favoritePending)
         }
         .padding(.horizontal, PPSpace.screenMargin)
         .padding(.vertical, 8)
@@ -605,7 +618,7 @@ private struct AdoptPetDetails_iPhone: View {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.text")
                         .font(.system(size: 16, weight: .semibold))
-                    Text(PPAdoptLang(store.isOwner ? "community_owner_listing" : (store.openingApplication ? "community_loading_title" : (store.isApplicationAvailable ? "community_apply_action" : (store.pet.status == "applications_closed" ? "community_status_applications_closed" : "community_application_unavailable")))))
+                    Text(PPAdoptLang(store.applicationButtonTitle))
                         .font(AdoptFont.bold(19, relativeTo: .headline))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -779,6 +792,7 @@ private struct AdoptPetDetails_iPad: View {
                         }
                 }
                 .buttonStyle(AdoptDetailsPressStyle())
+                .disabled(store.favoritePending)
             }
         }
         .padding(.horizontal, PPSpace.xl)
@@ -1006,7 +1020,7 @@ private struct AdoptPetDetails_iPad: View {
                         AdoptHaptics.impactMedium()
                         store.presentApplication(from: hostViewControllerProvider())
                     }) {
-                        Label(PPAdoptLang(store.isOwner ? "community_owner_listing" : (store.openingApplication ? "community_loading_title" : (store.isApplicationAvailable ? "community_apply_action" : (store.pet.status == "applications_closed" ? "community_status_applications_closed" : "community_application_unavailable")))), systemImage: "doc.text.fill")
+                        Label(PPAdoptLang(store.applicationButtonTitle), systemImage: "doc.text.fill")
                             .font(AdoptFont.bold(14, relativeTo: .subheadline))
                             .foregroundStyle(Color.white)
                             .padding(.horizontal, PPSpace.lg)

@@ -413,7 +413,9 @@ willConnectToSession:(UISceneSession *)session
     NSString *contextType = @"";
     NSString *contextID = @"";
     for (NSDictionary *layer in @[safeUserInfo, meta, data]) {
-        if ([PPSceneFirstScalarForKeys(layer, @[@"caseChat"]) isEqual:@"1"]) caseChat = YES;
+        if ([PPSceneFirstScalarForKeys(layer, @[@"caseChat"]) isEqual:@"1"] ||
+            ([PPSceneFirstScalarForKeys(layer, @[@"organizationProtocol"]) isEqual:@"1"] &&
+             [PPSceneFirstScalarForKeys(layer, @[@"scope"]) isEqual:@"customer.chat"])) caseChat = YES;
         if (!contextType.length) contextType = PPSceneFirstScalarForKeys(layer, @[@"contextType"]);
         if (!contextID.length) contextID = PPSceneFirstScalarForKeys(layer, @[@"contextId"]);
     }
@@ -491,6 +493,10 @@ willConnectToSession:(UISceneSession *)session
         controller.initialRoute = route;
         controller.initialApplicationID = applicationID;
         controller.initialRecipientUID = target;
+        if (caseChat && ![controller prepareAdoptionCaseMessage:safeUserInfo]) {
+            [PPHUD showError:kLang(@"community_application_unavailable")];
+            return;
+        }
         if (target.length && notificationID.length) {
             __weak typeof(self) weakSelf = self;
             controller.onAdoptionCasePresented = ^{

@@ -646,12 +646,21 @@ struct PPOrderMissionNotice: Identifiable, Equatable {
     let isError: Bool
 }
 
+struct PPOrderMissionSupportDraft: Identifiable {
+    let id = UUID()
+    let orderID: String
+    let selectedItemIDs: Set<String>
+    let wholeOrder: Bool
+    let reasonCode: String
+    let notes: String
+}
+
 enum PPOrderMissionSheet: Identifiable {
     case timeline
     case requests
     case request(PPOrderMissionRequest)
     case support
-    case supportConversationComposer
+    case supportConversationComposer(PPOrderMissionSupportDraft?)
     case composer(PPOrderMissionAction)
     case addresses
     case fulfillment(PPOrderMissionFulfillment)

@@ -14,7 +14,6 @@
 #import "PPAlertHelper.h"
 #import "PPAnalytics.h"
 #import "PPCommerceFeedbackManager.h"
-#import "PPFirebaseSessionBridge.h"
 #import "PPImageLoaderManager.h"
 #import "PPNavigationController.h"
 #import "PPNetworkRetryHelper.h"
@@ -103,10 +102,11 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
 }
 
 @interface PPPetAdViewerLegacyBridge ()
-+ (void)pp_openChatForUser:(UserModel *)user
-                       ad:(nullable PetAd *)ad
-       fromViewController:(UIViewController *)viewController
-               completion:(void (^)(NSError * _Nullable error))completion;
++ (void)pp_openChatForUser:(nullable UserModel *)user
+                   ownerID:(nullable NSString *)ownerID
+                        ad:(nullable PetAd *)ad
+        fromViewController:(UIViewController *)viewController
+                completion:(void (^)(NSError * _Nullable error))completion;
 @end
 
 @implementation PPPetAdViewerLegacyBridge
@@ -683,6 +683,7 @@ fromViewController:(UIViewController *)viewController
              completion:(void (^)(NSError * _Nullable))completion
 {
     [self pp_openChatForUser:user
+                     ownerID:nil
                           ad:nil
           fromViewController:viewController
                   completion:completion];
@@ -694,24 +695,41 @@ fromViewController:(UIViewController *)viewController
             completion:(void (^)(NSError * _Nullable))completion
 {
     [self pp_openChatForUser:user
+                     ownerID:nil
                           ad:ad
           fromViewController:viewController
                   completion:completion];
 }
 
-+ (void)pp_openChatForUser:(UserModel *)user
-                       ad:(nullable PetAd *)ad
-       fromViewController:(UIViewController *)viewController
-               completion:(void (^)(NSError * _Nullable))completion
++ (void)openChatForOwnerID:(NSString *)ownerID
+                        ad:(nullable PetAd *)ad
+        fromViewController:(UIViewController *)viewController
+                completion:(void (^)(NSError * _Nullable))completion
 {
-    UserModel *resolvedUser = user;
-    if (resolvedUser.ID.length == 0 && ad.ownerID.length > 0) {
-        resolvedUser = [[UserModel alloc] init];
-        resolvedUser.ID = ad.ownerID;
-        resolvedUser.UserName = ad.ownerName ?: @"";
-    }
+    [self pp_openChatForUser:nil
+                     ownerID:ownerID
+                          ad:ad
+          fromViewController:viewController
+                  completion:completion];
+}
 
-    if (ad && ad.adID.length == 0) {
++ (void)pp_openChatForUser:(nullable UserModel *)user
+                   ownerID:(nullable NSString *)ownerID
+                        ad:(nullable PetAd *)ad
+        fromViewController:(UIViewController *)viewController
+                completion:(void (^)(NSError * _Nullable))completion
+{
+    NSString *accountID = [[self currentUserID] copy];
+    NSString *recipientID = [(ownerID ?: user.ID)
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *adOwnerID = [ad.ownerID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *adID = [ad.adID copy];
+    // Keep the ad as the source of identity when an advertiser model is incomplete.
+    if (user && !recipientID.length && adOwnerID.length) {
+        recipientID = adOwnerID;
+        user = nil;
+    }
+    if (!recipientID.length || (ad && (!adID.length || ![adOwnerID isEqualToString:recipientID]))) {
         NSError *contextError = [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
                                                     code:1007
                                                 userInfo:@{
@@ -725,86 +743,26 @@ fromViewController:(UIViewController *)viewController
         return;
     }
 
-    if (ad.adID.length > 0) {
-        NSString *adOwnerID = [ad.ownerID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
-        NSString *recipientID = [resolvedUser.ID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
-        if (adOwnerID.length == 0 || recipientID.length == 0 || ![adOwnerID isEqualToString:recipientID]) {
-            NSError *contextError = [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
-                                                        code:1007
-                                                    userInfo:@{
-                NSLocalizedDescriptionKey:
-                    [Language get:@"pet_ad_viewer_chat_failed"
-                            alter:@"The chat could not be opened."]
-            }];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(contextError);
-            });
-            return;
-        }
-    }
-
-    UIViewController *presenter = viewController ?: [AppMgr topViewController];
-
-    void (^presentThreadBlock)(ChatThreadModel *) = ^(ChatThreadModel *thread) {
-        UIViewController *targetPresenter = presenter ?: [AppMgr topViewController];
-        BOOL didRequestPresentation =
-            [PPOverlayCoordinator pp_openChatThread:thread
-                                       petAdContext:ad
-                                             fromVC:targetPresenter];
-        if (!didRequestPresentation) {
-            targetPresenter = [AppMgr topViewController];
-            didRequestPresentation =
-                [PPOverlayCoordinator pp_openChatThread:thread
-                                           petAdContext:ad
-                                                 fromVC:targetPresenter];
-        }
-        if (!didRequestPresentation) {
-            NSError *presentationError =
-                [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
-                                    code:1006
-                                userInfo:@{
-                NSLocalizedDescriptionKey:
-                    [Language get:@"pet_ad_viewer_chat_failed"
-                           alter:@"The chat could not be opened."]
-            }];
-            completion(presentationError);
-            return;
-        }
-        completion(nil);
-    };
-
-    [ChManager.sharedManager
-     createOrGetChatThreadWithUser:resolvedUser
-     contextType:(ad.adID.length > 0 ? @"pet_ad" : nil)
-     contextID:(ad.adID.length > 0 ? ad.adID : nil)
-     completion:^(ChatThreadModel * _Nullable thread,
-                  NSError * _Nullable error) {
-        if (thread && !error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                presentThreadBlock(thread);
-            });
-            return;
-        }
-
-        NSError *finalError = error ?: [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
-                                                            code:1008
-                                                        userInfo:@{
-            NSLocalizedDescriptionKey:
-                [Language get:@"pet_ad_viewer_chat_failed"
-                        alter:@"The chat could not be opened."]
-        }];
-        NSString *message = [PPFirebaseSessionBridge publicMessageForError:finalError
-                                                               fallbackKey:@"pet_ad_viewer_chat_failed"];
-        NSMutableDictionary *errorInfo = [@{
-            NSLocalizedDescriptionKey: message
-        } mutableCopy];
-        errorInfo[NSUnderlyingErrorKey] = finalError;
-        NSError *publicError = [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
-                                                    code:1007
-                                                userInfo:errorInfo.copy];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            completion(publicError);
-        });
+    [ChManager.sharedManager openChatFromController:viewController ?: [AppMgr topViewController]
+                                              user:user
+                                           peerUID:user ? nil : recipientID
+                                       contextType:ad ? @"pet_ad" : nil
+                                         contextID:adID
+                                             petAd:ad
+                                         accessory:nil
+                                      inquiryDraft:nil
+                                        canPresent:^BOOL{
+        return [accountID isEqualToString:[self currentUserID]] &&
+            [accountID isEqualToString:FIRAuth.auth.currentUser.uid] &&
+            ![accountID isEqualToString:recipientID] &&
+            (!user || [recipientID isEqualToString:user.ID]) &&
+            (!ad || ([adID isEqualToString:ad.adID] && [recipientID isEqualToString:ad.ownerID]));
+    } completion:^(BOOL presented) {
+        // The shared screen owns retry/error UI. Report cancellation to the caller
+        // so closing it cannot count as a successful contact.
+        completion(presented ? nil : [NSError errorWithDomain:NSCocoaErrorDomain
+                                                        code:NSUserCancelledError
+                                                    userInfo:nil]);
     }];
 }
 

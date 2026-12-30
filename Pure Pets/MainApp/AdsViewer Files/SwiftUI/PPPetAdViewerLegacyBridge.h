@@ -147,6 +147,13 @@ fromViewController:(UIViewController *)viewController
             completion:(void (^)(NSError * _Nullable error))completion
     NS_SWIFT_NAME(openChat(for:ad:from:completion:));
 
+/// A profile knows the identity before it has a chat model. Resolve it in the opening screen.
++ (void)openChatForOwnerID:(NSString *)ownerID
+                        ad:(nullable PetAd *)ad
+        fromViewController:(UIViewController *)viewController
+                completion:(void (^)(NSError * _Nullable error))completion
+    NS_SWIFT_NAME(openChat(ownerID:ad:from:completion:));
+
 + (void)openOfficialSupportChatFromViewController:(UIViewController *)viewController
     NS_SWIFT_NAME(openOfficialSupportChat(from:));
 

@@ -1296,12 +1296,12 @@ static NSSet<NSString *> *PPGeoHashPrefixesAroundCoordinate(CLLocationCoordinate
         if (item.url.length > 0) [imageURLs addObject:item.url];
     }
     
-    [PPImageCollection deleteEntityMediaWithEntityType:@"ads" entityID:ad.adID completion:nil];
-
-    [[[self.db collectionWithPath:kPetAdsCollection] documentWithPath:ad.adID]
+    NSString *listingID = [ad.adID copy];
+    [[[self.db collectionWithPath:kPetAdsCollection] documentWithPath:listingID]
      deleteDocumentWithCompletion:^(NSError *error) {
-        if (!error && imageURLs.count > 0) {
-            [PPFunc pp_deleteStorageImagesForURLs:imageURLs];
+        if (!error) {
+            [PPImageCollection deleteEntityMediaWithEntityType:@"ads" entityID:listingID completion:nil];
+            if (imageURLs.count > 0) [PPFunc pp_deleteStorageImagesForURLs:imageURLs];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) completion(error);

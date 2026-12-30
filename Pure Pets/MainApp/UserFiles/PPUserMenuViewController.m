@@ -17,8 +17,6 @@
 #import "SettingVC.h"
 #import "CartViewController.h"
 #import "OrderHistoryViewController.h"
-#import "PurchasedItemsViewController.h"
-#import "MyItemsViewController.h"
 #import "PPGeneralSupportViewController.h"
 #import "LeaveFeedbackViewController.h"
 #import "MainController.h"
@@ -275,6 +273,10 @@
             if (![PPFunc PPUserCheck]) return;
             CartViewController *vc = [CartViewController new];
             [self.navigationController pushViewController:vc animated:YES];
+            break;
+        }
+        case PPUserMenuActionTypeAdoptionApplications: {
+            [PPAdoptionApplicationsController openFrom:self];
             break;
         }
         case PPUserMenuActionTypePurchased: {

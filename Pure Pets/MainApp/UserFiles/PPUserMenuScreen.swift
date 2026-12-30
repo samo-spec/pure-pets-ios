@@ -71,6 +71,7 @@ private func loc(_ key: String, alter: String? = nil) -> String {
     case appearanceSystem
     case appearanceLight
     case appearanceDark
+    case adoptionApplications
 }
 
 @objc public protocol PPUserMenuHostingDelegate: AnyObject {
@@ -1321,6 +1322,9 @@ struct PPUserMenuPhoneView: View {
                 separator
                 row(.purchased, "stitch_purchases", "doc.text", .ppMenuAddressAccent,
                     hint: "user_menu_purchased_subtitle")
+                separator
+                row(.adoptionApplications, "adopt_inbox_title", "pawprint", .ppMenuPetsAccent,
+                    hint: "adopt_inbox_subtitle")
                 if state.isProductionActive {
                     separator
                     row(.production, "showProdection", "doc.on.doc", .ppMenuPetsAccent,
@@ -2178,6 +2182,15 @@ struct PPUserMenuPadView: View {
                     tint: Color.ppInfo
                 ) {
                     onAction(.purchased)
+                }
+
+                padActivityTile(
+                    icon: "pawprint",
+                    titleKey: "adopt_inbox_title",
+                    subtitleKey: "adopt_inbox_subtitle",
+                    tint: Color.ppAdoptionInk
+                ) {
+                    onAction(.adoptionApplications)
                 }
 
                 if state.isProductionActive {

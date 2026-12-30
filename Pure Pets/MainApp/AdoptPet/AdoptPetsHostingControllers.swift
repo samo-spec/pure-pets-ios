@@ -39,6 +39,10 @@ final class AdoptPetsViewController: UIViewController {
 
         let isRTL = Language.isRTL()
         let adoptScreen = AdoptPetListScreen(
+            onApplications: { [weak self] in
+                guard let self else { return }
+                PPAdoptionApplicationsController.open(from: self)
+            },
             onSelectPet: { [weak self] pet in
                 self?.openDetails(for: pet)
             },

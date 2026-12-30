@@ -26,8 +26,8 @@ struct PPOrderMissionSheetRoot: View {
                 )
             case .support:
                 PPOrderMissionSupportSheet(store: store)
-            case .supportConversationComposer:
-                PPOrderMissionSupportConversationSheet(store: store)
+            case let .supportConversationComposer(draft):
+                PPOrderMissionSupportConversationSheet(store: store, draft: draft)
             case let .composer(action):
                 PPOrderMissionComposerSheet(action: action, store: store)
             case .addresses:
@@ -1819,10 +1819,20 @@ private struct PPOrderMissionSupportConversationSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
 
-    @State private var isWholeOrderSelected = true
-    @State private var selectedItemIDs: Set<String> = []
+    @State private var isWholeOrderSelected: Bool
+    @State private var selectedItemIDs: Set<String>
     @State private var selectedReasonCode: String?
-    @State private var message = ""
+    @State private var message: String
+
+    @State private var inquiryTooLong = false
+
+    init(store: PPOrderDetailsMissionControlStore, draft: PPOrderMissionSupportDraft?) {
+        self.store = store
+        _isWholeOrderSelected = State(initialValue: draft?.wholeOrder ?? true)
+        _selectedItemIDs = State(initialValue: draft?.selectedItemIDs ?? [])
+        _selectedReasonCode = State(initialValue: draft?.reasonCode)
+        _message = State(initialValue: draft?.notes ?? "")
+    }
 
     private var reasons: [PPOrderMissionReason] {
         [
@@ -1923,6 +1933,9 @@ private struct PPOrderMissionSupportConversationSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .accessibilityElement(children: .contain)
+        .alert(PPOrderMissionText("chat_message_too_long"), isPresented: $inquiryTooLong) {
+            Button(PPOrderMissionText("Close"), role: .cancel) {}
+        }
     }
 
     private var orderSummary: some View {
@@ -2155,10 +2168,15 @@ private struct PPOrderMissionSupportConversationSheet: View {
             Button {
                 guard let selectedReason else { return }
                 store.startSupportConversation(
-                    selectedItemIDs: selectedItemIDs,
-                    wholeOrder: isWholeOrderSelected,
+                    draft: PPOrderMissionSupportDraft(
+                        orderID: store.state.orderID,
+                        selectedItemIDs: selectedItemIDs,
+                        wholeOrder: isWholeOrderSelected,
+                        reasonCode: selectedReason.code,
+                        notes: message
+                    ),
                     reasonTitle: selectedReason.title,
-                    notes: message
+                    onTooLong: { inquiryTooLong = true }
                 )
             } label: {
                 HStack(spacing: PPSpace.md) {

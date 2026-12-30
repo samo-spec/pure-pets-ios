@@ -80,15 +80,24 @@ class PetCheckContracts(unittest.TestCase):
         bridge = between(viewer("LegacyBridge.m"), "NSString *question = PPAccessoryBridgeTrimmedString(draft)",
                          "+ (void)openSupportFromViewController:")
         self.assertIn("initialInquiryDraft:question", bridge)
-        completion = bridge.split("createOrGetChatThreadWithUser:", 1)[1]
-        self.assertIn("[accountID isEqualToString:[self currentUserID]]", completion)
-        self.assertIn("[sellerID isEqualToString:accessory.ownerID]", completion)
-        self.assertIn("accessoryContext:accessory", completion)
+        check = between(bridge, "BOOL (^canPresent)(void)", "};")
+        for guard in ("[accountID isEqualToString:[self currentUserID]]",
+                      "[accountID isEqualToString:FIRAuth.auth.currentUser.uid]",
+                      "[sellerID isEqualToString:accessory.ownerID]",
+                      "[sellerID isEqualToString:owner.ID]",
+                      "[productID isEqualToString:accessory.accessoryID]",
+                      "[self isChatAllowedForUser:owner]"):
+            self.assertIn(guard, check)
+        self.assertEqual(bridge.count("canPresent:canPresent"), 2)
+        self.assertIn("openChatFromController:presenter", bridge)
+        self.assertIn("accessory:accessory", bridge)
+        self.assertIn("inquiryDraft:draft ? question : nil", bridge)
+        self.assertNotIn("createOrGetChatThreadWithUser:", bridge)
 
     def test_chat_composer_prefill_is_unsent(self):
         chat = (MAIN / "NewChats/SwiftUI/PPMessagingScreen.swift").read_text()
-        overlay = (MAIN / "ModrenAppVC/PPOverlayCoordinator.m").read_text()
-        self.assertIn("configureWithChatThread:thread accessoryContext:accessory inquiryDraft:draft", overlay)
+        manager = (MAIN / "NewChats/ChManager.m").read_text()
+        self.assertIn("configureWithChatThread:thread accessoryContext:accessory inquiryDraft:draft", manager)
         self.assertIn("@objc(configureWithChatThread:accessoryContext:inquiryDraft:)", chat)
         prefill = between(chat, "if !isSupport, let accessoryContext,", "if let supportInquiryDraft {")
         self.assertIn("composer.message.isEmpty", prefill)

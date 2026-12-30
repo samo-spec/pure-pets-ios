@@ -4,6 +4,303 @@ import PurePetsMessagingUI
 import SwiftUI
 import UIKit
 
+import FirebaseAuth
+import os.signpost
+
+// A single modal presentation spans lookup, validation and the real transcript.
+// No placeholder thread, composer, read receipt or listener exists during lookup.
+private final class ChatOpeningState: ObservableObject {
+    @Published var problem: String?
+    let heading: String
+
+    init(_ heading: String) { self.heading = heading }
+}
+
+private struct ChatOpeningView: View {
+    @ObservedObject var state: ChatOpeningState
+    let cancel: () -> Void
+    let retry: () -> Void
+
+    private func text(_ key: String) -> String {
+        Language.get(key, alter: key) ?? NSLocalizedString(key, comment: "")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button(action: cancel) {
+                    Image(systemName: "chevron.backward")
+                        .font(.body.weight(.semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(text("chat.cancel"))
+                .accessibilityIdentifier("pp.chat.open.cancel")
+                Text(state.heading)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(PPMessagingPalette.primaryText)
+            Divider()
+            GeometryReader { bounds in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        if let problem = state.problem {
+                            Text(text("chat_start_failed_title"))
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                            Text(problem)
+                                .foregroundStyle(PPMessagingPalette.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button(text("Retry"), action: retry)
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.large)
+                                .accessibilityIdentifier("pp.chat.open.retry")
+                        } else {
+                            ProgressView {
+                                Text(text("support_hub_opening"))
+                                    .font(.body)
+                                    .foregroundStyle(PPMessagingPalette.secondaryText)
+                            }
+                            .accessibilityIdentifier("pp.chat.open.progress")
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, minHeight: bounds.size.height)
+                }
+            }
+        }
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .tint(PurePetsMessagingTheme.signal)
+        .environment(\.layoutDirection, (Language.currentLanguageCode() ?? "en").hasPrefix("ar") ? .rightToLeft : .leftToRight)
+        .accessibilityAction(.escape, cancel)
+    }
+}
+
+@objc(PPChatOpeningController)
+final class PPChatOpeningController: UIViewController {
+    private static let byWindow = NSMapTable<UIWindow, PPChatOpeningController>.weakToWeakObjects()
+    private static let log = OSLog(subsystem: Bundle.main.bundleIdentifier ?? "PurePets", category: "ChatOpen")
+    private let trace = OSSignpostID(log: PPChatOpeningController.log)
+    private weak var sourceWindow: UIWindow?
+    private var state = ChatOpeningState("")
+    private var accountID = ""
+    private var validation: (() -> Bool)?
+    private var resolve: ((PPChatOpeningController, Int) -> Void)?
+    private var completion: ((Bool) -> Void)?
+    private var authHandle: AuthStateDidChangeListenerHandle?
+    private var timeout: DispatchWorkItem?
+    private var generation = 0
+    private var active = false
+    private var visible = false
+    private var closing = false
+    private var pending: PPMessagingSwiftUIHostController?
+
+    @objc(presentFrom:heading:accountID:validation:resolve:completion:)
+    static func present(from presenter: UIViewController, heading: String, accountID: String,
+                        validation: (() -> Bool)?,
+                        resolve: @escaping (PPChatOpeningController, Int) -> Void,
+                        completion: ((Bool) -> Void)?) {
+        // UIKit can invoke the support action while its menu still occupies
+        // the presentation slot. Join that dismissal, never stack on the menu.
+        let launch = { [weak presenter] in
+            guard let presenter else { completion?(false); return }
+            show(from: presenter, heading: heading, accountID: accountID,
+                 validation: validation, resolve: resolve, completion: completion)
+        }
+        if let menu = presenter.presentedViewController, menu is UIAlertController || menu.isBeingDismissed {
+            DispatchQueue.main.async {
+                guard let transition = menu.transitionCoordinator, menu.isBeingDismissed else {
+                    launch()
+                    return
+                }
+                let joined = transition.animate(alongsideTransition: nil) { context in
+                    if context.isCancelled { completion?(false) }
+                    else { DispatchQueue.main.async(execute: launch) }
+                }
+                if !joined { launch() }
+            }
+        } else {
+            launch()
+        }
+    }
+
+    private static func show(from presenter: UIViewController, heading: String, accountID: String,
+                             validation: (() -> Bool)?,
+                             resolve: @escaping (PPChatOpeningController, Int) -> Void,
+                             completion: ((Bool) -> Void)?) {
+        let top = (presenter as? UINavigationController)?.topViewController ?? presenter
+        guard let window = presenter.viewIfLoaded?.window,
+              byWindow.object(forKey: window) == nil,
+              !(top is PPChatOpeningController), !(top is PPMessagingSwiftUIHostController),
+              !presenter.isBeingDismissed, !presenter.isMovingFromParent,
+              presenter.presentedViewController == nil,
+              Auth.auth().currentUser?.uid == accountID, validation?() != false else {
+            completion?(false)
+            return
+        }
+
+        let screen = PPChatOpeningController()
+        screen.sourceWindow = window
+        byWindow.setObject(screen, forKey: window)
+        screen.state = ChatOpeningState(heading)
+        screen.accountID = accountID
+        screen.validation = validation
+        screen.resolve = resolve
+        screen.completion = completion
+        let nav = PPNavigationController(rootViewController: screen)
+        nav.modalPresentationStyle = .fullScreen
+        nav.modalPresentationCapturesStatusBarAppearance = true
+        nav.setNavigationBarHidden(true, animated: false)
+        os_signpost(.begin, log: log, name: "Open conversation", signpostID: screen.trace)
+        presenter.present(nav, animated: !UIAccessibility.isReduceMotionEnabled)
+        guard nav.presentingViewController != nil else {
+            screen.finish(false)
+            return
+        }
+        screen.authHandle = Auth.auth().addStateDidChangeListener { [weak screen] _, current in
+            guard let screen, current?.uid != screen.accountID else { return }
+            screen.cancel()
+        }
+        screen.start()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let host = UIHostingController(rootView: ChatOpeningView(
+            state: state, cancel: { [weak self] in self?.cancel() },
+            retry: { [weak self] in self?.start() }
+        ))
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        visible = true
+        os_signpost(.event, log: Self.log, name: "Opening screen visible", signpostID: trace)
+        if closing { dismissOpening() } else { showIfReady() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        visible = false
+        if !closing && (isBeingDismissed || navigationController?.isBeingDismissed == true ||
+                        navigationController?.presentingViewController == nil) {
+            finish(false)
+        }
+    }
+
+    private var valid: Bool {
+        Auth.auth().currentUser?.uid == accountID && validation?() != false &&
+            navigationController?.topViewController === self &&
+            navigationController?.isBeingDismissed == false
+    }
+
+    private func start() {
+        guard !active, !closing, pending == nil else { return }
+        guard valid else { cancel(); return }
+        state.problem = nil
+        generation += 1
+        let token = generation
+        active = true
+        let deadline = DispatchWorkItem { [weak self] in
+            self?.fail(token, message: Language.get("connection_timeout_message", alter: "connection_timeout_message") ?? "")
+        }
+        timeout = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + 35, execute: deadline)
+        resolve?(self, token)
+    }
+
+    @objc(isCurrent:)
+    func isCurrent(_ token: Int) -> Bool {
+        guard active, !closing, generation == token else { return false }
+        guard valid else { cancel(); return false }
+        return true
+    }
+
+    @objc(fail:message:)
+    func fail(_ token: Int, message: String) {
+        guard isCurrent(token) else { return }
+        active = false
+        timeout?.cancel()
+        state.problem = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
+    @objc(accept:chat:)
+    func accept(_ token: Int, chat: PPMessagingSwiftUIHostController) {
+        guard isCurrent(token) else { return }
+        active = false
+        timeout?.cancel()
+        pending = chat
+        chat.didLoadFirstPage = { [trace] in
+            os_signpost(.event, log: Self.log, name: "First history snapshot applied", signpostID: trace)
+        }
+        os_signpost(.event, log: Self.log, name: "Thread validated", signpostID: trace)
+        showIfReady()
+    }
+
+    private func showIfReady() {
+        guard visible, !closing, let chat = pending, let nav = navigationController else { return }
+        guard valid else { cancel(); return }
+        closing = true
+        pending = nil
+        resolve = nil
+        // Keep the first-use draft at its source until UIKit confirms the handoff.
+        chat.didOpenConversation = { [self] in
+            finish(Auth.auth().currentUser?.uid == accountID && validation?() != false)
+        }
+        nav.setViewControllers([chat], animated: false)
+    }
+
+    private func cancel() {
+        guard !closing else { return }
+        closing = true
+        active = false
+        pending = nil
+        timeout?.cancel()
+        if visible { dismissOpening() }
+    }
+
+    private func dismissOpening() {
+        guard let nav = navigationController, nav.presentingViewController != nil else {
+            finish(false)
+            return
+        }
+        nav.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [self] in finish(false) }
+    }
+
+    private func finish(_ success: Bool) {
+        if let sourceWindow, Self.byWindow.object(forKey: sourceWindow) === self {
+            Self.byWindow.removeObject(forKey: sourceWindow)
+        }
+        closing = true
+        active = false
+        timeout?.cancel()
+        if let authHandle { Auth.auth().removeStateDidChangeListener(authHandle) }
+        authHandle = nil
+        resolve = nil
+        validation = nil
+        let callback = completion
+        completion = nil
+        os_signpost(.end, log: Self.log, name: "Open conversation", signpostID: trace, "opened=%d", success ? 1 : 0)
+        callback?(success)
+    }
+
+    deinit {
+        if let authHandle { Auth.auth().removeStateDidChangeListener(authHandle) }
+    }
+}
+
 // The existing host owns transport and navigation; this view owns presentation only.
 struct MessagingScreenVC: View {
     @ObservedObject var state: PPMessagingScreenState

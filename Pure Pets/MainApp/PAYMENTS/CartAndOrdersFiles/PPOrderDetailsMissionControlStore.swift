@@ -51,6 +51,7 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
     private var didPresentEntryState = false
     private var requestEventsRevision = 0
     private var pendingPostDismissAction: (() -> Void)?
+    private var pendingSupportChatID: UUID?
 
     init(bridge: PPOrderDetailsMissionControlBridge) {
         self.bridge = bridge
@@ -72,6 +73,7 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
                 )
                 if !nextState.isAuthorized && !nextState.isInitialLoading {
                     self.pendingPostDismissAction = nil
+                    self.pendingSupportChatID = nil
                     self.pendingFulfillmentID = nil
                     self.addressListRequest += 1
                     self.addresses = []
@@ -243,7 +245,8 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
     }
 
     func openDriverChat() {
-        guard state.isAuthorized, state.canChatWithDriver, !isOpeningDriverChat else { return }
+        guard state.isAuthorized, state.canChatWithDriver,
+              !isOpeningDriverChat, pendingSupportChatID == nil else { return }
         let presenter = presenter ?? AppManager.sharedInstance().topViewController()
         isOpeningDriverChat = true
         bridge.openDriverChat(from: presenter) { [weak self] error in
@@ -408,17 +411,18 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
 
     func chatWithSupport() {
         dismissSheetThen { [weak self] in
-            self?.activeSheet = .supportConversationComposer
+            self?.activeSheet = .supportConversationComposer(nil)
         }
     }
 
     func startSupportConversation(
-        selectedItemIDs: Set<String>,
-        wholeOrder: Bool,
-        reasonTitle: String,
-        notes: String
+        draft: PPOrderMissionSupportDraft, reasonTitle: String, onTooLong: () -> Void
     ) {
-        guard state.isAuthorized, !state.orderID.isEmpty else {
+        guard pendingSupportChatID == nil, !isOpeningDriverChat else { return }
+        let selectedItemIDs = draft.selectedItemIDs
+        let wholeOrder = draft.wholeOrder
+        let notes = draft.notes
+        guard state.isAuthorized, !state.orderID.isEmpty, state.orderID == draft.orderID else {
             notice = PPOrderMissionNotice(
                 title: PPOrderMissionText("Error"),
                 message: PPOrderMissionText("order_mission_permission_denied"),
@@ -503,12 +507,31 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
         }
 
         let initialInquiry = lines.joined(separator: "\n\n")
+        guard initialInquiry.utf16.count <= 4000 else {
+            onTooLong()
+            return
+        }
+        // The form's @State disappears with the sheet. Retain its values only
+        // through this handoff and restore them if the user returns without a chat.
+        pendingSupportChatID = draft.id
         dismissSheetThen { [weak self, weak presenter] in
-            guard let self, let presenter else { return }
+            guard let self, self.pendingSupportChatID == draft.id else { return }
+            guard let presenter, self.state.isAuthorized, self.state.orderID == draft.orderID else {
+                self.pendingSupportChatID = nil
+                return
+            }
             self.bridge.openSupportChat(
                 from: presenter,
                 initialInquiry: initialInquiry
-            )
+            ) { [weak self] presented in
+                Task { @MainActor in
+                    guard let self, self.pendingSupportChatID == draft.id else { return }
+                    self.pendingSupportChatID = nil
+                    guard !presented, self.state.isAuthorized, self.bridge.hasCurrentOwnerAuthority,
+                          self.state.orderID == draft.orderID, self.activeSheet == nil else { return }
+                    self.activeSheet = .supportConversationComposer(draft)
+                }
+            }
         }
     }
 

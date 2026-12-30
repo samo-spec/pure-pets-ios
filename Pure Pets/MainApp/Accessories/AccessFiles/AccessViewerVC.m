@@ -133,7 +133,7 @@
     }
     [PPAccessoryViewerLegacyBridge chatWithOwner:seller
                                        accessory:self.accessAds
-                              fromViewController:self];
+                              fromViewController:self.navigationController.visibleViewController ?: self];
 }
 
 - (void)sellerProfileDidTapCall:(UserModel *)seller

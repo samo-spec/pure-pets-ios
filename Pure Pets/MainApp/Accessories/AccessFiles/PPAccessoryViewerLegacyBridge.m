@@ -14,11 +14,9 @@
 #import "PPAnalytics.h"
 #import "PPCommerceFeedbackManager.h"
 #import "PPDataViewInput.h"
-#import "PPFirebaseSessionBridge.h"
 #import "PPHUD.h"
 #import "PPImageLoaderManager.h"
 #import "PPNavigationController.h"
-#import "PPOverlayCoordinator.h"
 #import "PPNetworkRetryHelper.h"
 #import "PPSelectPaymentVC.h"
 #import "PPUniversalCellHelper.h"
@@ -1813,43 +1811,53 @@ fromViewController:(UIViewController *)viewController
 {
     if (!owner || !accessory) return;
     NSString *question = PPAccessoryBridgeTrimmedString(draft);
-    NSString *accountID = [self currentUserID];
+    NSString *accountID = [[self currentUserID] copy];
     NSString *sellerID = PPAccessoryBridgeTrimmedString(accessory.ownerID);
+    NSString *productID = [accessory.accessoryID copy];
     BOOL isSupport = [sellerID isEqualToString:PPAccessoryOfficialSupportUserID];
-    if (draft && (!question.length || question.length > 4000 ||
-                  !accountID.length || !sellerID.length || [self isOwnAccessory:accessory] ||
-                  ![sellerID isEqualToString:owner.ID] ||
-                  (!isSupport && ![self isChatAllowedForUser:owner]))) return;
-
-    [self trackInteractionCode:PPItemInteractionTypeChat forAccessory:accessory];
     UIViewController *presenter = PPAccessoryResolvedPresenter(viewController);
-    if (draft && isSupport) {
-        // The support thread belongs to the customer. Keep product context in
-        // the editable question instead of overwriting that thread's identity.
-        [ChManager.sharedManager openSupportChatFromController:presenter
-                                           initialInquiryDraft:question];
+    if (![self isSignedIn] || !accountID.length) {
+        [UserManager showPromptOnTopController];
         return;
     }
-    [[ChManager sharedManager] createOrGetChatThreadWithUser:owner completion:^(ChatThreadModel * _Nullable chatThread, NSError * _Nullable error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (draft && (![accountID isEqualToString:[self currentUserID]] ||
-                          ![sellerID isEqualToString:owner.ID] ||
-                          ![sellerID isEqualToString:accessory.ownerID] ||
-                          ![self isChatAllowedForUser:owner] || !presenter.viewIfLoaded.window)) return;
-            if (error || !chatThread) {
-                [PPAlertHelper showErrorIn:presenter
-                                     title:[PPFirebaseSessionBridge publicChatTitleForError:error]
-                                  subtitle:[PPFirebaseSessionBridge publicChatMessageForError:error
-                                                                                  fallbackKey:@"chat_start_failed_message"]];
-                return;
-            }
-            [PPOverlayCoordinator pp_openChatThread:chatThread
-                                   accessoryContext:accessory
-                                       inquiryDraft:draft ? question : nil
-                                             fromVC:presenter
-                                           animated:YES];
-        });
-    }];
+
+    // The seller profile can also open a chat without a draft. Recheck the
+    // original account, product and recipient on retry and before handoff.
+    BOOL (^canPresent)(void) = ^BOOL{
+        return [accountID isEqualToString:[self currentUserID]] &&
+            [accountID isEqualToString:FIRAuth.auth.currentUser.uid] &&
+            productID.length && [productID isEqualToString:accessory.accessoryID] &&
+            sellerID.length && [sellerID isEqualToString:owner.ID] &&
+            [sellerID isEqualToString:accessory.ownerID] && ![self isOwnAccessory:accessory] &&
+            (!draft || isSupport || [self isChatAllowedForUser:owner]);
+    };
+    if ((draft && (!question.length || question.length > 4000)) || !canPresent()) {
+        [PPAlertHelper showErrorIn:presenter
+                             title:kLang(@"SomethingWentWrong")
+                          subtitle:kLang(@"chat_start_failed_message")];
+        return;
+    }
+
+    [self trackInteractionCode:PPItemInteractionTypeChat forAccessory:accessory];
+    if (draft && isSupport) {
+        // Keep product context in the editable support inquiry.
+        [ChManager.sharedManager openSupportChatFromController:presenter
+                                           initialInquiryDraft:question
+                                                  generalTopic:nil
+                                                    canPresent:canPresent
+                                                    completion:nil];
+        return;
+    }
+    [ChManager.sharedManager openChatFromController:presenter
+                                              user:owner
+                                           peerUID:nil
+                                       contextType:nil
+                                         contextID:nil
+                                             petAd:nil
+                                         accessory:accessory
+                                      inquiryDraft:draft ? question : nil
+                                        canPresent:canPresent
+                                        completion:nil];
     [PPCommerceFeedbackManager.shared
      playEvent:PPCommerceFeedbackEventPaymentAction];
 }

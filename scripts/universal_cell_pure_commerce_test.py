@@ -135,9 +135,14 @@ class PureCommerceTests(unittest.TestCase):
     def test_host_completion_paths(self):
         app = ROOT / "MainApp"
         for path in ("ModrenAppVC/PPHomeViewController.m", "ModrenAppVC/PPDataView/PPMarketplaceDataViewBridge.m",
-                     "UserFiles/MyItemsViewControllerr.m", "ModrenAppVC/Search/PPSearchViewController.m",
+                     "ModrenAppVC/Search/PPSearchViewController.m",
                      "GEMENI/PPNovaProductMessageCell.m", "PetsAdsFiles/AdsBrowser/PPAdsBrowser.m"):
             self.assertIn("PPUniversalCell_commitQuantity:", (app / path).read_text(), path)
+        library = (app / "UserFiles/MyItemsViewController.swift").read_text()
+        saved = region(library, "func commit(_ target:", "func notify(")
+        for token in ("let token = begin(item)", "PPAccessoryViewerLegacyBridge.commitCartQuantity(",
+                      "self.finish(id, token)", "guard !cancelled", "accepted && quantity == target"):
+            self.assertIn(token, saved)
         bridge = (app / "Accessories/AccessFiles/PPAccessoryViewerLegacyBridge.m").read_text()
         commit = region(bridge, "+ (void)commitCartQuantity:", "+ (void)updateCartQuantity:")
         for token in ("showsSuccessToast:NO", "PPAccessoryCartResultCodeCancelled", "addedQuantity > 0",

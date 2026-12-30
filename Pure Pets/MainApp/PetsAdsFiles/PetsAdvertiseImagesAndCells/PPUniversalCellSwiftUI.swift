@@ -3789,8 +3789,14 @@ private struct PPUniversalCardRenderer: View {
         showProductProviders && userShowProductProviders
     }
 
+    private var showsAddToCart: Bool {
+        store.context != .savedForLater && store.model.usesQuantityControl &&
+            !store.isOutOfStock && !store.requiresVariantSelection && store.quantity == 0 &&
+            showsBottomCTA && !store.isContextFocused
+    }
+
     private var showsPriceToCTASeparator: Bool {
-        !isShowProductProvidersEnabled
+        !showsAddToCart && !isShowProductProvidersEnabled
     }
 
     private var showsProductProviderEntry: Bool {
@@ -4187,7 +4193,7 @@ private struct PPUniversalCardRenderer: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: showsAddToCart ? .bottom : .top)
 
             if showsBottomCTA && !store.isContextFocused {
                 VStack(spacing: 0) {
@@ -4409,7 +4415,7 @@ private struct PPUniversalCardRenderer: View {
         // The saved grid owns its action row. Keep pack, price and stock
         // together without tightening the spacing at accessibility sizes.
         let compact = store.context == .savedForLater && !dynamicTypeSize.isAccessibilitySize
-        return VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+        return VStack(alignment: .leading, spacing: showsAddToCart ? 5 : (compact ? 6 : 8)) {
             scopedCardNavigationTarget(
                 VStack(alignment: .leading, spacing: compact ? 4 : 6) {
                     commerceIdentity
@@ -4434,7 +4440,7 @@ private struct PPUniversalCardRenderer: View {
         }
         .padding(.horizontal, store.isHomePresentation ? 7 : 9)
         .padding(.top, 8)
-        .padding(.bottom, store.isHomePresentation ? 7 : 9)
+        .padding(.bottom, !showsAction && showsAddToCart ? 5 : (store.isHomePresentation ? 7 : 9))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

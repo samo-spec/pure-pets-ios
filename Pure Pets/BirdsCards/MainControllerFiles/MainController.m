@@ -1821,6 +1821,8 @@ NSString* getSubKindName(NSInteger subKindID, NSArray<SubKindModel*> *subKindsAr
     }
 
     __weak typeof(self) weakSelf = self;
+    NSString *accountID = [UserManager.sharedManager.currentUser.ID copy];
+    __block UserModel *selection = nil;
     PPSelectOptionViewController *picker =
     [[PPSelectOptionViewController alloc] initWithOptions:users
                                                    title:shareFor ?: @""
@@ -1828,11 +1830,17 @@ NSString* getSubKindName(NSInteger subKindID, NSArray<SubKindModel*> *subKindsAr
                                         presentationStyle:PPSelectOptionPresentationSheet
                                           showSearchBar:YES
                                                completion:^(id _Nullable selectedObject) {
-        if (![selectedObject isKindOfClass:[UserModel class]]) {
-            return;
-        }
-        [weakSelf selectUser:(UserModel *)selectedObject vcName:@"mainController"];
+        if (!selection && [selectedObject isKindOfClass:UserModel.class]) selection = selectedObject;
     }];
+    picker.onDismiss = ^{
+        if (!selection) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self.viewIfLoaded.window || self.presentedViewController ||
+                ![accountID isEqualToString:UserManager.sharedManager.currentUser.ID]) return;
+            [self selectUser:selection vcName:@"mainController"];
+        });
+    };
 
     picker.allOptions = users;
     picker.filteredOptions = users;

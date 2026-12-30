@@ -311,9 +311,11 @@ static UIFont *PPSupportFont(CGFloat size, UIFontTextStyle style, BOOL bold) {
     [[ChManager sharedManager] openSupportChatFromController:self initialInquiryDraft:self.question.text
         generalTopic:self.topic canPresent:^BOOL{
             __strong typeof(weakSelf) hub = weakSelf;
-            return hub && hub.generation == token && hub.opening && hub.viewIfLoaded.window &&
-                hub.navigationController.topViewController == hub && !hub.isMovingFromParentViewController &&
-                [PPOverlayCoordinator pp_canPresentFrom:hub];
+            // The pending full-screen chat can temporarily detach the hub's view.
+            return hub && hub.generation == token && hub.opening &&
+                [hub.owner isEqualToString:[FIRAuth auth].currentUser.uid] &&
+                hub.navigationController.topViewController == hub &&
+                !hub.isMovingFromParentViewController && !hub.navigationController.isBeingDismissed;
         } completion:^(BOOL presented) {
             __strong typeof(weakSelf) hub = weakSelf;
             if (!hub || hub.generation != token) return;

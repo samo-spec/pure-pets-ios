@@ -202,7 +202,6 @@
 		F2201FE82E11D7CA005DBD9F /* CartItem.m in Sources */ = {isa = PBXBuildFile; fileRef = F2201FE72E11D7C9005DBD9F /* CartItem.m */; };
 		F2201FED2E11DBE2005DBD9F /* CartViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = F2201FEC2E11DB7E005DBD9F /* CartViewController.m */; };
 		F2201FF02E120379005DBD9F /* OrderHistoryViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = F2201FEF2E11F3D9005DBD9F /* OrderHistoryViewController.m */; };
-		F2201FF42E1203A1005DBD9F /* PurchasedItemsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = F2201FF32E1203A1005DBD9F /* PurchasedItemsViewController.m */; };
 		F22389903017C8CA001E5DBB /* CartLineController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F223898F3017C8CA001E5DBB /* CartLineController.swift */; };
 		F22653232DE3A8AB004D7AB4 /* AccessViewerVC.m in Sources */ = {isa = PBXBuildFile; fileRef = F22653222DE3A8AB004D7AB4 /* AccessViewerVC.m */; };
 		F22819642CD36D2D005E57FF /* XLFormImageSelectorCell.m in Sources */ = {isa = PBXBuildFile; fileRef = F22819632CD36D2D005E57FF /* XLFormImageSelectorCell.m */; };
@@ -543,6 +542,7 @@
 		F28CB40B2E4C6906009DD547 /* AddAdoptPetHostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB40C2E4C6906009DD547 /* AddAdoptPetHostingController.swift */; };
 		F28CB40D2E4C6907009DD547 /* PPCommunityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB40E2E4C6907009DD547 /* PPCommunityService.swift */; };
 		F28CB40F2E4C6908009DD547 /* PPCommunityScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB4102E4C6908009DD547 /* PPCommunityScreens.swift */; };
+		2BF67AAE870A4142AA1F1099 /* PPAdoptionApplications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BF67AAE870A4142AA1F109A /* PPAdoptionApplications.swift */; };
 		F28CBB5F2D30044D002993F0 /* GSIndeterminateProgressView.m in Sources */ = {isa = PBXBuildFile; fileRef = F28CBB5D2D30044D002993F0 /* GSIndeterminateProgressView.m */; };
 		F28CBB642D302899002993F0 /* JPCell.m in Sources */ = {isa = PBXBuildFile; fileRef = F28CBB612D302899002993F0 /* JPCell.m */; };
 		F28CBB682D30298C002993F0 /* JPCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = F28CBB672D30298C002993F0 /* JPCell.xib */; };
@@ -551,7 +551,7 @@
 		F28DD5902F04323500FF2671 /* HJCarouselViewLayout.m in Sources */ = {isa = PBXBuildFile; fileRef = F28DD58F2F04323500FF2671 /* HJCarouselViewLayout.m */; };
 		F28DD5A22F049C2A00FF2671 /* PPDataViewVM.m in Sources */ = {isa = PBXBuildFile; fileRef = F28DD5A12F049C0E00FF2671 /* PPDataViewVM.m */; };
 		F28DD5A62F04CC6500FF2671 /* PPDataViewInput.m in Sources */ = {isa = PBXBuildFile; fileRef = F28DD5A52F04CC6500FF2671 /* PPDataViewInput.m */; };
-		F28E28A82DEB2B5C00D774D0 /* MyItemsViewControllerr.m in Sources */ = {isa = PBXBuildFile; fileRef = F28E28A72DEB2B5C00D774D0 /* MyItemsViewControllerr.m */; };
+		F28E28A82DEB2B5C00D774D0 /* MyItemsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28E28A72DEB2B5C00D774D0 /* MyItemsViewController.swift */; };
 		F2916F0B2D54A3E400FF0394 /* Beiruti-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F2916F0A2D54A3E400FF0394 /* Beiruti-Regular.ttf */; };
 		F2916F0C2D54A3E400FF0394 /* Beiruti-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F2916F082D54A3E400FF0394 /* Beiruti-Bold.ttf */; };
 		F2916F0D2D54A3E400FF0394 /* Beiruti-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F2916F092D54A3E400FF0394 /* Beiruti-Medium.ttf */; };
@@ -784,6 +784,7 @@
 		F2D0C5EB2C4BE1BB0023CE53 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = F2D0C5EA2C4BE1BB0023CE53 /* main.m */; };
 		F2D0C5F52C4BE1BB0023CE53 /* Pure_PetsTests.m in Sources */ = {isa = PBXBuildFile; fileRef = F2D0C5F42C4BE1BB0023CE53 /* Pure_PetsTests.m */; };
 		F2D0C5FF2C4BE1BB0023CE53 /* Pure_PetsUITests.m in Sources */ = {isa = PBXBuildFile; fileRef = F2D0C5FE2C4BE1BB0023CE53 /* Pure_PetsUITests.m */; };
+		4809A8F60D7F43EEBC45F1EE /* UserLibraryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D352D37F87D41C5A550E040 /* UserLibraryUITests.swift */; };
 		F2D0C6012C4BE1BB0023CE53 /* Pure_PetsUITestsLaunchTests.m in Sources */ = {isa = PBXBuildFile; fileRef = F2D0C6002C4BE1BB0023CE53 /* Pure_PetsUITestsLaunchTests.m */; };
 		F2D0C6122C4BEB610023CE53 /* CollectionViewCell.m in Sources */ = {isa = PBXBuildFile; fileRef = F2D0C6102C4BEB610023CE53 /* CollectionViewCell.m */; };
 		F2D100962C7B131B00F5EAE7 /* NewCageVC.m in Sources */ = {isa = PBXBuildFile; fileRef = F2D100952C7B131B00F5EAE7 /* NewCageVC.m */; };
@@ -1296,8 +1297,6 @@
 		F2201FEC2E11DB7E005DBD9F /* CartViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CartViewController.m; sourceTree = "<group>"; };
 		F2201FEE2E11F3D1005DBD9F /* OrderHistoryViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = OrderHistoryViewController.h; sourceTree = "<group>"; };
 		F2201FEF2E11F3D9005DBD9F /* OrderHistoryViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = OrderHistoryViewController.m; sourceTree = "<group>"; };
-		F2201FF22E1203A1005DBD9F /* PurchasedItemsViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PurchasedItemsViewController.h; sourceTree = "<group>"; };
-		F2201FF32E1203A1005DBD9F /* PurchasedItemsViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PurchasedItemsViewController.m; sourceTree = "<group>"; };
 		F223898F3017C8CA001E5DBB /* CartLineController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CartLineController.swift; sourceTree = "<group>"; };
 		F22653212DE3A8AB004D7AB4 /* AccessViewerVC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AccessViewerVC.h; sourceTree = "<group>"; };
 		F22653222DE3A8AB004D7AB4 /* AccessViewerVC.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AccessViewerVC.m; sourceTree = "<group>"; };
@@ -1951,6 +1950,7 @@
 		F28CB40C2E4C6906009DD547 /* AddAdoptPetHostingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddAdoptPetHostingController.swift; sourceTree = "<group>"; };
 		F28CB40E2E4C6907009DD547 /* PPCommunityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPCommunityService.swift; sourceTree = "<group>"; };
 		F28CB4102E4C6908009DD547 /* PPCommunityScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPCommunityScreens.swift; sourceTree = "<group>"; };
+		2BF67AAE870A4142AA1F109A /* PPAdoptionApplications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAdoptionApplications.swift; sourceTree = "<group>"; };
 		F28CBB5C2D30044D002993F0 /* GSIndeterminateProgressView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GSIndeterminateProgressView.h; sourceTree = "<group>"; };
 		F28CBB5D2D30044D002993F0 /* GSIndeterminateProgressView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GSIndeterminateProgressView.m; sourceTree = "<group>"; };
 		F28CBB602D302899002993F0 /* JPCell.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = JPCell.h; sourceTree = "<group>"; };
@@ -1966,8 +1966,7 @@
 		F28DD5A12F049C0E00FF2671 /* PPDataViewVM.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPDataViewVM.m; sourceTree = "<group>"; };
 		F28DD5A42F04CC5D00FF2671 /* PPDataViewInput.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPDataViewInput.h; sourceTree = "<group>"; };
 		F28DD5A52F04CC6500FF2671 /* PPDataViewInput.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPDataViewInput.m; sourceTree = "<group>"; };
-		F28E28A62DEB2B5C00D774D0 /* MyItemsViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MyItemsViewController.h; sourceTree = "<group>"; };
-		F28E28A72DEB2B5C00D774D0 /* MyItemsViewControllerr.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MyItemsViewControllerr.m; sourceTree = "<group>"; };
+		F28E28A72DEB2B5C00D774D0 /* MyItemsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyItemsViewController.swift; sourceTree = "<group>"; };
 		F28F03922D95E384008F962A /* Pure Pets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Pure Pets.entitlements"; sourceTree = "<group>"; };
 		F2916F082D54A3E400FF0394 /* Beiruti-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Beiruti-Bold.ttf"; sourceTree = "<group>"; };
 		F2916F092D54A3E400FF0394 /* Beiruti-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Beiruti-Medium.ttf"; sourceTree = "<group>"; };
@@ -2324,6 +2323,7 @@
 		F2D0C5F42C4BE1BB0023CE53 /* Pure_PetsTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Pure_PetsTests.m; sourceTree = "<group>"; };
 		F2D0C5FA2C4BE1BB0023CE53 /* Pure PetsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Pure PetsUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F2D0C5FE2C4BE1BB0023CE53 /* Pure_PetsUITests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Pure_PetsUITests.m; sourceTree = "<group>"; };
+		4D352D37F87D41C5A550E040 /* UserLibraryUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserLibraryUITests.swift; sourceTree = "<group>"; };
 		F2D0C6002C4BE1BB0023CE53 /* Pure_PetsUITestsLaunchTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Pure_PetsUITestsLaunchTests.m; sourceTree = "<group>"; };
 		F2D0C6102C4BEB610023CE53 /* CollectionViewCell.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CollectionViewCell.m; sourceTree = "<group>"; };
 		F2D0C6112C4BEB610023CE53 /* CollectionViewCell.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CollectionViewCell.h; sourceTree = "<group>"; };
@@ -3530,8 +3530,7 @@
 				F20956702F8564C9007C4ABA /* PetsProfiles */,
 				F2D6396E2ECB4E1000FEBCBB /* SignIn Files */,
 				F2A2F1AB2EB13C2A00BD1261 /* Adressess */,
-				F28E28A62DEB2B5C00D774D0 /* MyItemsViewController.h */,
-				F28E28A72DEB2B5C00D774D0 /* MyItemsViewControllerr.m */,
+				F28E28A72DEB2B5C00D774D0 /* MyItemsViewController.swift */,
 				F25373D52E32E3B400CD93E7 /* LeaveFeedbackViewController.h */,
 				F25373D62E32E3C300CD93E7 /* LeaveFeedbackViewController.m */,
 				F26AAB1C2D5264D50012405D /* ProfileVC.h */,
@@ -4287,6 +4286,7 @@
 				F28CB40C2E4C6906009DD547 /* AddAdoptPetHostingController.swift */,
 				F28CB40E2E4C6907009DD547 /* PPCommunityService.swift */,
 				F28CB4102E4C6908009DD547 /* PPCommunityScreens.swift */,
+				2BF67AAE870A4142AA1F109A /* PPAdoptionApplications.swift */,
 				F28CB3882E4C683F009DD547 /* AddAdoptPetViewController.h */,
 				F28CB3892E4C6849009DD547 /* AddAdoptPetViewController.m */,
 				F28CB3822E4C6728009DD547 /* AdoptPetManager.h */,
@@ -5000,6 +5000,7 @@
 			isa = PBXGroup;
 			children = (
 				F2D0C5FE2C4BE1BB0023CE53 /* Pure_PetsUITests.m */,
+				4D352D37F87D41C5A550E040 /* UserLibraryUITests.swift */,
 				F2D0C6002C4BE1BB0023CE53 /* Pure_PetsUITestsLaunchTests.m */,
 			);
 			path = "Pure PetsUITests";
@@ -5206,8 +5207,6 @@
 				D4A201000000000000000001 /* PPPurchasedItemsSurfaceModels.swift */,
 				D4A201000000000000000002 /* PPPurchasedItemsSurfaceController.swift */,
 				D4A201000000000000000003 /* PPPurchasedItemsSurfaceView.swift */,
-				F2201FF22E1203A1005DBD9F /* PurchasedItemsViewController.h */,
-				F2201FF32E1203A1005DBD9F /* PurchasedItemsViewController.m */,
 				F2201FEB2E11DB6A005DBD9F /* CartViewController.h */,
 				F2201FEC2E11DB7E005DBD9F /* CartViewController.m */,
 				D4A301000000000000000003 /* PPCartBranchBannerView.h */,
@@ -6225,7 +6224,6 @@
 				D4A202000000000000000003 /* PPPurchasedItemsSurfaceView.swift in Sources */,
 				D4A302000000000000000002 /* PPStoreBranchInventoryManager.m in Sources */,
 				D4A302000000000000000004 /* PPCartBranchBannerView.m in Sources */,
-				F2201FF42E1203A1005DBD9F /* PurchasedItemsViewController.m in Sources */,
 				F2C0DE042FA1000000000004 /* PPPremuimChekoutView.swift in Sources */,
 				F2A83AD52F88781C00930857 /* PPNavigationController.m in Sources */,
 				F2A83AD62F88781C00930857 /* PPBottomBarManager.m in Sources */,
@@ -6573,9 +6571,10 @@
 				F28CB40B2E4C6906009DD547 /* AddAdoptPetHostingController.swift in Sources */,
 				F28CB40D2E4C6907009DD547 /* PPCommunityService.swift in Sources */,
 				F28CB40F2E4C6908009DD547 /* PPCommunityScreens.swift in Sources */,
+				2BF67AAE870A4142AA1F1099 /* PPAdoptionApplications.swift in Sources */,
 				F2FCEBAC2ECCCD7B002A9F67 /* PPVerificationCodeViewController.m in Sources */,
 				F229DCC02D3B0D070015B67D /* FileUploadManager.m in Sources */,
-				F28E28A82DEB2B5C00D774D0 /* MyItemsViewControllerr.m in Sources */,
+				F28E28A82DEB2B5C00D774D0 /* MyItemsViewController.swift in Sources */,
 				F2AB48952C72CF3C00D88603 /* JGProgressHUDRingIndicatorView.m in Sources */,
 				F2D0C5DD2C4BE1B80023CE53 /* SceneDelegate.m in Sources */,
 				F27A50C42EEDF7B0006CBE9D /* TrashCollectionViewCell.m in Sources */,
@@ -6649,6 +6648,7 @@
 			files = (
 				F2D0C6012C4BE1BB0023CE53 /* Pure_PetsUITestsLaunchTests.m in Sources */,
 				F2D0C5FF2C4BE1BB0023CE53 /* Pure_PetsUITests.m in Sources */,
+				4809A8F60D7F43EEBC45F1EE /* UserLibraryUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -7185,6 +7185,8 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_OBJC_BRIDGING_HEADER = "";
+				SWIFT_VERSION = 5.0;
 				TEST_TARGET_NAME = "Pure Pets";
 			};
 			name = Debug;
@@ -7202,6 +7204,8 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_OBJC_BRIDGING_HEADER = "";
+				SWIFT_VERSION = 5.0;
 				TEST_TARGET_NAME = "Pure Pets";
 			};
 			name = Release;

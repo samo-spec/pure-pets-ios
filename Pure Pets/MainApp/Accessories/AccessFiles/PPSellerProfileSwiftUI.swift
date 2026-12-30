@@ -2443,7 +2443,7 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
         } else {
             PPProviderStorefrontDataBridge.openChat(
                 seller: seller,
-                from: parentVC ?? self
+                from: self
             )
         }
         PPAccessoryViewerLegacyBridge.playSelectionFeedback()

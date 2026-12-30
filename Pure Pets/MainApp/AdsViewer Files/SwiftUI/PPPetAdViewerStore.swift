@@ -419,6 +419,8 @@ final class PPPetAdViewerStore: ObservableObject {
                 try await hostActions.openChat(owner: owner, ad: snapshot.ad)
                 chatState = .succeeded(message: "")
                 repository.track(.chat, ad: snapshot.ad)
+            } catch let error as CocoaError where error.code == .userCancelled {
+                chatState = .idle
             } catch {
                 let message =
                     error.localizedDescription.isEmpty

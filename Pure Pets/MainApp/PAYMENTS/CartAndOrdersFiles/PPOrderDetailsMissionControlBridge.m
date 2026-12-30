@@ -20,7 +20,6 @@
 #import "UserManager.h"
 #import "UserModel.h"
 #import "ChManager.h"
-#import "PPOverlayCoordinator.h"
 #import "PPFirebaseSessionBridge.h"
 #import "CartManager.h"
 #import "CitiesManager.h"
@@ -556,7 +555,6 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
 - (void)installAuthorizedDetailListenersForGeneration:(NSInteger)generation;
 - (NSArray<NSString *> *)normalizedFulfillmentOrderIDs;
 - (NSString *)resolvedCurrencyCode;
-- (BOOL)hasCurrentOwnerAuthority;
 - (void)installAuthStateListenerIfNeeded;
 - (void)resetAddressEligibility;
 - (void)updateAddressEligibilityIfNeeded;
@@ -707,6 +705,16 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     return self.ownershipVerified && currentUID.length > 0 &&
         self.verifiedOwnerUID.length > 0 &&
         [currentUID isEqualToString:self.verifiedOwnerUID];
+}
+
+- (BOOL)canChatWithAssignedDriver:(NSString *)driverUID
+{
+    return driverUID.length > 0 &&
+        ![driverUID isEqualToString:self.verifiedOwnerUID] &&
+        [driverUID isEqualToString:PPMissionSafeString(self.order.deliveryUserId)] &&
+        !self.isOffline &&
+        (![driverUID isEqualToString:self.resolvedDriverUID] ||
+         !self.hasResolvedDriverChatPreference || self.resolvedDriverCanChat);
 }
 
 - (void)installAuthStateListenerIfNeeded
@@ -1121,10 +1129,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     if (resolvedDriverAvatarURL.length == 0 && matchesResolvedDriver) {
         resolvedDriverAvatarURL = PPMissionSafeString(self.resolvedDriverAvatarURL);
     }
-    BOOL driverCanChat = driverUID.length > 0
-        && ![driverUID isEqualToString:self.verifiedOwnerUID]
-        && !self.isOffline
-        && (!matchesResolvedDriver || !self.hasResolvedDriverChatPreference || self.resolvedDriverCanChat);
+    BOOL driverCanChat = [self canChatWithAssignedDriver:driverUID];
 
     NSMutableDictionary *state = [@{
         @"orderID": PPMissionSafeString(order.orderId),
@@ -2671,37 +2676,56 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
 - (void)openSupportChatFromViewController:(UIViewController *)viewController
                            initialInquiry:(NSString *)initialInquiry
 {
+    [self openSupportChatFromViewController:viewController initialInquiry:initialInquiry completion:nil];
+}
+
+- (void)openSupportChatFromViewController:(UIViewController *)viewController
+                           initialInquiry:(NSString *)initialInquiry
+                               completion:(void (^ _Nullable)(BOOL presented))completion
+{
     if (!UserManager.sharedManager.isUserLoggedIn) {
         [UserManager showPromptOnTopController];
+        if (completion) completion(NO);
         return;
     }
     NSString *orderID = PPMissionSafeString(self.order.orderId);
-    NSMutableDictionary<NSString *, id> *preview = [NSMutableDictionary dictionary];
-    if (orderID.length > 0) {
-        preview[@"orderId"] = orderID;
-        preview[@"orderNumber"] = PPMissionSafeString(self.order.orderNumber).length > 0
-            ? PPMissionSafeString(self.order.orderNumber)
-            : orderID;
-        preview[@"status"] = PPMissionSafeString(self.order.rawStatus);
-        preview[@"deliveryStatus"] = PPMissionSafeString(self.order.deliveryStatus);
-        preview[@"totalAmount"] = @(self.order.totalAmount > 0 ? self.order.totalAmount : self.order.amount);
-        preview[@"currency"] = PPMissionSafeString(self.order.currency).length > 0
-            ? PPMissionSafeString(self.order.currency)
-            : @"QAR";
-        preview[@"itemCount"] = @(self.order.items.count);
-        id firstItem = self.order.items.firstObject;
-        if ([firstItem isKindOfClass:NSDictionary.class]) {
-            NSDictionary *itemDict = (NSDictionary *)firstItem;
-            NSString *title = PPMissionSafeString(itemDict[@"name"] ?: itemDict[@"title"] ?: itemDict[@"productName"]);
-            if (title.length > 0) preview[@"firstItemTitle"] = title;
-            NSString *image = PPMissionSafeString(itemDict[@"imageUrl"] ?: itemDict[@"image"] ?: itemDict[@"thumbnailUrl"]);
-            if (image.length > 0) preview[@"firstItemImageUrl"] = image;
-        }
+    if (!orderID.length || ![self hasCurrentOwnerAuthority]) {
+        if (completion) completion(NO);
+        return;
     }
+    NSMutableDictionary<NSString *, id> *preview = [NSMutableDictionary dictionary];
+    preview[@"orderId"] = orderID;
+    preview[@"orderNumber"] = PPMissionSafeString(self.order.orderNumber).length > 0
+        ? PPMissionSafeString(self.order.orderNumber)
+        : orderID;
+    preview[@"status"] = PPMissionSafeString(self.order.rawStatus);
+    preview[@"deliveryStatus"] = PPMissionSafeString(self.order.deliveryStatus);
+    preview[@"totalAmount"] = @(self.order.totalAmount > 0 ? self.order.totalAmount : self.order.amount);
+    preview[@"currency"] = PPMissionSafeString(self.order.currency).length > 0
+        ? PPMissionSafeString(self.order.currency)
+        : @"QAR";
+    preview[@"itemCount"] = @(self.order.items.count);
+    id firstItem = self.order.items.firstObject;
+    if ([firstItem isKindOfClass:NSDictionary.class]) {
+        NSDictionary *itemDict = (NSDictionary *)firstItem;
+        NSString *title = PPMissionSafeString(itemDict[@"name"] ?: itemDict[@"title"] ?: itemDict[@"productName"]);
+        if (title.length > 0) preview[@"firstItemTitle"] = title;
+        NSString *image = PPMissionSafeString(itemDict[@"imageUrl"] ?: itemDict[@"image"] ?: itemDict[@"thumbnailUrl"]);
+        if (image.length > 0) preview[@"firstItemImageUrl"] = image;
+    }
+    NSString *ownerUID = self.verifiedOwnerUID;
+    __weak typeof(self) weakSelf = self;
     [ChManager.sharedManager openSupportChatFromController:viewController
                                        initialInquiryDraft:initialInquiry ?: @""
-                                           attachedOrderID:orderID.length > 0 ? orderID : nil
-                                              orderPreview:preview.count > 0 ? preview : nil];
+                                               generalTopic:nil
+                                            attachedOrderID:orderID
+                                               orderPreview:preview
+                                                 canPresent:^BOOL{
+        __strong typeof(weakSelf) self = weakSelf;
+        return [self hasCurrentOwnerAuthority] &&
+            [self.verifiedOwnerUID isEqualToString:ownerUID] &&
+            [PPMissionSafeString(self.order.orderId) isEqualToString:orderID];
+    } completion:completion];
 }
 
 - (void)openDriverChatFromViewController:(UIViewController *)viewController
@@ -2717,7 +2741,8 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         return;
     }
     NSString *driverUID = PPMissionSafeString(self.order.deliveryUserId);
-    if (driverUID.length == 0 || [driverUID isEqualToString:self.verifiedOwnerUID]) {
+    NSString *orderID = PPMissionSafeString(self.order.orderId);
+    if (!orderID.length || ![self canChatWithAssignedDriver:driverUID]) {
         if (completion) completion(PPMissionError(400, kLang(@"order_mission_action_unavailable")));
         return;
     }
@@ -2742,35 +2767,25 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         }
     }
 
+    NSString *ownerUID = self.verifiedOwnerUID;
     __weak typeof(self) weakSelf = self;
-    __weak UIViewController *weakPresenter = viewController;
-    [ChManager.sharedManager createOrGetChatThreadWithUser:targetUser
-                                                completion:^(ChatThreadModel * _Nullable thread,
-                                                             NSError * _Nullable error) {
-        PPMissionOnMain(^{
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self || ![self hasCurrentOwnerAuthority]) {
-                if (completion) completion(PPMissionError(403, kLang(@"order_mission_permission_denied")));
-                return;
-            }
-            if (error || !thread) {
-                NSString *message = [PPFirebaseSessionBridge publicChatMessageForError:error
-                                                                           fallbackKey:@"chat_start_failed_message"];
-                if (completion) completion(PPMissionError(500, message));
-                return;
-            }
-            UIViewController *presenter = weakPresenter ?: AppManager.sharedInstance.topViewController;
-            BOOL opened = [PPOverlayCoordinator pp_openChatThread:thread petAdContext:nil fromVC:presenter];
-            if (!opened) {
-                UIViewController *fallbackPresenter = AppManager.sharedInstance.topViewController;
-                opened = [PPOverlayCoordinator pp_openChatThread:thread petAdContext:nil fromVC:fallbackPresenter];
-            }
-            if (!opened) {
-                if (completion) completion(PPMissionError(500, kLang(@"chat_start_failed_message")));
-                return;
-            }
-            if (completion) completion(nil);
-        });
+    [ChManager.sharedManager openChatFromController:viewController
+                                              user:targetUser
+                                           peerUID:nil
+                                       contextType:nil
+                                         contextID:nil
+                                             petAd:nil
+                                         accessory:nil
+                                      inquiryDraft:nil
+                                        canPresent:^BOOL{
+        __strong typeof(weakSelf) self = weakSelf;
+        return [self hasCurrentOwnerAuthority] &&
+            [self.verifiedOwnerUID isEqualToString:ownerUID] &&
+            [PPMissionSafeString(self.order.orderId) isEqualToString:orderID] &&
+            [self canChatWithAssignedDriver:driverUID];
+    } completion:^(BOOL presented) {
+        // Cancelling the shared presentation is not a driver-chat failure.
+        if (completion) completion(nil);
     }];
 }
 

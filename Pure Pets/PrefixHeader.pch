@@ -222,7 +222,6 @@
 #import "PPAlertHelper.h"
 #import "SalesVCViewController.h"
 #import "PPPetAdViewerLegacyBridge.h"
-#import "MyItemsViewController.h"
 #import "MyServicesViewController.h"
 #import "ServiceViewerViewController.h"
 #import "VetViewerViewController.h"

@@ -761,7 +761,7 @@ public final class PPServiceViewerStore: ObservableObject {
     var canChatWithProvider: Bool {
         guard let snapshot, snapshot.isLive, snapshot.ownerID != actorID,
               ownerResolvedID == snapshot.ownerID, ownerContactAllowed,
-              let owner = privateOwnerProfile else { return false }
+              let owner = privateOwnerProfile, owner.id == snapshot.ownerID else { return false }
         return PPPetAdViewerLegacyBridge.isChatAllowed(for: owner)
     }
 
@@ -779,6 +779,7 @@ public final class PPServiceViewerStore: ObservableObject {
                 guard let self else { return }
                 self.isOpeningProviderChat = false
                 guard self.actorID == actorID, Auth.auth().currentUser?.uid == actorID else { return }
+                if (error as? CocoaError)?.code == .userCancelled { return }
                 if let error { self.bannerMessage = error.localizedDescription }
                 else { self.onContactOpened?() }
             }

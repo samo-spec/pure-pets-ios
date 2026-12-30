@@ -25,6 +25,7 @@ typedef void (^PPOrderMissionListResult)(NSArray<NSDictionary *> *items, NSError
 @interface PPOrderDetailsMissionControlBridge : NSObject
 
 @property (nonatomic, strong, readonly) PPOrder *order;
+@property (nonatomic, readonly) BOOL hasCurrentOwnerAuthority;
 
 - (instancetype)initWithOrder:(PPOrder *)order NS_DESIGNATED_INITIALIZER
     NS_SWIFT_NAME(init(order:));
@@ -79,6 +80,10 @@ typedef void (^PPOrderMissionListResult)(NSArray<NSDictionary *> *items, NSError
 - (void)openSupportChatFromViewController:(UIViewController *)viewController
                            initialInquiry:(NSString *)initialInquiry
     NS_SWIFT_NAME(openSupportChat(from:initialInquiry:));
+- (void)openSupportChatFromViewController:(UIViewController *)viewController
+                           initialInquiry:(NSString *)initialInquiry
+                               completion:(void (^ _Nullable)(BOOL presented))completion
+    NS_SWIFT_NAME(openSupportChat(from:initialInquiry:completion:));
 - (void)openDriverChatFromViewController:(UIViewController *)viewController
                               completion:(void (^)(NSError * _Nullable error))completion
     NS_SWIFT_NAME(openDriverChat(from:completion:));

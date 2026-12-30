@@ -969,51 +969,17 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
         return;
     }
 
-    [PPHUD showLoading:
-        kLang(@"bb_dataview_full_details_opening_chat")];
+    PetAd *petAd = [universalModel.ModelObject isKindOfClass:PetAd.class]
+        ? (PetAd *)universalModel.ModelObject : nil;
+    NSString *adID = [petAd.adID copy];
     __weak typeof(self) weakSelf = self;
-    [UsrMgr
-        getOtherUserModelFromFirestoreWithUID:ownerID
-                                   completion:
-        ^(UserModel *user, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self) {
-                return;
-            }
-            [PPHUD dismiss];
-            if (error || user.ID.length == 0) {
-                [PPHUD showError:
-                    kLang(
-                        @"bb_dataview_full_details_contact_unavailable"
-                    )];
-                return;
-            }
-            PetAd *petAd = [universalModel.ModelObject isKindOfClass:PetAd.class]
-                ? (PetAd *)universalModel.ModelObject
-                : nil;
-            [ChManager.sharedManager
-                createOrGetChatThreadWithUser:user
-                                  contextType:(petAd.adID.length > 0 ? @"pet_ad" : nil)
-                                    contextID:(petAd.adID.length > 0 ? petAd.adID : nil)
-                                    completion:
-                ^(ChatThreadModel *thread, NSError *chatError) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (chatError || !thread) {
-                        [PPHUD
-                            showError:[PPFirebaseSessionBridge publicChatTitleForError:chatError]
-                            subtitle:[PPFirebaseSessionBridge publicChatMessageForError:chatError
-                                                                            fallbackKey:@"chat_start_failed_message"]];
-                        return;
-                    }
-                    [PPOverlayCoordinator
-                        pp_openChatThread:thread
-                             petAdContext:petAd
-                                   fromVC:self];
-                });
-            }];
-        });
-    }];
+    [ChManager.sharedManager openChatFromController:self
+        user:nil peerUID:ownerID contextType:adID.length ? @"pet_ad" : nil
+        contextID:adID.length ? adID : nil petAd:petAd accessory:nil inquiryDraft:nil
+        canPresent:^BOOL{
+            return [ownerID isEqualToString:[weakSelf pp_homeOwnerIDForViewModel:universalModel]] &&
+                (!petAd || (universalModel.ModelObject == petAd && (!adID.length || [adID isEqualToString:petAd.adID])));
+        } completion:nil];
 }
 
 - (void)PPUniversalCell_tapReport:

@@ -240,6 +240,9 @@ final class PPNotificationsInboxStore: ObservableObject {
         case .reportReceipt:
             return PPHubText("notifications_inbox_open_report_hint")
         case .community:
+            if PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["caseChat"]) == "1" {
+                return PPHubText("community_case_link_hint")
+            }
             return PPHubText("notifications_inbox_open_community_hint")
         case .chat:
             return PPHubText("chat_notification_accessibility_hint")
@@ -574,7 +577,12 @@ final class PPNotificationsInboxStore: ObservableObject {
         )
         orderTapGeneration &+= 1
         // V2 customer.chat can name a case thread. Never treat it as a personal conversation.
-        let caseChat = PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["caseChat"]) == "1"
+        let caseChat = [item.payload, PPHubPayload.safeDictionary(item.payload["meta"]),
+                        PPHubPayload.safeDictionary(item.payload["data"])].contains { layer in
+            PPHubPayload.firstScalar(in: layer, keys: ["caseChat"]) == "1" ||
+                (PPHubPayload.firstScalar(in: layer, keys: ["organizationProtocol"]) == "1" &&
+                 PPHubPayload.firstScalar(in: layer, keys: ["scope"]) == "customer.chat")
+        }
         let contextType = PPHubPayload.firstScalarAcrossPayload(item.payload, keys: ["contextType"])
         let caseContext = contextType == "adoption_application"
         let correction = PPHubPayload.routeValue(from: item.payload) == "community/activity" &&
@@ -647,6 +655,10 @@ final class PPNotificationsInboxStore: ObservableObject {
                     controller.initialCorrectionID = correctionID
                     controller.initialApplicationID = ""
                 } else if applicationID.isEmpty { controller.initialApplicationID = caseID }
+                if caseChat, !controller.prepareAdoptionCaseMessage(item.payload) {
+                    PPHUD.showError(PPHubText("community_application_unavailable"))
+                    return
+                }
                 controller.onAdoptionCasePresented = { [weak self] in
                     guard let self, self.observedUID == item.inboxOwnerUID,
                           PPCommunityService.customerUID == item.inboxOwnerUID else { return }

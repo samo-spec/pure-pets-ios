@@ -543,6 +543,59 @@ final class PPCommunityService {
         return PPCommunityAdoptionApplicationDetail(item: item, listing: listing, events: events, accessRole: role)
     }
 
+
+    /// Authenticated, per-listing lookup. Public listing payloads never contain applicant state.
+    func sentApplicationSummary(listingID: String, viewer: String) async throws -> PPAdoptionSummary? {
+        guard !viewer.isEmpty, viewer == Self.customerUID, !listingID.isEmpty else {
+            throw PPCommunityError.signInRequired
+        }
+        let response = try await call("communityBrowse", payload: [
+            "action": "my_adoption_applications", "protocolVersion": 1, "limit": 1, "listingId": listingID
+        ])
+        guard viewer == Self.customerUID, response["listingId"] as? String == listingID,
+              response["hasMore"] as? Bool == false, let rows = response["items"] as? [[String: Any]],
+              rows.count <= 1 else { throw PPCommunityError.invalidResponse }
+        guard let row = rows.first else { return nil }
+        guard row["listingId"] as? String == listingID else { throw PPCommunityError.invalidResponse }
+        return try PPAdoptionSummary(row, viewer: viewer)
+    }
+
+    /// Private applicant projection. The callable derives the applicant from auth.
+    func sentAdoptionApplications(viewer: String, cursor: String?, cursorTime: String?) async throws -> PPAdoptionPage {
+        guard !viewer.isEmpty, viewer == Self.customerUID else { throw PPCommunityError.signInRequired }
+        var payload: [String: Any] = ["action": "my_adoption_applications", "protocolVersion": 1, "limit": 24]
+        if let cursor {
+            payload["cursorId"] = cursor
+            if let cursorTime { payload["cursorTime"] = cursorTime }
+        }
+        do {
+            let result = try await call("communityBrowse", payload: payload)
+            guard viewer == Self.customerUID, result["ok"] as? Bool == true,
+                  let rows = result["items"] as? [[String: Any]], let more = result["hasMore"] as? Bool else {
+                throw PPCommunityError.invalidResponse
+            }
+            let next = result["nextCursor"] as? String
+            let time = result["nextCursorTime"] as? String
+            guard !more || (next?.isEmpty == false && !rows.isEmpty && (next != cursor || time != cursorTime)) else {
+                throw PPCommunityError.invalidResponse
+            }
+            return try PPAdoptionPage(rows: rows, viewer: viewer, next: more ? next : nil, nextTime: more ? time : nil)
+        } catch let error as NSError where cursor == nil && error.domain == FunctionsErrorDomain &&
+            FunctionsErrorCode(rawValue: error.code) == .invalidArgument &&
+            error.localizedDescription.localizedCaseInsensitiveContains("Unsupported Community read action") {
+            // During rollout the existing activity endpoint returns sent AND received cases.
+            // Never reuse its full records or claim the limited list is complete.
+            let groups = try await activity()
+            guard viewer == Self.customerUID else { throw PPCommunityError.signInRequired }
+            let sent = (groups["adoptionApplications"] ?? []).filter { row in
+                guard let listing = row["listingId"] as? String, !listing.isEmpty,
+                      let id = (row["applicationId"] ?? row["id"]) as? String else { return false }
+                return id == "\(listing)_\(viewer)" && (row["applicantUid"] as? String ?? viewer) == viewer
+            }
+            return try PPAdoptionPage(rows: sent, viewer: viewer, next: nil, limited: true)
+        }
+    }
+
     func activity() async throws -> [String: [[String: Any]]] {
         let result = try await call("communityBrowse", payload: ["action": "my_activity", "limit": 50, "protocolVersion": 1])
         guard let activity = result["activity"] as? [String: Any] else {

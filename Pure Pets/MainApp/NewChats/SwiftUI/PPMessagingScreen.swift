@@ -125,6 +125,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private static var previousMessagingKeyboardManagerEnabled: Bool?
     private static var previousMessagingToolbarEnabled: Bool?
 
+    var didOpenConversation: (() -> Void)?
+    var didLoadFirstPage: (() -> Void)?
     private let screenState = PPMessagingScreenState()
     private var actionRelay: PPMessagingActionRelay?
     private var hostingController: UIHostingController<MessagingScreenVC>?
@@ -151,6 +153,11 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private var outgoingSupport = OutgoingSupportContext()
     private var messagePageLimit = 50
     private var messageObservationGeneration = 0
+    // URLs are private to this chat, bounded to the current history window.
+    private var stickerScope = UUID()
+    private var stickerURLs: [String: String] = [:]
+    private var resolvingStickerPaths = Set<String>()
+    private var stickerUpdateScheduled = false
     private var conversationActivityGeneration = 0
     private var presenceObserverToken: Any?
     private var observedPresenceUserID = ""
@@ -224,13 +231,19 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 report.invalidate()
                 self.activeReport = nil
             }
-            if self.chatThread?.id != thread.id {
-                if self.chatThread != nil { self.screenState.resetMessageDrafts() }
+            let accountID = Auth.auth().currentUser?.uid
+            let identityChanged = self.chatThread?.id != thread.id || self.configuredThreadUID != accountID
+            if identityChanged {
+                if self.chatThread != nil {
+                    self.stopMessageObservation()
+                    self.screenState.resetMessageDrafts()
+                    self.messagePageLimit = 50
+                }
                 self.pendingMessageRetries.removeAll()
                 self.retryingMessageIDs.removeAll()
             }
             self.chatThread = thread
-            self.configuredThreadUID = Auth.auth().currentUser?.uid
+            self.configuredThreadUID = accountID
             self.launchPetAdContext = petAdContext
             self.launchAccessoryContext = accessoryContext
             let isSupport = ChatThreadModel.isSupportThread(thread)
@@ -309,6 +322,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             }
 
             if self.viewIfLoaded?.window != nil {
+                if identityChanged { self.startMessageObservationIfNeeded() }
                 self.startConversationActivityObservationIfNeeded()
             }
         }
@@ -745,12 +759,6 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         }
         startMessageObservationIfNeeded()
         startConversationActivityObservationIfNeeded()
-        if let threadID = chatThread?.id, !threadID.isEmpty {
-            let participantID = screenState.participantID.trimmingCharacters(in: .whitespacesAndNewlines)
-            ChManager
-                .shared()
-                .markMessagesAsRead(inThread: threadID, fromUser: participantID)
-        }
     }
 
     public override func viewWillDisappear(_ animated: Bool) {
@@ -776,6 +784,9 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
 
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        let notify = didOpenConversation
+        didOpenConversation = nil
+        notify?()
         updateBottomNavigationClearance()
     }
 
@@ -908,9 +919,14 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return
         }
 
+        guard let accountID = configuredThreadUID, Auth.auth().currentUser?.uid == accountID else {
+            screenState.setConnectionInterrupted(true)
+            return
+        }
         let threadID = thread.id
         messageObservationGeneration &+= 1
         let generation = messageObservationGeneration
+        var isFirstSnapshot = true
         let limit = max(1, messagePageLimit)
         ChManager.shared().activeThreadID = threadID
 
@@ -918,7 +934,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             inThreadID: threadID,
             limit: limit
         ) { [weak self] messages, initialLoadCompleted, canLoadOlder, error in
-            guard let self, generation == self.messageObservationGeneration else {
+            guard let self, generation == self.messageObservationGeneration,
+                  self.chatThread?.id == threadID, Auth.auth().currentUser?.uid == accountID else {
                 return
             }
 
@@ -933,104 +950,85 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 return
             }
 
-            let currentUserID = UserManager.shared().currentUser?.id ?? ""
-            self.resolveStickerDownloadURLs(
-                in: messages,
-                currentUserID: currentUserID
-            ) { [weak self] payloads in
-                guard let self, generation == self.messageObservationGeneration else {
-                    return
+            let currentUserID = UserManager.shared().currentUser?.id ?? accountID
+            var paths = Set<String>()
+            let payloads = messages.map { message -> [String: Any] in
+                var payload = self.messagePayload(from: message, currentUserID: currentUserID)
+                if let path = Self.unresolvedStickerPath(message) {
+                    paths.insert(path)
+                    // A missing URL uses the sticker cell's native fallback.
+                    payload["fileURL"] = self.stickerURLs[path] ?? ""
+                    payload["stickerStoragePath"] = path
                 }
-                self.screenState.apply(
-                    payloads: payloads,
-                    currentUserID: currentUserID,
-                    initialLoadCompleted: initialLoadCompleted,
-                    canLoadOlder: canLoadOlder,
-                    animated: initialLoadCompleted
-                )
-                // A server echo may precede the completion callback. Release
-                // retained retry state for every confirmed outgoing message type.
-                self.reconcileConfirmedOutgoingMessageRetries(
-                    in: payloads,
-                    currentUserID: currentUserID
-                )
+                return payload
+            }
+            self.screenState.apply(
+                payloads: payloads,
+                currentUserID: currentUserID,
+                initialLoadCompleted: initialLoadCompleted,
+                canLoadOlder: canLoadOlder,
+                animated: initialLoadCompleted
+            )
+            if initialLoadCompleted {
+                self.didLoadFirstPage?()
+                self.didLoadFirstPage = nil
+            }
+            self.reconcileConfirmedOutgoingMessageRetries(in: payloads, currentUserID: currentUserID)
+
+            // A first acknowledgement also repairs an out-of-date inbox badge.
+            // Later outgoing echoes and read receipts don't need another command.
+            if isFirstSnapshot || messages.contains(where: {
+                $0.receiverID == accountID && $0.status != .read
+            }) {
                 let participantID = self.screenState.participantID.trimmingCharacters(in: .whitespacesAndNewlines)
                 ChManager.shared().markMessagesAsRead(inThread: threadID, fromUser: participantID)
             }
-        }
-
-    }
-
-    private func resolveStickerDownloadURLs(
-        in messages: [ChatMessageModel],
-        currentUserID: String,
-        completion: @escaping ([[String: Any]]) -> Void
-    ) {
-        var payloads = messages.map {
-            self.messagePayload(from: $0, currentUserID: currentUserID)
-        }
-        let unresolvedIndices = messages.indices.filter { index in
-            let message = messages[index]
-            guard message.isStickerMessage else { return false }
-
-            let fileURL = message.fileURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let hasHTTPURL: Bool = {
-                guard let url = URL(string: fileURL),
-                      let scheme = url.scheme?.lowercased(),
-                      (scheme == "http" || scheme == "https"),
-                      url.host != nil else {
-                    return false
-                }
-                return true
-            }()
-            return !hasHTTPURL && !(message.stickerStoragePath?.isEmpty ?? true)
-        }
-
-        guard !unresolvedIndices.isEmpty else {
-            completion(payloads)
-            return
-        }
-
-        let group = DispatchGroup()
-        let lock = NSLock()
-
-        for index in unresolvedIndices {
-            let message = messages[index]
-            let path = message.stickerStoragePath!.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !path.isEmpty else { continue }
-
-            group.enter()
-            let reference: StorageReference
-            if path.hasPrefix("gs://") {
-                reference = Storage.storage().reference(forURL: path)
-            } else {
-                reference = Storage.storage().reference(withPath: path)
-            }
-            reference.downloadURL { [weak self] url, error in
-                defer { group.leave() }
-                guard let url else {
-                    NSLog(
-                        "[ChatStickers] Failed to resolve Storage path %@ for message %@: %@",
-                        path,
-                        message.id,
-                        error?.localizedDescription ?? "unknown error"
-                    )
-                    return
-                }
-                lock.lock()
-                payloads[index]["fileURL"] = url.absoluteString
-                lock.unlock()
-                self?.logStickerResolution(messageID: message.id, path: path)
-            }
-        }
-
-        group.notify(queue: .main) {
-            completion(payloads)
+            isFirstSnapshot = false
+            self.resolveStickerDownloadURLs(paths: paths, threadID: threadID, accountID: accountID)
         }
     }
 
-    private func logStickerResolution(messageID: String, path: String) {
-        NSLog("[ChatStickers] Resolved Storage path %@ for message %@", path, messageID)
+    private static func unresolvedStickerPath(_ message: ChatMessageModel) -> String? {
+        guard message.isStickerMessage, !message.isDeleted,
+              let path = message.stickerStoragePath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !path.isEmpty else { return nil }
+        if let rawURL = message.fileURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let url = URL(string: rawURL), let scheme = url.scheme?.lowercased(),
+           (scheme == "https" || scheme == "http"), url.host != nil {
+            return nil
+        }
+        return path
+    }
+
+    private func resolveStickerDownloadURLs(paths: Set<String>, threadID: String, accountID: String) {
+        stickerURLs = stickerURLs.filter { paths.contains($0.key) }
+        let scope = stickerScope
+        for path in paths where stickerURLs[path] == nil {
+            guard resolvingStickerPaths.insert(path).inserted else { continue }
+            let storage = Storage.storage()
+            let reference = path.hasPrefix("gs://")
+                ? storage.reference(forURL: path)
+                : storage.reference(withPath: path)
+            reference.downloadURL { [weak self] url, _ in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.stickerScope == scope, self.chatThread?.id == threadID,
+                          self.configuredThreadUID == accountID,
+                          Auth.auth().currentUser?.uid == accountID,
+                          self.resolvingStickerPaths.remove(path) != nil,
+                          let url else { return }
+                    self.stickerURLs[path] = url.absoluteString
+                    guard !self.stickerUpdateScheduled else { return }
+                    self.stickerUpdateScheduled = true
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.stickerScope == scope, self.chatThread?.id == threadID,
+                              self.configuredThreadUID == accountID,
+                              Auth.auth().currentUser?.uid == accountID else { return }
+                        self.stickerUpdateScheduled = false
+                        self.screenState.applyStickerURLs(self.stickerURLs)
+                    }
+                }
+            }
+        }
     }
 
     private func stopMessageObservation() {
@@ -1038,6 +1036,10 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return
         }
         messageObservationGeneration &+= 1
+        stickerScope = UUID()
+        resolvingStickerPaths.removeAll()
+        stickerURLs.removeAll()
+        stickerUpdateScheduled = false
         ChManager.shared().stopObservingMessages(inThreadID: threadID)
         if ChManager.shared().activeThreadID == threadID {
             ChManager.shared().activeThreadID = nil
@@ -2957,6 +2959,20 @@ final class PPMessagingScreenState: ObservableObject {
         messageRevision &+= 1
     }
 
+    // Patch only rows still waiting on this exact path. Replaying a previous
+    // page here could undo edits, restore unsent rows or move the scroll anchor.
+    func applyStickerURLs(_ urls: [String: String]) {
+        var updated = messages
+        var changed = false
+        for (index, row) in messages.enumerated() {
+            guard row.kind == "sticker", !row.isDeleted, row.fileURLString.isEmpty,
+                  let path = row.stickerStoragePath, let url = urls[path] else { continue }
+            updated[index].fileURLString = url
+            changed = true
+        }
+        if changed { messages = updated }
+    }
+
     func markMessageUnsent(messageID: String) {
         if composerReplyMessageID == messageID { clearReplyComposer() }
         awaitingSnapshot.remove(messageID)
@@ -3601,7 +3617,8 @@ struct PPMessagingMessageSnapshot: Identifiable {
     let systemEvent: String
     let systemAgentName: String
     let status: Int
-    let fileURLString: String
+    fileprivate(set) var fileURLString: String
+    let stickerStoragePath: String?
     let thumbnailURLString: String
     let localImage: UIImage?
     let thumbnailImage: UIImage?
@@ -3645,6 +3662,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
         systemAgentName = payload.ppString("systemAgentName") ?? ""
         status = payload.ppInt("status")
         fileURLString = payload.ppString("fileURL") ?? ""
+        stickerStoragePath = kind == "sticker" ? payload.ppString("stickerStoragePath") : nil
         thumbnailURLString = payload.ppString("thumbnailURL") ?? ""
         localImage = payload["localImage"] as? UIImage
         thumbnailImage = payload["thumbnailImage"] as? UIImage
@@ -3683,6 +3701,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
         systemAgentName = unsent ? "" : source.systemAgentName
         self.status = status ?? source.status
         fileURLString = unsent ? "" : source.fileURLString
+        stickerStoragePath = unsent ? nil : source.stickerStoragePath
         thumbnailURLString = unsent ? "" : source.thumbnailURLString
         localImage = unsent ? nil : source.localImage
         thumbnailImage = unsent ? nil : source.thumbnailImage

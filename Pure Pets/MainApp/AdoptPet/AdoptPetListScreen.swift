@@ -59,6 +59,7 @@ private struct AdoptPressStyle: ButtonStyle {
 // MARK: - Main Root Container (Device Adaptive Routing)
 
 struct AdoptPetListScreen: View {
+    let onApplications: () -> Void
     @StateObject private var store = AdoptPetListStore()
     @State private var visible = false
 
@@ -83,6 +84,7 @@ struct AdoptPetListScreen: View {
 
             if shouldUsePadArchitecture {
                 AdoptPetList_iPad(
+                    onApplications: onApplications,
                     store: store,
                     onSelectPet: onSelectPet,
                     onAddPet: onAddPet,
@@ -90,6 +92,7 @@ struct AdoptPetListScreen: View {
                 )
             } else {
                 AdoptPetList_iPhone(
+                    onApplications: onApplications,
                     store: store,
                     onSelectPet: onSelectPet,
                     onAddPet: onAddPet,
@@ -110,6 +113,32 @@ struct AdoptPetListScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             if visible && store.hasOrganizationListings { store.requestRefresh() }
         }
+    }
+}
+
+private struct AdoptApplicationsLink: View {
+    let open: () -> Void
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: PPSpace.sm) {
+                Image(systemName: "doc.text")
+                    .accessibilityHidden(true)
+                Text(PPAdoptLang("adopt_inbox_title"))
+                    .font(AdoptFont.bold(17, relativeTo: .headline))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 14, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.ppAdoptionInk)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(AdoptPressStyle())
+        .accessibilityIdentifier("adoption.openApplications")
+        .accessibilityHint(PPAdoptLang("adopt_inbox_subtitle"))
     }
 }
 
@@ -191,6 +220,7 @@ private extension View {
 // MARK: - Compact adoption discovery
 
 private struct AdoptPetList_iPhone: View {
+    let onApplications: () -> Void
     @ObservedObject var store: AdoptPetListStore
     var onSelectPet: (AdoptPetModel) -> Void
     var onAddPet: () -> Void
@@ -255,6 +285,10 @@ private struct AdoptPetList_iPhone: View {
                 LazyVStack(alignment: .leading, spacing: PPSpace.base) {
                     Color.clear.frame(height: 0).id("adoption.top").accessibilityHidden(true)
                     if large || verticalSize == .compact { titleRow }
+                    AdoptApplicationsLink {
+                        searchFocused = false
+                        onApplications()
+                    }
                     if !store.discoveryPaused {
                         searchRow
                         if filterCount > 0 { activeFilters }
@@ -1207,6 +1241,7 @@ private struct AdoptPortrait: View {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 private struct AdoptPetList_iPad: View {
+    let onApplications: () -> Void
     @ObservedObject var store: AdoptPetListStore
     var onSelectPet: (AdoptPetModel) -> Void
     var onAddPet: () -> Void
@@ -1225,6 +1260,7 @@ private struct AdoptPetList_iPad: View {
             HStack(alignment: .top, spacing: 0) {
                 // Leading Cockpit & Intelligence Sidebar (~360pt)
                 AdoptPetCockpitSidebar(
+                    onApplications: onApplications,
                     store: store,
                     searchIsFocused: $searchIsFocused,
                     onAddPet: onAddPet
@@ -1368,6 +1404,7 @@ private struct AdoptPetList_iPad: View {
 // MARK: - iPad Sidebar Cockpit
 
 private struct AdoptPetCockpitSidebar: View {
+    let onApplications: () -> Void
     @ObservedObject var store: AdoptPetListStore
     var searchIsFocused: FocusState<Bool>.Binding
     var onAddPet: () -> Void
@@ -1378,6 +1415,10 @@ private struct AdoptPetCockpitSidebar: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: PPSpace.xl) {
+                AdoptApplicationsLink {
+                    searchIsFocused.wrappedValue = false
+                    onApplications()
+                }
                 // Sidebar Header & Search
                 VStack(alignment: .leading, spacing: PPSpace.sm) {
                     Text(PPAdoptLang("search"))

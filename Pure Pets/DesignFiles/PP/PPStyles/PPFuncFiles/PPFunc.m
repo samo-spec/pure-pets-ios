@@ -11,6 +11,7 @@
 #import "PPUserKitCompatibility.h"
 #import "PPAlertHelper.h"
 #import "PPMenuHelper.h"
+#import <Pure_Pets-Swift.h>
 @import FirebaseStorage;
 
 NS_ASSUME_NONNULL_BEGIN

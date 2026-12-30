@@ -422,6 +422,8 @@ final class AdoptPetDetailsStore: ObservableObject {
 
     var isOrganizationListing: Bool { !pet.organizationID.isEmpty || pet.organizationProtocol > 0 }
 
+    @Published private(set) var favoritePending = false
+    private var verifiedFavoriteAccount: String?
     private let collectionName = "favoritesAdoptPets"
 
     init(pet: AdoptPetModel, isOwner: Bool = false) {
@@ -446,18 +448,32 @@ final class AdoptPetDetailsStore: ObservableObject {
                 } catch { self.applicationsEnabled = false }
             }
         }
-        guard UserManager.shared().isUserLoggedIn(), !pet.documentID.isEmpty else { return }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                let saved = try await PPCommunityService.shared.savedItems()
-                self.isFavorited = saved.contains {
-                    communitySavedTargetID($0) == self.pet.documentID &&
-                    (($0["targetType"] as? String) == "adoption_listing")
+        refreshFavorite()
+    }
+
+    private func refreshFavorite(explicit: Bool = false) {
+        let id = pet.documentID
+        let uid = PPUniversalCellSwiftUIBridge.favoriteUserID()
+        guard !favoritePending, !uid.isEmpty, !id.isEmpty else { return }
+        favoritePending = true
+        // Use the same account-scoped lookup as the cards, including older
+        // saves which have no corresponding Community record yet.
+        PPUniversalCellSwiftUIBridge.readFavorite(itemID: id, collection: collectionName) { [weak self] known, saved in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.favoritePending = false
+                guard uid == PPUniversalCellSwiftUIBridge.favoriteUserID(), self.pet.documentID == id else {
+                    self.verifiedFavoriteAccount = nil
+                    self.isFavorited = false
+                    return
                 }
-            } catch {
-                // A saved-state refresh is non-critical; the explicit save
-                // action still reports a server error if the user invokes it.
+                guard known else {
+                    self.verifiedFavoriteAccount = nil
+                    if explicit { self.errorMessage = PPAdoptLang("universal_favorite_read_failed") }
+                    return
+                }
+                self.verifiedFavoriteAccount = uid
+                self.isFavorited = saved
             }
         }
     }
@@ -474,9 +490,54 @@ final class AdoptPetDetailsStore: ObservableObject {
         false
     }
 
+    @Published private var knownApplication: (viewer: String, id: String)?
+    private var applicationLookup = UUID()
+
+    var currentApplicationID: String? {
+        guard let entry = knownApplication, entry.viewer == PPCommunityService.customerUID,
+              entry.id == "\(pet.documentID)_\(entry.viewer)" else { return nil }
+        return entry.id
+    }
+
+    var applicationButtonTitle: String {
+        if isOwner { return "community_owner_listing" }
+        if currentApplicationID != nil { return "adopt_inbox_open" }
+        if openingApplication { return "community_loading_title" }
+        if isApplicationAvailable { return "community_apply_action" }
+        return pet.status == "applications_closed" ? "community_status_applications_closed" : "community_application_unavailable"
+    }
+
+    func forgetApplicationReference() {
+        applicationLookup = UUID()
+        knownApplication = nil
+    }
+
+    func checkApplicationReference() async {
+        let listing = pet.documentID
+        guard !isOwner, let viewer = PPCommunityService.customerUID, !listing.isEmpty else {
+            forgetApplicationReference()
+            return
+        }
+        let generation = UUID()
+        applicationLookup = generation
+        if knownApplication?.viewer != viewer { knownApplication = nil }
+        do {
+            let id = try await PPCommunityService.shared.sentApplicationSummary(listingID: listing, viewer: viewer)?.id
+            guard !Task.isCancelled, applicationLookup == generation,
+                  viewer == PPCommunityService.customerUID, pet.documentID == listing else { return }
+            knownApplication = id.map { (viewer: viewer, id: $0) }
+        } catch {
+            // A metadata outage must not stop browsing. The form verifies the same ID before any write.
+            if applicationLookup == generation,
+               viewer != PPCommunityService.customerUID || PPCommunityService.adoptionAccessLost(error) {
+                forgetApplicationReference()
+            }
+        }
+    }
+
     var isApplicationAvailable: Bool {
         !isOwner && !openingApplication && !checkingListing && listingFailure == nil &&
-            applicationsEnabled && pet.status == "published"
+            (currentApplicationID != nil || (applicationsEnabled && pet.status == "published"))
     }
 
     func retryOwnerLoading() {
@@ -484,32 +545,57 @@ final class AdoptPetDetailsStore: ObservableObject {
     }
 
     func toggleFavorite() {
-        guard UserManager.shared().isUserLoggedIn() else {
+        let uid = PPUniversalCellSwiftUIBridge.favoriteUserID()
+        guard !uid.isEmpty else {
             UserManager.showPromptOnTopController()
             return
         }
-
-        guard !pet.documentID.isEmpty else { return }
-
-        let previousState = isFavorited
-        isFavorited = !previousState
-
-        let impact = UIImpactFeedbackGenerator(style: .medium)
-        impact.impactOccurred()
-
+        let id = pet.documentID
+        guard !favoritePending, !id.isEmpty else { return }
+        guard verifiedFavoriteAccount == uid else {
+            refreshFavorite(explicit: true)
+            return
+        }
+        let save = !isFavorited
+        favoritePending = true
+        if !save {
+            PPUniversalCellSwiftUIBridge.removeSavedAdoptionItem(id) { [weak self] error in
+                DispatchQueue.main.async {
+                    self?.finishFavorite(false, item: id, account: uid, succeeded: error == nil)
+                }
+            }
+            return
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            do {
-                self.isFavorited = try await PPCommunityService.shared.setSaved(
-                    self.isFavorited,
-                    targetType: "adoption_listing",
-                    targetID: self.pet.documentID
-                )
-            } catch {
-                self.isFavorited = previousState
-                self.errorMessage = error.localizedDescription
+            guard uid == PPUniversalCellSwiftUIBridge.favoriteUserID() else {
+                self.finishFavorite(true, item: id, account: uid, succeeded: false)
+                return
             }
+            let saved = try? await PPCommunityService.shared.setSaved(
+                true, targetType: "adoption_listing", targetID: id
+            )
+            self.finishFavorite(true, item: id, account: uid, succeeded: saved == true)
         }
+    }
+
+    private func finishFavorite(_ saved: Bool, item: String, account: String, succeeded: Bool) {
+        favoritePending = false
+        guard account == PPUniversalCellSwiftUIBridge.favoriteUserID(), pet.documentID == item else {
+            verifiedFavoriteAccount = nil
+            isFavorited = false
+            return
+        }
+        guard succeeded else {
+            errorMessage = PPAdoptLang(saved ? "universal_favorite_add_failed" : "myitems_orion_remove_failed")
+            refreshFavorite()
+            return
+        }
+        isFavorited = saved
+        NotificationCenter.default.post(name: Notification.Name("PPUniversalFavoriteChanged"), object: self,
+            userInfo: ["userID": account, "collection": collectionName, "itemID": item, "saved": saved])
+        UIAccessibility.post(notification: .announcement,
+                             argument: PPAdoptLang(saved ? "universal_favorite_added" : "myitems_orion_removed"))
     }
 
     func contactOwnerByCall(from viewController: UIViewController?) {
@@ -641,6 +727,10 @@ final class AdoptPetDetailsStore: ObservableObject {
         guard !isOwner, !openingApplication, isApplicationAvailable,
               let source = viewController, let navigation = source.navigationController,
               navigation.topViewController === source, source.presentedViewController == nil else { return }
+        if let id = currentApplicationID, let viewer = PPCommunityService.customerUID {
+            PPAdoptionApplicationsController.push(from: source, viewer: viewer, id: id)
+            return
+        }
         openingApplication = true
         if PPCommunityService.customerUID != nil {
             resumeApplication(from: source)
@@ -728,9 +818,4 @@ final class AdoptPetDetailsStore: ObservableObject {
             }
         }
     }
-}
-
-private func communitySavedTargetID(_ wrapper: [String: Any]) -> String {
-    let item = wrapper["item"] as? [String: Any]
-    return (item?["id"] as? String) ?? ""
 }

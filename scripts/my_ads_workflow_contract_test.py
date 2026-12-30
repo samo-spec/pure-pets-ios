@@ -59,7 +59,22 @@ class MyAdsContracts(unittest.TestCase):
         self.assertIn("expectedVersion", ADOPT)
         self.assertIn("completeAdoption(withID:completion:)", ADOPT_H)
         self.assertIn("setApplicationsClosed(_:id:completion:)", ADOPT_H)
-        self.assertIn("manager.completeAdoption", S)
+        for action in ("complete_adoption", "close_applications", "reopen_applications", "pause", "resume", "archive"):
+            self.assertIn(action, S)
+        self.assertIn('transition.submit(for: pet, account: loadedUserID, completion: finish)', S)
+        transition = S.split("enum PPConfirmedAdoptionAction", 1)[1].split("public enum PPMyAdsFont", 1)[0]
+        for token in ("let version = pet.version", "version > 0", "account == pet.ownerID",
+                      "PPCommunityService.customerUID == account", "transitionAdoptionListing",
+                      '"expectedVersion": version', '"action": rawValue'):
+            self.assertIn(token, transition)
+        self.assertNotIn("communityBrowse", transition)
+
+    def test_media_cleanup_waits_for_confirmed_document_deletion(self):
+        deletion = AD.split("- (void)deletePetAd:", 1)[1].split("#pragma mark", 1)[0]
+        success = deletion.split("deleteDocumentWithCompletion:", 1)[1].split("if (!error) {", 1)[1].split("}", 1)[0]
+        for method in ("deleteEntityMediaWithEntityType:", "pp_deleteStorageImagesForURLs:"):
+            self.assertIn(method, success)
+            self.assertEqual(deletion.count(method), 1)
 
     def test_share_is_public_and_no_blocking_image_io(self):
         body = SHARE.split("+ (BOOL)shareMyListing:", 1)[1].split("#pragma mark - Sharing", 1)[0]
@@ -84,7 +99,10 @@ class MyAdsContracts(unittest.TestCase):
         self.assertNotIn(".actionSheet(", S)
         self.assertIn("guard queuedAction == nil", S)
         self.assertIn("onDismiss: finishWorkflow", S)
-        self.assertIn("workflow = .confirm(item, .feature)", S)
+        self.assertIn("PPMyAdsPresentation(route: .confirm(item, .feature), account: store.accountGeneration)", S)
+        self.assertIn("presentation.account == store.accountGeneration", S)
+        self.assertIn("intent.account == store.accountGeneration", S)
+        self.assertNotIn("var workflowAccount:", S)
         self.assertIn("editor.mode = .create", S)
         self.assertIn("editor.mode = .edit", S)
         self.assertIn("AddAdoptPetHostingController(pet: nil", S)

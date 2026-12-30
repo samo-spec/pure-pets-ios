@@ -16,7 +16,7 @@
 @protocol FIRListenerRegistration;
 typedef void (^ChThreadFetchCompletion)(ChatThreadModel * _Nullable thread);
 
-@class ChatMessageModel;
+@class ChatMessageModel, PetAd, PetAccessory;
 NS_ASSUME_NONNULL_BEGIN
 
 typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *messages,
@@ -112,7 +112,26 @@ typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *mess
                           generalTopic:(nullable NSString *)topic
                             canPresent:(BOOL (^ _Nullable)(void))canPresent
                             completion:(void (^ _Nullable)(BOOL presented))completion;
-// In ChManager.h or .m
+- (void)openSupportChatFromController:(UIViewController *)controller
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
+                          generalTopic:(nullable NSString *)topic
+                       attachedOrderID:(nullable NSString *)attachedOrderID
+                          orderPreview:(nullable NSDictionary<NSString *, id> *)orderPreview
+                            canPresent:(BOOL (^ _Nullable)(void))canPresent
+                            completion:(void (^ _Nullable)(BOOL presented))completion;
+/// Opens a pending conversation before resolving an optional peer UID.
+/// Completion follows a visible, authorized chat or a dismissed/cancelled opening.
+- (void)openChatFromController:(UIViewController *)controller
+                          user:(nullable UserModel *)user
+                       peerUID:(nullable NSString *)peerUID
+                   contextType:(nullable NSString *)contextType
+                     contextID:(nullable NSString *)contextID
+                         petAd:(nullable PetAd *)petAd
+                     accessory:(nullable PetAccessory *)accessory
+                  inquiryDraft:(nullable NSString *)draft
+                    canPresent:(BOOL (^ _Nullable)(void))canPresent
+                    completion:(void (^ _Nullable)(BOOL presented))completion
+    NS_SWIFT_NAME(openChat(from:user:peerUID:contextType:contextID:petAd:accessory:inquiryDraft:canPresent:completion:));
 - (void)startListeningForThreadMessages:(NSArray<ChatThreadModel *> *)threads;
 
 /// Observes the active conversation and returns the complete ordered page on
