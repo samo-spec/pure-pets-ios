@@ -173,6 +173,11 @@ typedef void (^PPHomeExactCountCompletion)(NSInteger count,
     NS_SWIFT_NAME(categoryPresentation(for:));
 + (NSDictionary<NSString *, id> *)petPresentationForObject:(NSObject *)object
     NS_SWIFT_NAME(petPresentation(for:));
+- (void)updatePromotionContextWithPetType:(NSString *)petType
+    NS_SWIFT_NAME(updatePromotionContext(petType:));
+- (void)refreshPromotions;
++ (void)recordPromotionExposureForObject:(NSObject *)object visibleMilliseconds:(NSInteger)milliseconds
+    NS_SWIFT_NAME(recordPromotionExposure(for:visibleMilliseconds:));
 + (NSDictionary<NSString *, id> *)promotionPresentationForObject:(NSObject *)object
     NS_SWIFT_NAME(promotionPresentation(for:));
 + (NSDictionary<NSString *, id> *)reminderPresentationForObject:(NSObject *)object

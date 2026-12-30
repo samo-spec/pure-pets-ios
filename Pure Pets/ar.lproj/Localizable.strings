@@ -8095,3 +8095,26 @@
 "adopt_inbox_send" = "إرسال الإجابات";
 "adopt_inbox_questions_note" = "أرسل إجاباتك عبر النموذج ليعود طلبك إلى المراجعة. لا تُسجَّل الرسائل الخاصة كإجابات.";
 "adopt_inbox_open" = "عرض طلبي";
+
+// Home campaigns
+"home_campaign_unavailable" = "لم يعد هذا العرض متاحًا.";
+"home_campaign_loading" = "جارٍ فتح العرض…";
+"home_campaign_offers" = "العروض";
+"home_campaign_pause" = "إيقاف التمرير التلقائي مؤقتًا";
+"home_campaign_play" = "استئناف التمرير التلقائي";
+"home_campaign_previous" = "العرض السابق";
+"home_campaign_next" = "العرض التالي";
+"home_campaign_position" = "العرض %1$d من %2$d";
+"home_campaign_ad" = "عرض الإعلان";
+"home_campaign_product" = "عرض المنتج";
+"home_campaign_category" = "تصفّح القسم";
+"home_campaign_collection" = "استكشف المجموعة";
+"home_campaign_service" = "عرض الخدمة";
+"home_campaign_screen" = "استكشف";
+"home_campaign_whatsapp" = "فتح واتساب";
+"home_campaign_web" = "زيارة الموقع";
+"home_campaign_appLink" = "فتح الرابط";
+"home_campaign_label" = "عرض مميز";
+"home_campaign_external" = "يفتح وجهة خارجية";
+"home_campaign_empty" = "لا توجد عروض أخرى الآن";
+"home_campaign_later" = "ارجع إلى الرئيسية لاحقًا للاطّلاع على العروض الجديدة.";

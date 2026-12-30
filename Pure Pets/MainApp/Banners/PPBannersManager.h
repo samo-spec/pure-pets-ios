@@ -56,6 +56,21 @@ typedef NS_ENUM(NSInteger, PPHomePromoCarouselErrorCode) {
 @property (nonatomic, copy) NSString *secondaryButtonTapValue;
 
 @property (nonatomic, assign) NSTimeInterval autoScrollInterval;
+@property (nonatomic, assign) BOOL loopEnabled;
+@property (nonatomic, assign) NSInteger revision;
+/// Opaque view identity for this projected object. Stable on 304, renewed
+/// on a changed HTTP response or a newly loaded context-specific snapshot.
+@property (nonatomic, copy, readonly) NSString *projectionIdentity;
+@property (nonatomic, copy, nullable) NSDate *startsAt;
+@property (nonatomic, copy, nullable) NSDate *endsAt;
+@property (nonatomic, copy) NSDictionary<NSString *, id> *resolvedAction;
+@property (nonatomic, copy) NSString *accessibilityLabelEn;
+@property (nonatomic, copy) NSString *accessibilityLabelAr;
+@property (nonatomic, copy) NSString *altTextEn;
+@property (nonatomic, copy) NSString *altTextAr;
+- (NSString *)localizedAccessibilityLabel;
+- (NSString *)localizedAltText;
+- (BOOL)isInWindow;
 
 - (instancetype)initWithDictionary:(NSDictionary *)dict documentID:(nullable NSString *)documentID;
 - (NSDictionary *)toDictionary;
@@ -79,6 +94,12 @@ typedef NS_ENUM(NSInteger, PPHomePromoCarouselErrorCode) {
 - (void)startListeningWithCompletion:(void (^)(NSArray<PPHomePromoCarouselCard *> * _Nullable cards,
                                               NSError * _Nullable error))completion;
 - (void)stopListening;
+/// Main thread. A context change cancels delivery from the previous projection.
+- (BOOL)updatePetType:(NSString *)petType;
+- (NSTimeInterval)nextRefreshDelay;
+- (BOOL)isCurrentCard:(PPHomePromoCarouselCard *)card;
+- (void)recordExposureForCard:(PPHomePromoCarouselCard *)card visibleMilliseconds:(NSInteger)milliseconds;
+- (void)recordActionEvent:(NSString *)event card:(PPHomePromoCarouselCard *)card;
 - (void)fetchOnceWithCompletion:(void (^)(NSArray<PPHomePromoCarouselCard *> * _Nullable cards,
                                          NSError * _Nullable error))completion;
 

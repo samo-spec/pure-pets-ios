@@ -1041,23 +1041,22 @@ struct HomeView: View {
 
         case .promotions:
             HomeSelectedCarousel(selection: store.promotionSelection) { index in
-                marketingStageComposition(
-                    pages: store.state.promotionPages,
-                    selectedIndex: index,
-                    discloseCampaign: true,
+                HomeCampaignRail(
+                    pages: store.state.promotionPages, selectedIndex: index,
                     promotionMotionDirection: store.promotionSelection.direction,
                     onAdvance: store.advancePromotion,
-                    categories: store.state.categories,
-                    selectedCategoryID: store.state.selectedMainKindID,
-                    onSelect: store.selectPromotion,
-                    onPrimary: store.performHeroAction,
-                    onSecondary: store.performHeroSecondaryAction,
-                    onInteractionChanged: store.setPromotionInteractionActive,
-                    onSelectCategory: store.selectCategory
+                    onOpen: store.performHeroAction,
+                    onInteraction: store.setPromotionInteractionActive,
+                    onPause: store.setPromotionPaused,
+                    onExposure: store.recordVisibleCampaign,
+                    onAccessibilitySize: store.setPromotionAccessibilitySize,
+                    onVisible: { visible in
+                        if visible { store.setPromotionStageVisible(true) }
+                        else { store.setPromotionStageVisible(false) }
+                    },
+                    paused: store.promotionUserPaused
                 )
             }
-            .onAppear { store.setPromotionStageVisible(true) }
-            .onDisappear { store.setPromotionStageVisible(false) }
 
         case .marketplace:
             let page = store.state.marketplaceHeroPage ?? store.fallbackMarketplaceHeroPage
@@ -4731,5 +4730,351 @@ private struct HomeSmartShortcutDeck: View {
         case .services: return "cross.case"
         case .categories: return "square.grid.2x2"
         }
+    }
+}
+
+enum HomeCampaignCopy {
+    static func action(_ type: String) -> String {
+        let key = type == "accessory" ? "product" : type
+        return HomeModelAdapter.localized("home_campaign_\(key)", fallback: HomeModelAdapter.localized("Details", fallback: "Explore"))
+    }
+}
+
+@available(iOS 15.0, *)
+private struct HomeCampaignRail: View {
+    let pages: [HomeHeroPage]
+    let selectedIndex: Int
+    let promotionMotionDirection: Int
+    let onAdvance: (Int) -> Void
+    let onOpen: (HomeHeroPage) -> Void
+    let onInteraction: (Bool) -> Void
+    let onPause: (Bool) -> Void
+    let onExposure: (HomeHeroPage) -> Void
+    let onAccessibilitySize: (Bool) -> Void
+    let onVisible: (Bool) -> Void
+    @State var paused: Bool
+    @State private var inViewport = false
+    @State private var foreground = false
+    @State private var interacting = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    var body: some View {
+        if pages.indices.contains(selectedIndex) {
+            let page = pages[selectedIndex]
+            let visible = inViewport && foreground && scenePhase != .background
+            VStack(spacing: 0) {
+                Button { onOpen(page) } label: {
+                    ZStack(alignment: .topLeading) {
+                        // Reserve the largest copy block once. Inactive pages never create an image request.
+                        if pages.count > 1 && !typeSize.isAccessibilitySize {
+                            ForEach(pages) { candidate in
+                                content(candidate, sizing: true)
+                                    .hidden().accessibilityHidden(true).allowsHitTesting(false)
+                            }
+                        }
+                        content(page)
+                            .id(page.id)
+                            .transition(transition)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: page.accessibilityLabel ?? page.title))
+                .accessibilityHint(Text(verbatim: page.campaignExternal
+                    ? HomeModelAdapter.localized("home_campaign_external", fallback: "Opens an external destination") : ""))
+                .accessibilityIdentifier("home.campaign.open")
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.23), value: selectedIndex)
+                .clipped()
+                .background {
+                    if pages.count > 1 {
+                        HomeHeroPagingPan(
+                            isRTL: direction == .rightToLeft,
+                            onInteractionChanged: { interacting = $0; onInteraction($0) },
+                            onAdvance: onAdvance
+                        )
+                    }
+                }
+                if pages.count > 1 { controls(page) }
+            }
+            .background(Color.homeSurface)
+            .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+            .modifier(HomeCampaignViewport(visible: $inViewport))
+            .onAppear {
+                foreground = UIApplication.shared.applicationState == .active
+                onAccessibilitySize(typeSize.isAccessibilitySize)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                foreground = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                foreground = false
+            }
+            .onChange(of: typeSize) { onAccessibilitySize($0.isAccessibilitySize) }
+            .onChange(of: visible) { onVisible($0) }
+            .onDisappear {
+                inViewport = false
+                interacting = false
+                onInteraction(false)
+                onVisible(false)
+            }
+            .task(id: visible && !interacting ? page.campaignIdentity : "") {
+                guard visible, !interacting else { return }
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                guard !Task.isCancelled else { return }
+                onExposure(page)
+            }
+        }
+    }
+
+    private var transition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        let sign = HomePromotionPaging.physicalSign(direction: promotionMotionDirection, isRTL: direction == .rightToLeft)
+        return .asymmetric(insertion: .offset(x: CGFloat(sign) * 22).combined(with: .opacity),
+                           removal: .offset(x: CGFloat(-sign) * 15).combined(with: .opacity))
+    }
+
+    @ViewBuilder private func content(_ page: HomeHeroPage, sizing: Bool = false) -> some View {
+        if widthClass == .regular && !typeSize.isAccessibilitySize && page.imageURL != nil {
+            HStack(spacing: 0) {
+                artwork(page, sizing: sizing)
+                copy(page).frame(maxWidth: .infinity)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                artwork(page, sizing: sizing)
+                copy(page)
+            }
+        }
+    }
+
+    @ViewBuilder private func artwork(_ page: HomeHeroPage, sizing: Bool) -> some View {
+        if let url = page.imageURL {
+            Color.ppSecondarySurface.aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .overlay {
+                    if !sizing {
+                        campaignImage(url)
+                    }
+                }
+                .clipped()
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func campaignImage(_ url: String) -> some View {
+        GeometryReader { geometry in
+            HomeRemoteImage(
+                urlString: url, placeholder: UIImage(systemName: "photo"),
+                contentMode: .scaleAspectFit, displaySize: geometry.size,
+                showsRetryAction: false
+            )
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .id(url)
+        }
+    }
+
+    private func copy(_ page: HomeHeroPage) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !page.eyebrow.isEmpty {
+                Text(verbatim: page.eyebrow).font(HomeFont.footnote()).foregroundStyle(Color.homeTextSecondary)
+            }
+            Text(verbatim: page.title).font(HomeFont.title2()).foregroundStyle(Color.homeTextPrimary)
+            if !page.subtitle.isEmpty {
+                Text(verbatim: page.subtitle).font(HomeFont.callout()).foregroundStyle(Color.homeTextSecondary)
+            }
+            HStack(spacing: 6) {
+                Text(verbatim: page.primaryTitle)
+                Image(systemName: page.campaignExternal ? "arrow.up.forward" : "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+            }
+            .font(HomeFont.headline()).foregroundStyle(Color.ppAccentText)
+            .padding(.top, 6)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, pages.count > 1 ? 8 : 16)
+    }
+
+    private func controls(_ page: HomeHeroPage) -> some View {
+        let canRotate = !reduceMotion && !voiceOver && !switchControl && !typeSize.isAccessibilitySize &&
+            page.autoScrollInterval > 0 && (page.campaignLoops || selectedIndex < pages.count - 1)
+        let format = HomeModelAdapter.localized("home_campaign_position", fallback: "Offer %1$d of %2$d")
+        return HStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach(pages.indices, id: \.self) { index in
+                    Capsule().fill(index == selectedIndex ? Color.ppAccentText : Color.homeTextSecondary.opacity(0.4))
+                        .frame(width: index == selectedIndex ? 16 : 5, height: 5)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: String(format: format, selectedIndex + 1, pages.count)))
+            .accessibilityAdjustableAction { change in
+                switch change {
+                case .increment: onAdvance(1)
+                case .decrement: onAdvance(-1)
+                @unknown default: break
+                }
+            }
+            Spacer(minLength: 4)
+            if canRotate {
+                control(paused ? "play.fill" : "pause.fill", paused ? "play" : "pause", paused ? "Resume" : "Pause") {
+                    paused.toggle()
+                    onPause(paused)
+                }
+            }
+            control("chevron.backward", "previous", "Previous offer") { onAdvance(-1) }
+                .disabled(!page.campaignLoops && selectedIndex == 0)
+            control("chevron.forward", "next", "Next offer") { onAdvance(1) }
+                .disabled(!page.campaignLoops && selectedIndex == pages.count - 1)
+        }
+        .padding(.leading, 16).padding(.trailing, 6).padding(.bottom, 4)
+    }
+
+    private func control(_ symbol: String, _ key: String, _ fallback: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .tint(Color.homeTextPrimary)
+        .accessibilityLabel(Text(verbatim: HomeModelAdapter.localized("home_campaign_\(key)", fallback: fallback)))
+        .accessibilityIdentifier("home.campaign.\(key)")
+    }
+}
+
+@available(iOS 15.0, *)
+private struct HomeCampaignViewport: ViewModifier {
+    @Binding var visible: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollVisibilityChange(threshold: 0.5) { visible = $0 }
+        } else {
+            content.background {
+                GeometryReader { proxy in
+                    let rect = proxy.frame(in: .global)
+                    let intersection = rect.intersection(UIScreen.main.bounds)
+                    let shown = rect.height > 0 && rect.width > 0 && !intersection.isNull &&
+                        intersection.width * intersection.height >= rect.width * rect.height * 0.5
+                    Color.clear.onAppear { visible = shown }.onChange(of: shown) { visible = $0 }
+                }
+            }
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+@objc(PPHomeCampaignListController)
+final class PPHomeCampaignListController: UIViewController {
+    private let items: [NSObject]
+    private let selection: (NSObject) -> Void
+
+    @objc var onDisappear: (() -> Void)?
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(false, animated: animated)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        onDisappear?()
+    }
+
+    @objc(initWithTitle:items:selection:)
+    init(title: String, items: [NSObject], selection: @escaping (NSObject) -> Void) {
+        self.items = items
+        self.selection = selection
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Use init(title:items:selection:)") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+        let host = UIHostingController(rootView:
+            HomeCampaignList(items: items, selection: selection)
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+        )
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct HomeCampaignList: View {
+    let items: [NSObject]
+    let selection: (NSObject) -> Void
+
+    var body: some View {
+        let deadlines = items.compactMap { item -> Date? in
+            guard !(item is NSDictionary) else { return nil }
+            return PPHomeDataBridge.promotionPresentation(for: item)["endsAt"] as? Date
+        }
+        TimelineView(.explicit([Date.distantPast] + deadlines.sorted())) { _ in
+            let available = items.indices.filter { index in
+                let item = items[index]
+                return item is NSDictionary || PPHomeDataBridge.promotionPresentation(for: item)["canOpen"] as? Bool == true
+            }
+            if available.isEmpty {
+                VStack(spacing: 8) {
+                    Text(verbatim: HomeModelAdapter.localized("home_campaign_empty", fallback: "No other offers right now"))
+                        .font(HomeFont.title2()).foregroundStyle(Color.homeTextPrimary)
+                    Text(verbatim: HomeModelAdapter.localized("home_campaign_later", fallback: "Check Home again later for new offers."))
+                        .font(HomeFont.callout()).foregroundStyle(Color.homeTextSecondary)
+                }
+                .multilineTextAlignment(.center).padding(24)
+            } else {
+                rows(available)
+            }
+        }
+    }
+
+    private func rows(_ indices: [Int]) -> some View {
+        List(indices, id: \.self) { index in
+            let item = items[index]
+            let info = item as? [String: Any] ?? PPHomeDataBridge.promotionPresentation(for: item)
+            let rtl = Language.isRTL()
+            let keys = rtl ? ["titleAr", "titleEn", "title"] : ["titleEn", "titleAr", "title"]
+            let name = keys.compactMap { info[$0] as? String }.first { !$0.isEmpty }
+            let action = HomeCampaignCopy.action(info["type"] as? String ?? info["actionType"] as? String ?? "screen")
+            Button { selection(item) } label: {
+                HStack(spacing: 12) {
+                    if let url = info["imageURL"] as? String, !url.isEmpty {
+                        HomeRemoteImage(urlString: url, placeholder: nil, contentMode: .scaleAspectFit,
+                                        displaySize: CGSize(width: 88, height: 50), showsRetryAction: false)
+                        .frame(width: 88, height: 50)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: name ?? "\(action) · \(index + 1)").font(HomeFont.headline())
+                        if name != nil {
+                            Text(verbatim: action).font(HomeFont.footnote()).foregroundStyle(Color.homeTextSecondary)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(Color.homeTextSecondary)
+                }
+                .foregroundStyle(Color.homeTextPrimary)
+                .frame(minHeight: 52).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home.campaign.item.\(index)")
+        }
+        .listStyle(.insetGrouped)
     }
 }

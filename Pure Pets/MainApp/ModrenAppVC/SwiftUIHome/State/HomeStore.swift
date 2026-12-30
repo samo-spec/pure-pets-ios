@@ -371,6 +371,7 @@ final class HomeStore: ObservableObject {
         guard !started else { return }
         started = true
         state.phase = state.config.cameFromCache ? .warmLoading : .coldLoading
+        syncPromotionContext()
         repository.start()
         restartHeroRotation()
         restartPromotionRotation()
@@ -395,6 +396,7 @@ final class HomeStore: ObservableObject {
         }
         if value {
             state.bottomContentClearance = router.bottomContentClearance()
+            syncPromotionContext()
             refreshOnVisibilityIfNeeded()
             broadcastActiveAccentColorIfNeeded()
         }
@@ -412,6 +414,7 @@ final class HomeStore: ObservableObject {
             flushPublicEvents()
         }
         if active && visible {
+            syncPromotionContext()
             refreshOnVisibilityIfNeeded()
         }
         restartHeroRotation()
@@ -466,6 +469,32 @@ final class HomeStore: ObservableObject {
         restartHeroRotation()
     }
 
+    private(set) var promotionUserPaused = false
+    private var promotionLookupActive = false
+    private var promotionAccessibilitySize = false
+
+    func setPromotionAccessibilitySize(_ active: Bool) {
+        guard active != promotionAccessibilitySize else { return }
+        promotionAccessibilitySize = active
+        restartPromotionRotation()
+    }
+
+    func recordVisibleCampaign(_ page: HomeHeroPage) {
+        guard visible, sceneActive, promotionStageVisible, !promotionInteractionActive, !promotionLookupActive,
+              UIApplication.shared.applicationState == .active,
+              state.promotionPages.indices.contains(promotionIndex),
+              state.promotionPages[promotionIndex].campaignIdentity == page.campaignIdentity,
+              case let .openPromotion(card, _) = page.action,
+              page.campaignEnd.map({ $0 > Date() }) ?? true else { return }
+        PPHomeDataBridge.recordPromotionExposure(for: card, visibleMilliseconds: 1000)
+    }
+
+    func setPromotionPaused(_ paused: Bool) {
+        guard promotionUserPaused != paused else { return }
+        promotionUserPaused = paused
+        restartPromotionRotation()
+    }
+
     func setPromotionStageVisible(_ active: Bool) {
         guard promotionStageVisible != active else { return }
         promotionStageVisible = active
@@ -490,6 +519,7 @@ final class HomeStore: ObservableObject {
             return
         }
 
+        repository.refreshPromotions()
         while refreshCompletionPending,
               generation == refreshRequestGeneration,
               !Task.isCancelled {
@@ -608,7 +638,10 @@ final class HomeStore: ObservableObject {
     }
 
     func advancePromotion(direction: Int = 1) {
-        guard state.promotionPages.count > 1 else { return }
+        guard state.promotionPages.count > 1,
+              state.promotionPages.indices.contains(promotionIndex) else { return }
+        if !state.promotionPages[promotionIndex].campaignLoops,
+           !state.promotionPages.indices.contains(promotionIndex + (direction < 0 ? -1 : 1)) { return }
         let next = HomePromotionPaging.next(
             index: promotionIndex, direction: direction, count: state.promotionPages.count
         )
@@ -640,9 +673,13 @@ final class HomeStore: ObservableObject {
             // An action from an old render must not open a former account's pet.
             guard state.heroPages.contains(where: { $0.id == page.id }) else { return }
         }
-        pauseHeroForNavigation()
         if case .promotion = page.kind {
+            guard state.promotionPages.indices.contains(promotionIndex),
+                  state.promotionPages[promotionIndex].campaignIdentity == page.campaignIdentity
+            else { return }
             pausePromotionForNavigation()
+        } else {
+            pauseHeroForNavigation()
         }
         router.openHeroAction(page.action)
     }
@@ -1917,7 +1954,7 @@ final class HomeStore: ObservableObject {
     private func heroPagesFingerprint(_ pages: [HomeHeroPage]) -> String {
         pages.map {
             [
-                $0.id,
+                $0.kind == .promotion ? $0.campaignIdentity : $0.id,
                 $0.title,
                 $0.subtitle,
                 $0.imageURL ?? "",
@@ -2055,6 +2092,7 @@ final class HomeStore: ObservableObject {
 
     /// Promotion-only changes do not need to map pets, orders or shelf cards.
     private func rebuildPromotionPresentation() {
+        let previousSchedule = state.promotionPages.map(\.campaignIdentity)
         let previousIDs = state.promotionPages.map(\.id)
         state.promotionPages = buildPromotionHeroPages()
         let newIDs = state.promotionPages.map(\.id)
@@ -2065,6 +2103,8 @@ final class HomeStore: ObservableObject {
             restartPromotionRotation()
         } else if !state.promotionPages.indices.contains(promotionIndex) {
             promotionSelection.clamp(toCount: state.promotionPages.count)
+        } else if previousSchedule != state.promotionPages.map(\.campaignIdentity) {
+            restartPromotionRotation()
         }
         updateScreenPhase()
     }
@@ -2092,6 +2132,7 @@ final class HomeStore: ObservableObject {
         os_signpost(.begin, log: Self.refreshLog, name: "home.presentation.rebuild", signpostID: signpostID)
         defer { os_signpost(.end, log: Self.refreshLog, name: "home.presentation.rebuild", signpostID: signpostID) }
         let previousHeroIDs = state.heroPages.map(\.id)
+        let previousPromotionSchedule = state.promotionPages.map(\.campaignIdentity)
         let previousPromotionIDs = state.promotionPages.map(\.id)
         let wasLoggedIn = state.isUserLoggedIn
         state.isUserLoggedIn = UserManager.shared().isUserLoggedIn()
@@ -2184,13 +2225,21 @@ final class HomeStore: ObservableObject {
         if focusMarketplace || previousHeroIDs != state.heroPages.map(\.id) {
             restartHeroRotation()
         }
-        if previousPromotionIDs != state.promotionPages.map(\.id) {
+        if previousPromotionSchedule != state.promotionPages.map(\.campaignIdentity) {
             restartPromotionRotation()
         }
         broadcastActiveAccentColorIfNeeded()
     }
 
+    private func syncPromotionContext() {
+        guard started else { return }
+        repository.updatePromotionContext(petType: state.selectedMainKindID.map { String($0) } ?? "")
+    }
+
     private func synchronizeMarketplaceSignals(to categoryID: Int?) {
+        if started, state.marketplaceSignals.categoryID != categoryID {
+            repository.updatePromotionContext(petType: categoryID.map { String($0) } ?? "")
+        }
         guard state.marketplaceSignals.categoryID != categoryID else { return }
         state.marketplaceSignals = HomeMarketplaceSignals(categoryID: categoryID)
         for kind in HomeMarketplaceSignalKind.allCases {
@@ -2261,54 +2310,46 @@ final class HomeStore: ObservableObject {
     }
 
     private func buildPromotionHeroPages() -> [HomeHeroPage] {
-        promotions.prefix(8).enumerated().compactMap { index, card -> HomeHeroPage? in
-            let presentation = PPHomeDataBridge.promotionPresentation(for: card)
-            var title = presentation["title"] as? String ?? ""
-            let subtitle = presentation["subtitle"] as? String ?? ""
-            let badge = presentation["badge"] as? String ?? ""
-            if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                if !subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    title = subtitle
-                } else if !badge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    title = badge
-                } else {
-                    title = HomeModelAdapter.localized("home_banner_default_title", fallback: "Special Offer")
-                }
+        let now = Date()
+        return promotions.prefix(10).compactMap { card -> HomeHeroPage? in
+            let data = PPHomeDataBridge.promotionPresentation(for: card)
+            func label(_ key: String) -> String {
+                (data[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            let primaryTitle = presentation["primaryTitle"] as? String ?? ""
-            let secondaryTitle = presentation["secondaryTitle"] as? String ?? ""
-            let showsPrimary =
-                (presentation["showsPrimary"] as? NSNumber)?.boolValue ?? false
-            let showsSecondary =
-                (presentation["showsSecondary"] as? NSNumber)?.boolValue ?? false
-            let imageURL = presentation["imageURL"] as? String ?? ""
-            let accentHex = selectedCategory == nil
-                ? (presentation["accentHex"] as? String ?? "")
-                : selectedCategoryHex
-            let rawID = presentation["id"] as? String ?? ""
-            let stableID = rawID.isEmpty
-                ? "content:\(title)|\(imageURL)|\(primaryTitle)"
-                : rawID
-            let interval =
-                (presentation["autoScrollInterval"] as? NSNumber)?.doubleValue
-                ?? 4.8
-            return HomeHeroPage(
-                id: "promotion-\(stableID)",
-                kind: .promotion,
-                eyebrow: badge,
-                title: title,
-                subtitle: subtitle,
-                primaryTitle: showsPrimary
-                    ? primaryTitle
-                    : HomeModelAdapter.localized("Details", fallback: "Explore"),
-                secondaryTitle: showsSecondary ? secondaryTitle : nil,
-                imageURL: imageURL.isEmpty ? nil : imageURL,
-                localImage: nil,
-                accentHex: normalizedHex(accentHex, fallback: "75666B"),
+            let id = label("id")
+            let end = data["endsAt"] as? Date
+            guard !id.isEmpty, data["canOpen"] as? Bool == true,
+                  end.map({ $0 > now }) ?? true else { return nil }
+            let action = label("actionType")
+            let badge = label("badge")
+            let subtitle = label("subtitle")
+            let title = [label("title"), subtitle, badge].first { !$0.isEmpty }
+                ?? HomeModelAdapter.localized("home_campaign_label", fallback: "Featured offer")
+            let primary = label("primaryTitle")
+            let cta = primary.isEmpty || data["showsPrimary"] as? Bool == false
+                ? HomeCampaignCopy.action(action) : primary
+            let artwork = label("imageURL")
+            let voice = label("accessibilityLabel")
+            let summary = voice.isEmpty ? [title, subtitle, label("altText")] : [voice]
+            var spoken: [String] = []
+            for line in summary + [cta] where !line.isEmpty && !spoken.contains(line) { spoken.append(line) }
+            var page = HomeHeroPage(
+                id: "promotion-\(id)", kind: .promotion,
+                eyebrow: badge == title ? "" : badge, title: title,
+                subtitle: subtitle == title ? "" : subtitle,
+                primaryTitle: cta, secondaryTitle: nil,
+                imageURL: artwork.isEmpty ? nil : artwork,
+                localImage: nil, accentHex: normalizedHex(label("accentHex"), fallback: "75666B"),
                 action: .openPromotion(card, interaction: "card"),
-                autoScrollInterval: max(2.0, interval),
-                endsHeightAfterSubtitle: index < 4
+                accessibilityLabel: spoken.joined(separator: ". "),
+                autoScrollInterval: (data["autoScrollInterval"] as? NSNumber)?.doubleValue ?? 0
             )
+            page.campaignRevision = (data["revision"] as? NSNumber)?.intValue ?? 0
+            page.campaignProjection = label("projectionIdentity") + "|" + action
+            page.campaignLoops = data["loopEnabled"] as? Bool ?? true
+            page.campaignExternal = action == "web" || action == "whatsapp" || action == "appLink"
+            page.campaignEnd = end
+            return page
         }
     }
 
@@ -3793,7 +3834,11 @@ final class HomeStore: ObservableObject {
         }
 
         let page = state.promotionPages[promotionIndex]
-        let interval = page.autoScrollInterval.isFinite ? min(max(2.0, page.autoScrollInterval), 86_400) : 4.8
+        guard !promotionUserPaused, !promotionLookupActive, !promotionAccessibilitySize,
+              page.autoScrollInterval.isFinite,
+              page.autoScrollInterval > 0, page.campaignLoops || promotionIndex < state.promotionPages.count - 1
+        else { return }
+        let interval = min(max(2.0, page.autoScrollInterval), 86_400)
         promotionRotationTask = Task { @MainActor [weak self] in
             do {
                 try await Task<Never, Never>.sleep(
@@ -3822,6 +3867,16 @@ final class HomeStore: ObservableObject {
 
     private func installObservers() {
         let center = NotificationCenter.default
+        observers.append(center.addObserver(
+            forName: Notification.Name("PPHomeCampaignLookupActive"), object: nil, queue: .main
+        ) { [weak self] notification in
+            let active = (notification.object as? NSNumber)?.boolValue == true
+            Task { @MainActor [weak self] in
+                guard let self, self.promotionLookupActive != active else { return }
+                self.promotionLookupActive = active
+                self.restartPromotionRotation()
+            }
+        })
         let cartNames = [
             "CartUpdated",
             "kCartUpdatedNotification",
@@ -3856,6 +3911,7 @@ final class HomeStore: ObservableObject {
                         self.state.languageCode =
                             Language.currentLanguageCode() ?? "ar"
                         self.state.isRightToLeft = Language.isRTL()
+                        self.syncPromotionContext()
                         self.cardViewModelCache.removeAll(keepingCapacity: true)
                         self.productFactsCache.removeAll(keepingCapacity: true)
                         self.rebuildState()

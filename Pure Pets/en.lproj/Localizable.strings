@@ -8110,3 +8110,26 @@
 "adopt_inbox_send" = "Send answers";
 "adopt_inbox_questions_note" = "Use the answer form to return your application to review. A private message won’t submit your answers.";
 "adopt_inbox_open" = "View my application";
+
+// Home campaigns
+"home_campaign_unavailable" = "This offer is no longer available.";
+"home_campaign_loading" = "Opening offer…";
+"home_campaign_offers" = "Offers";
+"home_campaign_pause" = "Pause automatic scrolling";
+"home_campaign_play" = "Resume automatic scrolling";
+"home_campaign_previous" = "Previous offer";
+"home_campaign_next" = "Next offer";
+"home_campaign_position" = "Offer %1$d of %2$d";
+"home_campaign_ad" = "View listing";
+"home_campaign_product" = "View product";
+"home_campaign_category" = "Browse category";
+"home_campaign_collection" = "Explore collection";
+"home_campaign_service" = "View service";
+"home_campaign_screen" = "Explore";
+"home_campaign_whatsapp" = "Open WhatsApp";
+"home_campaign_web" = "Visit website";
+"home_campaign_appLink" = "Open link";
+"home_campaign_label" = "Featured offer";
+"home_campaign_external" = "Opens an external destination";
+"home_campaign_empty" = "No other offers right now";
+"home_campaign_later" = "Check Home again later for new offers.";

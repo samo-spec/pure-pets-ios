@@ -155,6 +155,16 @@ struct HomeHeroPage: Identifiable {
     let action: HomeHeroAction
     let accessibilityLabel: String?
     let autoScrollInterval: TimeInterval
+    var campaignRevision = 0
+    var campaignProjection = ""
+    var campaignLoops = true
+    var campaignExternal = false
+    var campaignEnd: Date?
+    var campaignIdentity: String {
+        [id, String(campaignRevision), campaignProjection, primaryTitle, eyebrow, accessibilityLabel ?? "",
+         String(autoScrollInterval), String(campaignLoops), String(campaignExternal),
+         String(campaignEnd?.timeIntervalSince1970 ?? 0)].joined(separator: "|")
+    }
     let usesHeroImageURL: Bool
     let endsHeightAfterSubtitle: Bool
     let companionSignal: HomeCompanionSignal?

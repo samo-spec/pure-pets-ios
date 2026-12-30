@@ -61,6 +61,14 @@ with tempfile.TemporaryDirectory() as td:
  p=Path(td); (p/'Policy.swift').write_text(policy); (p/'Harness.swift').write_text(harness)
  subprocess.run(['swiftc',str(p/'Policy.swift'),str(p/'Harness.swift'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
+rail = view.split("private struct HomeCampaignRail: View", 1)[1].split("private struct HomeCampaignViewport", 1)[0]
+assert 'HomeHeroPagingPan(' in rail and 'HomePromotionPaging.physicalSign' in rail
+assert 'onScrollVisibilityChange(threshold: 0.5)' in view
+assert 'Task.sleep(nanoseconds: 1_000_000_000)' in rail and 'onExposure(page)' in rail
+assert 'page.campaignLoops || promotionIndex < state.promotionPages.count - 1' in store
+assert 'page.autoScrollInterval > 0' in store and '!promotionUserPaused' in store
+assert 'state.promotionPages[promotionIndex].campaignIdentity == page.campaignIdentity' in store
+assert 'store.recordVisibleCampaign' in view and 'page.campaignEnd.map' in store
 assert 'onAdvance: store.advancePromotion' in view
 assert 'promotionMotionDirection: store.promotionSelection.direction' in view
 assert 'setPromotionStageVisible(true)' in view and 'setPromotionStageVisible(false)' in view

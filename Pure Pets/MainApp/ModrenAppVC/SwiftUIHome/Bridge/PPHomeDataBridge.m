@@ -847,6 +847,9 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL requestedAuthorization;
 @property (nonatomic, assign) NSInteger refreshGeneration;
+@property (nonatomic, assign) NSUInteger promotionGeneration;
+@property (nonatomic, strong, nullable) NSTimer *promotionTimer;
+@property (nonatomic, strong, nullable) NSTimer *promotionExpiryTimer;
 @property (nonatomic, assign) NSInteger nearbyGeneration;
 @property (nonatomic, strong, nullable) NSDate *lastRefreshDate;
 @property (nonatomic, copy, nullable) NSString *refreshUserID;
@@ -1023,6 +1026,11 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     self.ordersListenerGeneration++;
     self.ordersListenerUserID = @"";
 
+    [self.promotionTimer invalidate];
+    self.promotionTimer = nil;
+    [self.promotionExpiryTimer invalidate];
+    self.promotionExpiryTimer = nil;
+    self.promotionGeneration++;
     [[PPHomePromoCarouselManager sharedManager] stopListening];
     [self.locationManager stopUpdatingLocation];
     self.locationManager.delegate = nil;
@@ -1129,64 +1137,128 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 
 #pragma mark - Promotions
 
++ (void)recordPromotionExposureForObject:(NSObject *)object visibleMilliseconds:(NSInteger)milliseconds
+{
+    if ([object isKindOfClass:PPHomePromoCarouselCard.class]) {
+        [[PPHomePromoCarouselManager sharedManager] recordExposureForCard:(PPHomePromoCarouselCard *)object
+                                                     visibleMilliseconds:milliseconds];
+    }
+}
+
+- (void)updatePromotionContextWithPetType:(NSString *)petType
+{
+    BOOL changed = [[PPHomePromoCarouselManager sharedManager] updatePetType:petType];
+    if (!self.started) return;
+    if (changed) [self publishPromotionProjection:@[]];
+    [self startPromotionListenerForGeneration:self.refreshGeneration];
+}
+
+- (void)refreshPromotions
+{
+    if (self.started) [self startPromotionListenerForGeneration:self.refreshGeneration force:YES];
+}
+
+// Network refresh and local removal have independent deadlines. A hanging
+// request or offline retry cannot extend the display life of an ended card.
+- (void)publishPromotionProjection:(NSArray<PPHomePromoCarouselCard *> *)cards
+{
+    [self.promotionExpiryTimer invalidate];
+    self.promotionExpiryTimer = nil;
+    NSDate *nextEnd = nil;
+    NSMutableArray *active = [NSMutableArray arrayWithCapacity:cards.count];
+    for (PPHomePromoCarouselCard *card in cards) {
+        if (!card.isInWindow) continue;
+        [active addObject:card];
+        if (card.endsAt && (!nextEnd || [card.endsAt compare:nextEnd] == NSOrderedAscending)) {
+            nextEnd = card.endsAt;
+        }
+    }
+    NSArray *projection = active.copy;
+    if (nextEnd) {
+        __weak typeof(self) weakSelf = self;
+        NSString *ownerUID = FIRAuth.auth.currentUser.uid ?: @"";
+        self.promotionExpiryTimer = [[NSTimer alloc] initWithFireDate:nextEnd interval:0 repeats:NO block:^(NSTimer *timer) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self.started || self.promotionExpiryTimer != timer) return;
+            if (![ownerUID isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")]) return;
+            [self publishPromotionProjection:projection];
+        }];
+        [NSRunLoop.mainRunLoop addTimer:self.promotionExpiryTimer forMode:NSRunLoopCommonModes];
+    }
+    if (self.promotionsDidChange) self.promotionsDidChange(projection);
+}
+
+- (void)schedulePromotionRefresh
+{
+    [self.promotionTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    NSTimeInterval delay = PPHomePromoCarouselManager.sharedManager.nextRefreshDelay;
+    self.promotionTimer = [NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self.started || self.promotionTimer != timer) return;
+        self.promotionTimer = nil;
+        // Foreground activation rechecks the context and starts one fresh timer.
+        if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+            [self startPromotionListenerForGeneration:self.refreshGeneration];
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.promotionTimer forMode:NSRunLoopCommonModes];
+}
+
 - (void)startPromotionListenerForGeneration:(NSInteger)generation
 {
-    // The manager delivers cached cards before a possible cooldown on main.
-    // With no cache, the cooldown must settle the pending refresh as an error.
+    [self startPromotionListenerForGeneration:generation force:NO];
+}
+
+- (void)startPromotionListenerForGeneration:(NSInteger)generation force:(BOOL)force
+{
+    [self.promotionTimer invalidate];
+    self.promotionTimer = nil;
+    NSUInteger projectionGeneration = ++self.promotionGeneration;
     NSString *ownerUID = FIRAuth.auth.currentUser.uid ?: @"";
+    PPHomePromoCarouselManager *manager = PPHomePromoCarouselManager.sharedManager;
+    if (ownerUID.length == 0) {
+        [manager updatePetType:@""];
+        [self publishPromotionProjection:@[]];
+        return;
+    }
     __block BOOL deliveredProjection = NO;
     dispatch_queue_t projectionQueue = dispatch_queue_create("com.purepets.home.promotions",
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     __weak typeof(self) weakSelf = self;
-    [[PPHomePromoCarouselManager sharedManager]
-        startListeningWithCompletion:^(NSArray<PPHomePromoCarouselCard *> * _Nullable cards,
-                                       NSError * _Nullable error) {
+    void (^receive)(NSArray<PPHomePromoCarouselCard *> *, NSError *) =
+        ^(NSArray<PPHomePromoCarouselCard *> *cards, NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self || ![self isRefreshGenerationCurrent:generation]) {
-            return;
-        }
+        if (!self || ![self isRefreshGenerationCurrent:generation] || projectionGeneration != self.promotionGeneration) return;
         dispatch_async(projectionQueue, ^{
             if (![weakSelf isRefreshGenerationCurrent:generation]) return;
-            if (error) {
-                if (deliveredProjection && [error.domain isEqualToString:PPHomePromoCarouselErrorDomain] &&
-                    error.code == PPHomePromoCarouselErrorCooldown) {
-                    return;
-                }
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    __strong typeof(weakSelf) mainSelf = weakSelf;
-                    if (!mainSelf.started || ![mainSelf isRefreshGenerationCurrent:generation] ||
-                        ![ownerUID isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")]) return;
-                    [mainSelf publishError:error source:PPHomeBridgeSourcePromotions];
-                });
-                return;
-            }
-            deliveredProjection = YES;
-            NSArray *visible =
-                [(cards ?: @[]) filteredArrayUsingPredicate:
-                    [NSPredicate predicateWithBlock:^BOOL(PPHomePromoCarouselCard *card,
-                                                         __unused NSDictionary *bindings) {
-                        return [card isKindOfClass:PPHomePromoCarouselCard.class] && card.visible;
-                    }]];
-            visible =
-                [visible sortedArrayUsingComparator:^NSComparisonResult(PPHomePromoCarouselCard *lhs,
-                                                                        PPHomePromoCarouselCard *rhs) {
-                    if (lhs.sortOrder == rhs.sortOrder) {
-                        return [lhs.cardID ?: @"" compare:rhs.cardID ?: @""];
-                    }
-                    return lhs.sortOrder < rhs.sortOrder ? NSOrderedAscending : NSOrderedDescending;
-                }];
+            if (deliveredProjection && [error.domain isEqualToString:PPHomePromoCarouselErrorDomain] &&
+                error.code == PPHomePromoCarouselErrorCooldown) return;
+            // Preserve the manager's ordering. A scheduled campaign can expire
+            // in transit, before this projection reaches the UI.
+            NSArray *visible = [cards filteredArrayUsingPredicate:
+                [NSPredicate predicateWithBlock:^BOOL(PPHomePromoCarouselCard *card, NSDictionary *bindings) {
+                    return card.visible && card.isInWindow;
+                }]];
+            deliveredProjection = !error;
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) mainSelf = weakSelf;
-                if (!mainSelf || !mainSelf.started || ![mainSelf isRefreshGenerationCurrent:generation] ||
-                    ![ownerUID isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")]) {
-                    return;
-                }
-                if (mainSelf.promotionsDidChange) {
-                    mainSelf.promotionsDidChange(visible ?: @[]);
+                if (!mainSelf.started || ![mainSelf isRefreshGenerationCurrent:generation] ||
+                    projectionGeneration != mainSelf.promotionGeneration ||
+                    ![ownerUID isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")]) return;
+                [mainSelf schedulePromotionRefresh];
+                if (error) {
+                    PPHomePromoCarouselCard *first = manager.cards.firstObject;
+                    if (!first || ![manager isCurrentCard:first]) [mainSelf publishPromotionProjection:@[]];
+                    [mainSelf publishError:error source:PPHomeBridgeSourcePromotions];
+                } else {
+                    [mainSelf publishPromotionProjection:visible ?: @[]];
                 }
             });
         });
-    }];
+    };
+    if (force) [manager fetchOnceWithCompletion:receive];
+    else [manager startListeningWithCompletion:receive];
 }
 
 #pragma mark - Commerce and marketplace
@@ -2824,11 +2896,19 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
         @"subtitle" : card.localizedSubtitleText ?: @"",
         @"primaryTitle" : card.localizedPrimaryButtonTitle ?: @"",
         @"secondaryTitle" : card.localizedSecondaryButtonTitle ?: @"",
-        @"showsPrimary" : @(card.showsPrimaryButton),
+        @"revision" : @(card.revision),
+        @"projectionIdentity" : card.projectionIdentity ?: @"",
+        @"actionType" : card.resolvedAction[@"type"] ?: @"",
+        @"canOpen" : @(card.resolvedAction.count > 0 && card.isInWindow),
+        @"accessibilityLabel" : card.localizedAccessibilityLabel ?: @"",
+        @"altText" : card.localizedAltText ?: @"",
+        @"loopEnabled" : @(card.loopEnabled),
+        @"endsAt" : card.endsAt ?: NSNull.null,
+        @"showsPrimary" : @(card.resolvedAction.count > 0 && card.showsPrimaryButton),
         @"showsSecondary" : @(card.showsSecondaryButton),
         @"imageURL" : card.characterImageURL.absoluteString ?: @"",
         @"accentHex" : card.accentColorHex ?: @"",
-        @"autoScrollInterval" : @(MAX(2.0, card.autoScrollInterval)),
+        @"autoScrollInterval" : @(card.autoScrollInterval),
     };
 }
 

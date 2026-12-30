@@ -85,6 +85,14 @@ final class HomeRepository {
         bridge.stop()
     }
 
+    func updatePromotionContext(petType: String) {
+        bridge.updatePromotionContext(petType: petType)
+    }
+
+    func refreshPromotions() {
+        bridge.refreshPromotions()
+    }
+
     func start() {
         guard !isStarted else { return }
         isStarted = true

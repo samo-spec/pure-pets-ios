@@ -39,6 +39,8 @@
 #import "PetAccessoryManager.h"
 #import "PetAd.h"
 #import "PetAdManager.h"
+#import "ServiceModel.h"
+@import FirebaseFirestore;
 #import <Pure_Pets-Swift.h>
 #import <SafariServices/SafariServices.h>
 #import <float.h>
@@ -74,8 +76,66 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
     return [kinds isKindOfClass:NSArray.class] ? kinds : @[];
 }
 
+// A resolved card can outlive its target. Recheck the server document before
+// constructing viewer models, some of which accept old permissive defaults.
+static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *type)
+{
+    if (!raw.count) return nil;
+    NSMutableDictionary *data = raw.mutableCopy;
+    [data removeObjectsForKeys:[data allKeysForObject:NSNull.null]];
+    for (NSString *key in @[@"isBlocked", @"blocked", @"isDeleted", @"deleted", @"isDisabled", @"disabled",
+                            @"isArchived", @"archived", @"isSold", @"sold"]) {
+        if ([data[key] respondsToSelector:@selector(boolValue)] && [data[key] boolValue]) return nil;
+    }
+    NSArray *inactive = @[@"blocked", @"deleted", @"disabled", @"inactive", @"archived", @"sold", @"hidden", @"restricted"];
+    for (NSString *key in @[@"status", @"accountStatus", @"publicationStatus", @"visibilityStatus"]) {
+        if ([inactive containsObject:PPHomeShellString(data[key]).lowercaseString]) return nil;
+    }
+    id expiry = data[@"expiresAt"] ?: data[@"expiryDate"] ?: data[@"expirationDate"];
+    if (expiry) {
+        NSDate *end = nil;
+        if ([expiry isKindOfClass:NSDate.class]) end = expiry;
+        else if ([expiry respondsToSelector:@selector(dateValue)]) end = [expiry dateValue];
+        else if ([expiry isKindOfClass:NSNumber.class]) end = [NSDate dateWithTimeIntervalSince1970:[expiry doubleValue] / 1000.0];
+        else if ([expiry isKindOfClass:NSString.class]) {
+            NSISO8601DateFormatter *parser = [NSISO8601DateFormatter new];
+            end = [parser dateFromString:expiry];
+            if (!end) {
+                parser.formatOptions |= NSISO8601DateFormatWithFractionalSeconds;
+                end = [parser dateFromString:expiry];
+            }
+        }
+        if (!end || end.timeIntervalSinceNow <= 0) return nil;
+    }
+    NSString *status = PPHomeShellString(data[@"status"]).lowercaseString;
+    if ([type isEqualToString:@"ad"]) {
+        BOOL approved = [data[@"isApproved"] isEqual:@YES] ||
+            [PPHomeShellString(data[@"approvalStatus"]).lowercaseString isEqual:@"approved"];
+        BOOL active = [data[@"status"] isEqual:@1] || [@[@"active", @"published"] containsObject:status];
+        BOOL visible = !raw[@"visibility"] || [data[@"visibility"] isEqual:@0] ||
+            [PPHomeShellString(data[@"visibility"]).lowercaseString isEqual:@"public"];
+        if (!approved || !active || !visible) return nil;
+        data[@"status"] = @(PetAdStatusActive);
+        data[@"visibility"] = @(PetAdVisibilityPublic);
+        data[@"isApproved"] = @YES;
+    } else if ([type isEqualToString:@"service"]) {
+        NSString *verification = PPHomeShellString(data[@"verificationStatus"]).lowercaseString;
+        if (verification.length && ![@[@"verified", @"approved", @"active"] containsObject:verification]) return nil;
+        if ([@[@"pending", @"rejected", @"draft", @"unavailable"] containsObject:status]) return nil;
+    } else if ([type isEqualToString:@"category"]) {
+        BOOL visible = raw[@"is_visible_in_user_app"] ? [raw[@"is_visible_in_user_app"] isEqual:@YES] :
+            ([data[@"isVisibleInUserApp"] isEqual:@YES] || [data[@"visible"] isEqual:@YES] || [data[@"isVisible"] isEqual:@YES]);
+        if (!visible) return nil;
+    } else if (![data[@"showInAppMarket"] isEqual:@YES] || [data[@"noStock"] isEqual:@YES]) {
+        return nil;
+    }
+    return data;
+}
+
 @interface PPHomeViewController ()
 @property (nonatomic, strong) PPHomeHostingController *homeHostingController;
+@property (nonatomic, strong) UIActivityIndicatorView *campaignSpinner;
+@property (nonatomic, assign) NSUInteger campaignGeneration;
 @end
 
 @implementation PPHomeViewController
@@ -155,6 +215,7 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    [self pp_cancelCampaignLookup];
     [self.homeHostingController homeWillDisappear];
     [self.navigationController setNavigationBarHidden:NO animated:animated];
 }
@@ -246,6 +307,11 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 
 - (void)pp_homeOpenObject:(id)object
 {
+    [self pp_homeOpenObject:object from:self];
+}
+
+- (void)pp_homeOpenObject:(id)object from:(UIViewController *)source
+{
     if (!object) {
         return;
     }
@@ -262,7 +328,7 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
     }
 
     [PPOverlayCoordinator pp_openDetailForObject:object
-                                         fromVC:self
+                                         fromVC:source
                                      routingNav:nil];
 }
 
@@ -477,85 +543,244 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 
 #pragma mark - Promotion routes
 
-- (MainKindsModel *)pp_homeMainKindWithID:(NSInteger)identifier
+- (BOOL)pp_campaignSourceVisible:(UIViewController *)source
 {
-    for (MainKindsModel *kind in PPHomeShellMainKinds()) {
-        if (kind.ID == identifier) {
-            return kind;
-        }
-    }
-    return nil;
+    return source.viewIfLoaded.window && !source.presentedViewController &&
+        (!source.navigationController || source.navigationController.topViewController == source) &&
+        !source.isBeingDismissed && !source.isMovingFromParentViewController;
 }
 
-- (void)pp_homeHandlePromotionAction:(PPBannerOnTapAction)action
-                               value:(NSString *)value
+- (void)pp_campaignUnavailable:(PPHomePromoCarouselCard *)card
 {
-    NSString *safeValue = PPHomeShellString(value);
-    switch (action) {
-        case PPBannerOnTapViewAccessory:
-        case PPBannerOnTapViewAd: {
-            MainKindsModel *kind =
-                [self pp_homeMainKindWithID:safeValue.integerValue];
-            PPDeepLinkTarget target =
-                action == PPBannerOnTapViewAccessory
-                    ? PPDeepLinkTargetAccessories
-                    : PPDeepLinkTargetAds;
-            PPInputSource source =
-                action == PPBannerOnTapViewAccessory
-                    ? PPInputSourceHomeAccessoriesSection
-                    : PPInputSourceHomeNearBySection;
-            [self pp_homeOpenDeepLinkTarget:target
-                                   mainKind:kind
-                                     source:source];
-            break;
-        }
-        case PPBannerOnTapOpenUrl: {
-            if (safeValue.length == 0) {
-                return;
-            }
-            NSString *urlString = safeValue;
-            if (![urlString containsString:@"://"]) {
-                urlString =
-                    [NSString stringWithFormat:@"https://%@", urlString];
-            }
-            NSURL *url = [NSURL URLWithString:urlString];
-            if (!url) {
-                return;
-            }
-            SFSafariViewController *browser =
-                [[SFSafariViewController alloc] initWithURL:url];
-            [PPFunc presentSheetFrom:self
-                             sheetVC:browser
-                         detentStyle:PPSheetDetentStyle80];
-            break;
-        }
-        case PPBannerOnTapCallPhoneNumber:
-            [AppClasses callPhoneNumber:safeValue
-                     fromViewController:self];
-            break;
-        case PPBannerOnTapWhatsApp:
-            [AppClasses startWhatsAppWith:safeValue
-                       fromViewController:self];
-            break;
-    }
+    [PPHomePromoCarouselManager.sharedManager recordActionEvent:@"actionFailed" card:card];
+    [PPHUD showInfo:kLang(@"home_campaign_unavailable")];
 }
 
-- (void)pp_homeOpenPromoCard:(NSObject *)object
-                  interaction:(NSString *)interaction
+- (void)pp_cancelCampaignLookup
 {
-    if (![object isKindOfClass:PPHomePromoCarouselCard.class]) {
+    self.campaignGeneration++;
+    if (!self.campaignSpinner) return;
+    [self.campaignSpinner removeFromSuperview];
+    self.campaignSpinner = nil;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"PPHomeCampaignLookupActive" object:@NO];
+}
+
+// Loading belongs to the presenting screen, so a pop or tab change never
+// leaves a global HUD over another experience. Late callbacks are ignored.
+- (NSUInteger)pp_beginCampaignLookup:(PPHomePromoCarouselCard *)card from:(UIViewController *)source
+{
+    [self pp_cancelCampaignLookup];
+    NSUInteger generation = self.campaignGeneration;
+    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+    spinner.bounds = CGRectMake(0, 0, 72, 72);
+    spinner.center = CGPointMake(CGRectGetMidX(source.view.bounds), CGRectGetMidY(source.view.bounds));
+    spinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                               UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    spinner.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    spinner.layer.cornerRadius = 16;
+    spinner.accessibilityLabel = kLang(@"home_campaign_loading");
+    spinner.isAccessibilityElement = YES;
+    [source.view addSubview:spinner];
+    [spinner startAnimating];
+    self.campaignSpinner = spinner;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"PPHomeCampaignLookupActive" object:@YES];
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, spinner.accessibilityLabel);
+    __weak typeof(self) weakSelf = self;
+    __weak UIViewController *weakSource = source;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || generation != self.campaignGeneration) return;
+        [self pp_cancelCampaignLookup];
+        if ([self pp_campaignSourceVisible:weakSource]) [self pp_campaignUnavailable:card];
+    });
+    return generation;
+}
+
+- (void)pp_openCampaignTarget:(NSDictionary *)action card:(PPHomePromoCarouselCard *)card from:(UIViewController *)source
+{
+    NSString *type = action[@"type"];
+    NSString *documentID = action[@"targetId"];
+    NSString *collection = @{@"ad":@"pet_ads", @"product":@"petAccessories", @"accessory":@"petAccessories",
+                             @"service":@"serviceOffers", @"category":@"MainKindsCollection"}[type];
+    if (!collection || !documentID.length) {
+        [self pp_campaignUnavailable:card];
         return;
     }
-    PPHomePromoCarouselCard *card = (PPHomePromoCarouselCard *)object;
-    if ([interaction isEqualToString:@"primary"]) {
-        [self pp_homeHandlePromotionAction:card.primaryButtonTapAction
-                                     value:card.primaryButtonTapValue];
-    } else if ([interaction isEqualToString:@"secondary"]) {
-        [self pp_homeHandlePromotionAction:card.secondaryButtonTapAction
-                                     value:card.secondaryButtonTapValue];
+    NSUInteger generation = [self pp_beginCampaignLookup:card from:source];
+    __weak typeof(self) weakSelf = self;
+    __weak UIViewController *weakSource = source;
+    FIRDocumentReference *ref = [[[FIRFirestore firestore] collectionWithPath:collection] documentWithPath:documentID];
+    [ref getDocumentWithSource:FIRFirestoreSourceServer completion:^(FIRDocumentSnapshot *snapshot, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            UIViewController *presenter = weakSource;
+            if (!self || generation != self.campaignGeneration) return;
+            [self pp_cancelCampaignLookup];
+            if (![self pp_campaignSourceVisible:presenter]) return;
+            if (error || !snapshot.exists || ![PPHomePromoCarouselManager.sharedManager isCurrentCard:card]) {
+                [self pp_campaignUnavailable:card];
+                return;
+            }
+            NSDictionary *data = PPHomeCampaignPublicRecord(snapshot.data, type);
+            if (!data) {
+                [self pp_campaignUnavailable:card];
+                return;
+            }
+            id target = nil;
+            if ([type isEqualToString:@"category"]) {
+                MainKindsModel *kind = [[MainKindsModel alloc] initWithDict:data];
+                kind.documentID = snapshot.documentID;
+                if (!data[@"ID"] && [snapshot.documentID rangeOfString:@"^[0-9]+$" options:NSRegularExpressionSearch].location == 0) {
+                    kind.ID = snapshot.documentID.integerValue;
+                }
+                if (kind.isVisibleInUserApp && kind.ID > 0) {
+                    UIViewController *destination = [self buildDataViewVCForTarget:PPDeepLinkTargetAccessories
+                                                                         mainKind:kind
+                                                                           source:PPInputSourceHomeAccessoriesSection];
+                    if (destination) {
+                        [PPHomeHelper pushViewControllerSafely:destination from:presenter animated:YES];
+                        return;
+                    }
+                }
+            } else if ([type isEqualToString:@"ad"]) {
+                PetAd *ad = [[PetAd alloc] initWithDictionary:data documentID:snapshot.documentID];
+                if (ad.isApproved && !ad.isDeleted && !ad.isBlocked && !ad.isSold &&
+                    ad.status == PetAdStatusActive && ad.visibility == PetAdVisibilityPublic &&
+                    (!ad.expiresAt || ad.expiresAt.timeIntervalSinceNow > 0)) target = ad;
+            } else if ([type isEqualToString:@"service"]) {
+                ServiceModel *service = [[ServiceModel alloc] initWithDictionary:data documentID:snapshot.documentID];
+                if (service.isLive) target = service;
+            } else {
+                PetAccessory *item = [[PetAccessory alloc] initWithDictionary:data documentID:snapshot.documentID];
+                if (item.showInAppMarket && item.isPurchasable) target = item;
+            }
+            if (target) [self pp_homeOpenObject:target from:presenter];
+            else [self pp_campaignUnavailable:card];
+        });
+    }];
+}
+
+- (void)pp_showCampaignList:(PPHomePromoCarouselCard *)card from:(UIViewController *)source
+{
+    NSArray *items = card.resolvedAction[@"items"];
+    BOOL offers = [card.resolvedAction[@"screenKey"] isEqual:@"offers"];
+    if (offers) {
+        items = [PPHomePromoCarouselManager.sharedManager.cards filteredArrayUsingPredicate:
+            [NSPredicate predicateWithBlock:^BOOL(PPHomePromoCarouselCard *item, NSDictionary *bindings) {
+                return item.resolvedAction.count && item.isInWindow && ![item.resolvedAction[@"screenKey"] isEqual:@"offers"];
+            }]];
+    }
+    if (!items.count && !offers) {
+        [self pp_campaignUnavailable:card];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    __block __weak UIViewController *weakList = nil;
+    PPHomeCampaignListController *list = [[PPHomeCampaignListController alloc]
+        initWithTitle:offers ? kLang(@"home_campaign_offers") : card.localizedTitleText
+                items:items
+            selection:^(NSObject *object) {
+        __strong typeof(weakSelf) self = weakSelf;
+        UIViewController *presenter = weakList;
+        if (![self pp_campaignSourceVisible:presenter] || self.campaignSpinner.window) return;
+        if (![PPHomePromoCarouselManager.sharedManager isCurrentCard:card]) {
+            [self pp_campaignUnavailable:card];
+        } else if ([object isKindOfClass:PPHomePromoCarouselCard.class]) {
+            [self pp_routeCampaign:(PPHomePromoCarouselCard *)object from:presenter];
+        } else if ([object isKindOfClass:NSDictionary.class] && [card.resolvedAction[@"items"] containsObject:object]) {
+            [self pp_openCampaignTarget:(NSDictionary *)object card:card from:presenter];
+        }
+    }];
+    weakList = list;
+    list.onDisappear = ^{ [weakSelf pp_cancelCampaignLookup]; };
+    [PPHomeHelper pushViewControllerSafely:list from:source animated:YES];
+}
+
+- (void)pp_presentCampaignURL:(NSString *)value card:(PPHomePromoCarouselCard *)card from:(UIViewController *)source
+{
+    if (![self pp_campaignSourceVisible:source]) return;
+    NSURL *url = [NSURL URLWithString:value];
+    if (![PPHomePromoCarouselManager.sharedManager isCurrentCard:card] ||
+        ![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length || url.user || url.password) {
+        [self pp_campaignUnavailable:card];
+        return;
+    }
+    SFSafariViewController *browser = [[SFSafariViewController alloc] initWithURL:url];
+    [PPFunc presentSheetFrom:source sheetVC:browser detentStyle:PPSheetDetentStyle80];
+}
+
+- (void)pp_routeCampaign:(PPHomePromoCarouselCard *)card from:(UIViewController *)source
+{
+    if (![self pp_campaignSourceVisible:source] || self.campaignSpinner.window) return;
+    PPHomePromoCarouselManager *manager = PPHomePromoCarouselManager.sharedManager;
+    NSDictionary *action = card.resolvedAction;
+    NSString *type = action[@"type"];
+    if (!type.length || ![manager isCurrentCard:card]) {
+        [self pp_campaignUnavailable:card];
+        return;
+    }
+    [manager recordActionEvent:@"cardTapped" card:card];
+    [manager recordActionEvent:@"actionInitiated" card:card];
+    if ([type isEqualToString:@"web"]) {
+        [self pp_presentCampaignURL:action[@"url"] card:card from:source];
+    } else if ([type isEqualToString:@"appLink"] || [type isEqualToString:@"whatsapp"]) {
+        BOOL universal = [type isEqualToString:@"appLink"];
+        NSURL *url = nil;
+        if (universal) {
+            if ([action[@"universalLink"] length]) url = [NSURL URLWithString:action[@"universalLink"]];
+        } else {
+            // Use the approved text verbatim, including Arabic, emoji and literal '+'.
+            NSURLComponents *components = [NSURLComponents componentsWithString:@"https://wa.me"];
+            components.path = [@"/" stringByAppendingString:[action[@"phoneNumber"] substringFromIndex:1]];
+            components.queryItems = @[[NSURLQueryItem queryItemWithName:@"text" value:action[@"message"]]];
+            components.percentEncodedQuery = [components.percentEncodedQuery stringByReplacingOccurrencesOfString:@"+" withString:@"%2B"];
+            url = components.URL;
+        }
+        __weak typeof(self) weakSelf = self;
+        __weak UIViewController *weakSource = source;
+        void (^opened)(BOOL) = ^(BOOL success) {
+            if (success || ![weakSelf pp_campaignSourceVisible:weakSource]) return;
+            if (universal) [weakSelf pp_presentCampaignURL:action[@"fallbackUrl"] card:card from:weakSource];
+            else [weakSelf pp_campaignUnavailable:card];
+        };
+        if (!url) { opened(NO); return; }
+        NSDictionary *options = universal ? @{UIApplicationOpenURLOptionUniversalLinksOnly:@YES} : @{};
+        [UIApplication.sharedApplication openURL:url options:options completionHandler:opened];
+    } else if ([type isEqualToString:@"collection"] || [action[@"screenKey"] isEqual:@"offers"]) {
+        [self pp_showCampaignList:card from:source];
+    } else if ([type isEqualToString:@"screen"]) {
+        NSString *key = action[@"screenKey"];
+        UIViewController *destination = nil;
+        if ([key isEqualToString:@"pureLens"]) {
+            if (source != self) {
+                [source.navigationController popToViewController:self animated:NO];
+            }
+            [self pp_homeOpenPureLens];
+            return;
+        } else if ([key isEqualToString:@"marketplace"] || [key isEqualToString:@"services"]) {
+            BOOL services = [key isEqualToString:@"services"];
+            destination = [self buildDataViewVCForTarget:services ? PPDeepLinkTargetServices : PPDeepLinkTargetAccessories
+                                                mainKind:nil
+                                                  source:services ? PPInputSourceHomeServicesSection : PPInputSourceHomeAccessoriesSection];
+        } else if ([key isEqualToString:@"petProfiles"] || [key isEqualToString:@"savedItems"]) {
+            if (!UserManager.sharedManager.isUserLoggedIn) {
+                [UserManager showPromptOnTopController];
+                return;
+            }
+            if ([key isEqualToString:@"savedItems"]) destination = [[MyItemsViewController alloc] initWithMode:MyItemsModeFavorites];
+            else destination = [PPPetProfilesViewController new];
+        }
+        if (destination) [PPHomeHelper pushViewControllerSafely:destination from:source animated:YES];
+        else [self pp_campaignUnavailable:card];
     } else {
-        [self pp_homeHandlePromotionAction:card.cardTapAction
-                                     value:card.cardTapValue];
+        [self pp_openCampaignTarget:action card:card from:source];
+    }
+}
+
+- (void)pp_homeOpenPromoCard:(NSObject *)object interaction:(NSString *)interaction
+{
+    if ([object isKindOfClass:PPHomePromoCarouselCard.class] && ![interaction isEqualToString:@"secondary"]) {
+        [self pp_routeCampaign:(PPHomePromoCarouselCard *)object from:self];
     }
 }
 

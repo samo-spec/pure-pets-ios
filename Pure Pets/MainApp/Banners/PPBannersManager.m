@@ -25,14 +25,23 @@ static NSString * const kCachedBannerGroupsKey = @"cachedBannerGroups";
 static NSString * const kPPHomePromoCarouselEndpoint =
     @"https://us-central1-pure-pets-49199.cloudfunctions.net/getMobileContentSurface/marketplace.promoRail";
 NSString * const PPHomePromoCarouselErrorDomain = @"PPHomePromoCarousel";
-static NSString * const kPPHomePromoCarouselCacheKeyPrefix = @"cachedHomePromoCarouselCards.v2";
-static NSString * const kPPHomePromoCarouselSuccessKeyPrefix = @"cachedHomePromoCarouselSuccessAt.v2";
+static NSString * const kPPHomePromoCarouselCacheKeyPrefix = @"cachedHomePromoCarouselCards.v3";
+static NSString * const kPPHomePromoCarouselSuccessKeyPrefix = @"cachedHomePromoCarouselSuccessAt.v3";
 static NSTimeInterval const kPPHomePromoCarouselFreshInterval = 900.0;
 static NSTimeInterval const kPPHomePromoCarouselFailureCooldown = 30.0;
 
+@interface PPHomePromoCarouselCard ()
+@property (nonatomic, copy) NSString *projectionSession;
+@end
+
+static NSString *PPHomePromoAppVersion(void);
+static NSString *PPHomePromoPetType = @"";
+
 static NSString *PPHomePromoIdentityKey(void) {
     NSString *uid = [FIRAuth auth].currentUser.uid;
-    return uid.length > 0 ? uid : @"";
+    if (uid.length == 0) return @"";
+    return [NSString stringWithFormat:@"%lu.%@.%@.%@.%@", (unsigned long)uid.length, uid,
+            Language.isRTL ? @"ar" : @"en", PPHomePromoAppVersion(), PPHomePromoPetType];
 }
 
 static NSString * _Nullable PPHomePromoScopedDefaultsKey(NSString *prefix,
@@ -116,11 +125,12 @@ static PPBannerOnTapAction PPHomePromoTapActionValue(id value, PPBannerOnTapActi
     return defaultValue;
 }
 
+static BOOL PPHomePromoApplyResolvedAction(PPHomePromoCarouselCard *card, NSDictionary *action);
+
 static NSString *PPHomePromoLocalizedString(NSString *en, NSString *ar) {
-    BOOL prefersRTL = Language.isRTL;
-    if (prefersRTL && ar.length > 0) return ar;
-    if (!prefersRTL && en.length > 0) return en;
-    return ar.length > 0 ? ar : en;
+    // Whole-language fallback is resolved once during V2 projection. An empty
+    // optional field stays empty instead of borrowing disabled draft copy.
+    return Language.isRTL ? ar : en;
 }
 
 @implementation PPHomePromoCarouselCard
@@ -129,6 +139,7 @@ static NSString *PPHomePromoLocalizedString(NSString *en, NSString *ar) {
 {
     self = [super init];
     if (self) {
+        _projectionIdentity = NSUUID.UUID.UUIDString;
         _cardID = @"";
         _visible = YES;
         _sortOrder = 0;
@@ -155,6 +166,10 @@ static NSString *PPHomePromoLocalizedString(NSString *en, NSString *ar) {
         _secondaryButtonTapAction = PPBannerOnTapOpenUrl;
         _secondaryButtonTapValue = @"";
         _autoScrollInterval = 4.8;
+        _loopEnabled = YES;
+        _resolvedAction = @{};
+        _accessibilityLabelEn = _accessibilityLabelAr = @"";
+        _altTextEn = _altTextAr = @"";
     }
     return self;
 }
@@ -261,16 +276,21 @@ static NSString *PPHomePromoLocalizedString(NSString *en, NSString *ar) {
         _secondaryButtonTapAction = PPBannerOnTapOpenUrl;
     }
 
-    if (dict[@"autoScrollInterval"] != nil) {
-        id v = dict[@"autoScrollInterval"];
-        if ([v respondsToSelector:@selector(doubleValue)]) {
-            _autoScrollInterval = MAX(2.0, [v doubleValue]);
-        }
+    id interval = dict[@"autoScrollInterval"];
+    if ([interval respondsToSelector:@selector(doubleValue)]) {
+        _autoScrollInterval = [interval doubleValue] > 0 ? MAX(2.0, [interval doubleValue]) : 0;
     }
-    if (_autoScrollInterval <= 0) {
-        _autoScrollInterval = 4.8;
+    _loopEnabled = PPHomePromoBoolValue(dict[@"loopEnabled"], YES);
+    _revision = PPHomePromoIntegerValue(dict[@"revision"], 0);
+    _startsAt = [dict[@"startsAt"] isKindOfClass:NSDate.class] ? dict[@"startsAt"] : nil;
+    _endsAt = [dict[@"endsAt"] isKindOfClass:NSDate.class] ? dict[@"endsAt"] : nil;
+    _altTextEn = [PPHomePromoSafeString(dict[@"altTextEn"]) copy];
+    _altTextAr = [PPHomePromoSafeString(dict[@"altTextAr"]) copy];
+    _accessibilityLabelEn = [PPHomePromoSafeString(dict[@"accessibilityLabelEn"]) copy];
+    _accessibilityLabelAr = [PPHomePromoSafeString(dict[@"accessibilityLabelAr"]) copy];
+    if ([dict[@"resolvedAction"] isKindOfClass:NSDictionary.class]) {
+        PPHomePromoApplyResolvedAction(self, dict[@"resolvedAction"]);
     }
-
     return self;
 }
 
@@ -305,7 +325,16 @@ static NSString *PPHomePromoLocalizedString(NSString *en, NSString *ar) {
     d[@"primaryButtonTapValue"] = PPHomePromoSafeString(self.primaryButtonTapValue);
     d[@"secondaryButtonTapAction"] = @(self.secondaryButtonTapAction);
     d[@"secondaryButtonTapValue"] = PPHomePromoSafeString(self.secondaryButtonTapValue);
-    d[@"autoScrollInterval"] = @(MAX(2.0, self.autoScrollInterval));
+    d[@"autoScrollInterval"] = @(self.autoScrollInterval);
+    d[@"loopEnabled"] = @(self.loopEnabled);
+    d[@"revision"] = @(self.revision);
+    d[@"startsAt"] = self.startsAt;
+    d[@"endsAt"] = self.endsAt;
+    d[@"resolvedAction"] = self.resolvedAction;
+    d[@"altTextEn"] = self.altTextEn;
+    d[@"altTextAr"] = self.altTextAr;
+    d[@"accessibilityLabelEn"] = self.accessibilityLabelEn;
+    d[@"accessibilityLabelAr"] = self.accessibilityLabelAr;
     return d;
 }
 
@@ -324,6 +353,16 @@ static NSString *PPHomePromoLocalizedString(NSString *en, NSString *ar) {
 - (NSString *)localizedSubtitleText { return PPHomePromoLocalizedString(self.subtitleTextEn, self.subtitleTextAr); }
 - (NSString *)localizedPrimaryButtonTitle { return PPHomePromoLocalizedString(self.primaryButtonTitleEn, self.primaryButtonTitleAr); }
 - (NSString *)localizedSecondaryButtonTitle { return PPHomePromoLocalizedString(self.secondaryButtonTitleEn, self.secondaryButtonTitleAr); }
+
+- (NSString *)localizedAccessibilityLabel { return PPHomePromoLocalizedString(self.accessibilityLabelEn, self.accessibilityLabelAr); }
+- (NSString *)localizedAltText { return PPHomePromoLocalizedString(self.altTextEn, self.altTextAr); }
+
+- (BOOL)isInWindow
+{
+    NSDate *now = NSDate.date;
+    return (!self.startsAt || [self.startsAt compare:now] != NSOrderedDescending) &&
+           (!self.endsAt || [self.endsAt compare:now] == NSOrderedDescending);
+}
 
 - (BOOL)showsPrimaryButton
 {
@@ -347,13 +386,10 @@ static NSString *PPHomePromoLocalizedContentValue(NSDictionary *content,
                                                   NSString *key)
 {
     NSDictionary *localized = PPHomePromoDictionaryValue(content[locale]);
-    NSString *value = PPHomePromoSafeString(localized[key]);
-    if (value.length > 0) {
-        return value;
+    if (!PPHomePromoSafeString(localized[@"title"]).length) {
+        NSString *fallback = [locale isEqualToString:@"ar"] ? @"en" : @"ar";
+        localized = PPHomePromoDictionaryValue(content[fallback]);
     }
-
-    NSString *fallbackLocale = [locale isEqualToString:@"ar"] ? @"en" : @"ar";
-    localized = PPHomePromoDictionaryValue(content[fallbackLocale]);
     return PPHomePromoSafeString(localized[key]);
 }
 
@@ -377,54 +413,110 @@ static NSURL *PPHomePromoRequestURL(void)
     }
 
     NSString *locale = Language.isRTL ? @"ar" : @"en";
-    components.queryItems = @[
+    NSMutableArray *query = [@[
         [NSURLQueryItem queryItemWithName:@"locale" value:locale],
         [NSURLQueryItem queryItemWithName:@"platform" value:@"ios"],
         [NSURLQueryItem queryItemWithName:@"appVersion" value:PPHomePromoAppVersion()],
-    ];
+        [NSURLQueryItem queryItemWithName:@"collectionItems" value:@"1"],
+    ] mutableCopy];
+    if (PPHomePromoPetType.length > 0) {
+        [query addObject:[NSURLQueryItem queryItemWithName:@"petType" value:PPHomePromoPetType]];
+    }
+    components.queryItems = query;
     return components.URL;
 }
 
 static BOOL PPHomePromoIsHTTPSURL(NSString *value)
 {
+    if (value.length == 0 || value.length > 4096) return NO;
     NSURL *url = [NSURL URLWithString:value];
-    return url != nil &&
-           [url.scheme.lowercaseString isEqualToString:@"https"] &&
-           url.host.length > 0;
+    return [url.scheme.lowercaseString isEqualToString:@"https"] &&
+        url.host.length > 0 && !url.user && !url.password;
 }
 
+static NSDate *PPHomePromoDate(id value)
+{
+    if (![value isKindOfClass:NSString.class]) return nil;
+    static NSISO8601DateFormatter *milliseconds;
+    static NSISO8601DateFormatter *seconds;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        milliseconds = [NSISO8601DateFormatter new];
+        milliseconds.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
+        seconds = [NSISO8601DateFormatter new];
+    });
+    return [milliseconds dateFromString:value] ?: [seconds dateFromString:value];
+}
+
+static BOOL PPHomePromoIsTarget(NSString *value)
+{
+    return value.length >= 3 && value.length <= 128 &&
+        [value rangeOfString:@"^[a-zA-Z0-9][a-zA-Z0-9:_-]*$" options:NSRegularExpressionSearch].location == 0;
+}
+
+// Only persist fields that are both safe to round-trip through user defaults
+// and used by a supported destination. Validate cached actions on read as well.
 static BOOL PPHomePromoApplyResolvedAction(PPHomePromoCarouselCard *card,
                                             NSDictionary *action)
 {
-    NSString *type = [PPHomePromoSafeString(action[@"type"]) lowercaseString];
+    NSString *type = PPHomePromoSafeString(action[@"type"]);
     NSString *value = @"";
     PPBannerOnTapAction legacyAction = PPBannerOnTapOpenUrl;
-    BOOL supported = NO;
+    NSDictionary *route = nil;
+    NSArray *details = @[@"ad", @"product", @"accessory", @"service"];
 
     if ([type isEqualToString:@"web"]) {
         value = PPHomePromoSafeString(action[@"url"]);
-        supported = PPHomePromoIsHTTPSURL(value);
-    } else if ([type isEqualToString:@"applink"]) {
-        value = PPHomePromoSafeString(action[@"universalLink"]);
-        if (!PPHomePromoIsHTTPSURL(value)) {
-            value = PPHomePromoSafeString(action[@"fallbackUrl"]);
+        if (PPHomePromoIsHTTPSURL(value)) route = @{@"type":type, @"url":value};
+    } else if ([type isEqualToString:@"appLink"]) {
+        NSString *link = PPHomePromoSafeString(action[@"universalLink"]);
+        NSString *fallback = PPHomePromoSafeString(action[@"fallbackUrl"]);
+        if (PPHomePromoIsHTTPSURL(fallback)) {
+            value = PPHomePromoIsHTTPSURL(link) ? link : @"";
+            route = @{@"type":type, @"universalLink":value, @"fallbackUrl":fallback};
         }
-        supported = PPHomePromoIsHTTPSURL(value);
     } else if ([type isEqualToString:@"whatsapp"]) {
         value = PPHomePromoSafeString(action[@"phoneNumber"]);
-        legacyAction = PPBannerOnTapWhatsApp;
-        supported = value.length > 0;
-    } else if ([type isEqualToString:@"category"]) {
-        NSString *targetID = PPHomePromoSafeString(action[@"targetId"]);
-        NSInteger categoryID = targetID.integerValue;
-        if (categoryID > 0 &&
-            [targetID isEqualToString:[NSString stringWithFormat:@"%ld", (long)categoryID]]) {
-            value = targetID;
-            legacyAction = PPBannerOnTapViewAccessory;
-            supported = YES;
+        NSString *message = PPHomePromoSafeString(action[@"message"]);
+        if ([value rangeOfString:@"^[+][1-9][0-9]{7,14}$" options:NSRegularExpressionSearch].location == 0 &&
+            message.length > 0 && message.length <= 400) {
+            route = @{@"type":type, @"phoneNumber":value, @"message":message};
+            legacyAction = PPBannerOnTapWhatsApp;
+        }
+    } else if ([type isEqualToString:@"screen"]) {
+        value = PPHomePromoSafeString(action[@"screenKey"]);
+        if ([@[@"pureLens", @"marketplace", @"offers", @"services", @"petProfiles", @"savedItems"] containsObject:value]) {
+            route = @{@"type":type, @"screenKey":value};
+        }
+    } else if ([details containsObject:type] || [type isEqualToString:@"category"]) {
+        value = PPHomePromoSafeString(action[@"targetId"]);
+        BOOL numericCategory = [type isEqualToString:@"category"] &&
+            [value rangeOfString:@"^[0-9]{1,2}$" options:NSRegularExpressionSearch].location == 0;
+        if (numericCategory || PPHomePromoIsTarget(value)) {
+            route = @{@"type":type, @"targetId":value};
+            if ([type isEqualToString:@"ad"]) legacyAction = PPBannerOnTapViewAd;
+            else if (![type isEqualToString:@"service"]) legacyAction = PPBannerOnTapViewAccessory;
+        }
+    } else if ([type isEqualToString:@"collection"]) {
+        value = PPHomePromoSafeString(action[@"targetId"]);
+        NSMutableArray *items = [NSMutableArray array];
+        for (id item in [action[@"items"] isKindOfClass:NSArray.class] ? action[@"items"] : @[]) {
+            NSDictionary *raw = PPHomePromoDictionaryValue(item);
+            NSString *itemType = PPHomePromoSafeString(raw[@"type"]);
+            NSString *itemID = PPHomePromoSafeString(raw[@"targetId"]);
+            if (![details containsObject:itemType] || !PPHomePromoIsTarget(itemID)) continue;
+            [items addObject:@{@"type":itemType, @"targetId":itemID,
+                               @"titleAr":PPHomePromoSafeString(raw[@"titleAr"]),
+                               @"titleEn":PPHomePromoSafeString(raw[@"titleEn"])}];
+            if (items.count == 20) break;
+        }
+        if (items.count > 0 && PPHomePromoIsTarget(value)) {
+            route = @{@"type":type, @"targetId":value, @"items":items.copy};
         }
     }
 
+    BOOL supported = route != nil;
+    card.resolvedAction = route ?: @{};
     card.cardTapAction = supported ? legacyAction : PPBannerOnTapOpenUrl;
     card.cardTapValue = supported ? value : @"";
     card.primaryButtonTapAction = card.cardTapAction;
@@ -449,6 +541,14 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 
     PPHomePromoCarouselCard *card = [PPHomePromoCarouselCard new];
     card.cardID = PPHomePromoSafeString(rawCard[@"id"]);
+    if (card.cardID.length == 0) return nil;
+    card.revision = PPHomePromoIntegerValue(rawCard[@"revision"], 0);
+    card.startsAt = PPHomePromoDate(rawCard[@"startsAt"]);
+    card.endsAt = PPHomePromoDate(rawCard[@"endsAt"]);
+    if ((rawCard[@"startsAt"] && rawCard[@"startsAt"] != NSNull.null && !card.startsAt) ||
+        (rawCard[@"endsAt"] && rawCard[@"endsAt"] != NSNull.null && !card.endsAt)) return nil;
+    card.accessibilityLabelEn = PPHomePromoLocalizedContentValue(content, @"en", @"accessibilityLabel");
+    card.accessibilityLabelAr = PPHomePromoLocalizedContentValue(content, @"ar", @"accessibilityLabel");
     card.visible = YES;
     card.sortOrder = MAX(0, PPHomePromoIntegerValue(rawCard[@"position"], 0));
     card.badgeTextEn = PPHomePromoLocalizedContentValue(content, @"en", @"eyebrow");
@@ -461,14 +561,20 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     card.primaryButtonTitleAr = PPHomePromoLocalizedContentValue(content, @"ar", @"cta");
 
     NSDictionary *media = PPHomePromoDictionaryValue(rawCard[@"media"]);
+    NSDictionary *alt = PPHomePromoDictionaryValue(media[@"alt"]);
+    BOOL hasEnglish = PPHomePromoSafeString(PPHomePromoDictionaryValue(content[@"en"])[@"title"]).length > 0;
+    BOOL hasArabic = PPHomePromoSafeString(PPHomePromoDictionaryValue(content[@"ar"])[@"title"]).length > 0;
+    card.altTextEn = PPHomePromoSafeString(alt[hasEnglish ? @"en" : @"ar"]);
+    card.altTextAr = PPHomePromoSafeString(alt[hasArabic ? @"ar" : @"en"]);
     NSString *imageURLString = PPHomePromoSafeString(media[@"imageUrl"]);
     if (PPHomePromoIsHTTPSURL(imageURLString)) {
         card.characterImageURL = [NSURL URLWithString:imageURLString];
     }
 
     id interval = surface[@"autoAdvanceSeconds"];
-    NSTimeInterval autoAdvance = [interval respondsToSelector:@selector(doubleValue)] ? [interval doubleValue] : 0.0;
-    card.autoScrollInterval = MAX(2.0, autoAdvance > 0.0 ? autoAdvance : 6.0);
+    NSTimeInterval autoAdvance = [interval respondsToSelector:@selector(doubleValue)] ? [interval doubleValue] : 6.0;
+    card.autoScrollInterval = autoAdvance == 0 ? 0 : MAX(2.0, autoAdvance);
+    card.loopEnabled = PPHomePromoBoolValue(surface[@"loopEnabled"], YES);
     PPHomePromoApplyResolvedAction(card,
                                    PPHomePromoDictionaryValue(rawCard[@"action"]));
     return card;
@@ -482,6 +588,11 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 @property (nonatomic, assign) NSUInteger deliveryEpoch;
 @property (nonatomic, assign) NSTimeInterval retryNotBefore;
 @property (nonatomic, assign) NSTimeInterval lastSuccessfulFetchAt;
+@property (nonatomic, assign) NSTimeInterval validUntil;
+@property (nonatomic, copy) NSString *analyticsSessionID;
+@property (nonatomic, strong) NSMutableSet<NSString *> *impressions;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *pendingEvents;
+@property (nonatomic, assign) NSTimeInterval nextBatchAt;
 @property (nonatomic, copy) NSString *identityKey;
 @property (nonatomic, strong) NSMutableArray *pendingCompletions;
 @property (nonatomic, copy, nullable) NSString *etag;
@@ -552,6 +663,10 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     self.hasLoadedProjection = NO;
     self.cards = @[];
     self.identityKey = currentIdentityKey;
+    self.analyticsSessionID = NSUUID.UUID.UUIDString;
+    self.impressions = [NSMutableSet set];
+    self.pendingEvents = [NSMutableArray array];
+    self.nextBatchAt = 0;
 
     NSString *successKey = PPHomePromoScopedDefaultsKey(
         kPPHomePromoCarouselSuccessKeyPrefix,
@@ -559,10 +674,48 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     self.lastSuccessfulFetchAt = successKey.length > 0
         ? [[NSUserDefaults standardUserDefaults] doubleForKey:successKey]
         : 0.0;
+    self.validUntil = successKey.length > 0
+        ? [[NSUserDefaults standardUserDefaults] doubleForKey:[successKey stringByAppendingString:@".validUntil"]]
+        : 0.0;
+}
+
+- (BOOL)updatePetType:(NSString *)petType
+{
+    NSString *previous = self.identityKey;
+    PPHomePromoPetType = petType.length <= 80 ? [petType copy] ?: @"" : @"";
+    [self synchronizeIdentityContext];
+    return ![previous isEqualToString:self.identityKey];
+}
+
+- (NSTimeInterval)nextRefreshDelay
+{
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    NSTimeInterval deadline = self.retryNotBefore > now ? self.retryNotBefore : self.validUntil;
+    for (PPHomePromoCarouselCard *card in self.cards) {
+        NSTimeInterval end = card.endsAt.timeIntervalSince1970;
+        if (end > now) deadline = MIN(deadline, end);
+    }
+    // A fractional final second can arrive with a zero TTL. Always mark the
+    // cache stale immediately but avoid repeatedly arming a zero-delay timer.
+    return MAX(0.25, deadline - now);
+}
+
+- (BOOL)isCurrentCard:(PPHomePromoCarouselCard *)card
+{
+    if (!card.isInWindow || !card.visible || self.identityKey.length == 0 ||
+        ![card.projectionSession isEqualToString:self.analyticsSessionID] ||
+        self.validUntil <= NSDate.date.timeIntervalSince1970 ||
+        ![self.identityKey isEqualToString:PPHomePromoIdentityKey()]) return NO;
+    for (PPHomePromoCarouselCard *item in self.cards) {
+        if ([item.cardID isEqualToString:card.cardID] && item.revision == card.revision &&
+            [item.resolvedAction isEqual:card.resolvedAction] && item.isInWindow) return YES;
+    }
+    return NO;
 }
 
 - (void)recordSuccessfulFetch
 {
+    for (PPHomePromoCarouselCard *card in self.cards) card.projectionSession = self.analyticsSessionID;
     self.hasLoadedProjection = YES;
     self.lastSuccessfulFetchAt = NSDate.date.timeIntervalSince1970;
     self.retryNotBefore = 0.0;
@@ -572,6 +725,8 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     if (successKey.length > 0) {
         [[NSUserDefaults standardUserDefaults] setDouble:self.lastSuccessfulFetchAt
                                                   forKey:successKey];
+        [[NSUserDefaults standardUserDefaults] setDouble:self.validUntil
+                                                  forKey:[successKey stringByAppendingString:@".validUntil"]];
     }
 }
 
@@ -627,7 +782,10 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     for (NSDictionary *dict in raw) {
         if (![dict isKindOfClass:NSDictionary.class]) continue;
         PPHomePromoCarouselCard *card = [[PPHomePromoCarouselCard alloc] initWithDictionary:dict documentID:nil];
-        if (card) [out addObject:card];
+        if (card) {
+            card.projectionSession = self.analyticsSessionID;
+            [out addObject:card];
+        }
     }
     return [self sortedVisibleCardsFromArray:out];
 }
@@ -652,14 +810,16 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 {
     NSPredicate *visiblePredicate = [NSPredicate predicateWithBlock:^BOOL(PPHomePromoCarouselCard *card, NSDictionary *bindings) {
         (void)bindings;
-        return card.visible;
+        return card.visible && card.isInWindow;
     }];
-    NSArray<PPHomePromoCarouselCard *> *visible = [input filteredArrayUsingPredicate:visiblePredicate];
-    return [visible sortedArrayUsingComparator:^NSComparisonResult(PPHomePromoCarouselCard *a, PPHomePromoCarouselCard *b) {
-        if (a.sortOrder < b.sortOrder) return NSOrderedAscending;
-        if (a.sortOrder > b.sortOrder) return NSOrderedDescending;
-        return [a.cardID compare:b.cardID options:NSCaseInsensitiveSearch];
-    }];
+    // Position ties already arrive in descending priority order. Keep that
+    // order for both HTTP projections and their persisted snapshots.
+    return [[input filteredArrayUsingPredicate:visiblePredicate]
+        sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(PPHomePromoCarouselCard *a, PPHomePromoCarouselCard *b) {
+            if (a.sortOrder < b.sortOrder) return NSOrderedAscending;
+            if (a.sortOrder > b.sortOrder) return NSOrderedDescending;
+            return NSOrderedSame;
+        }];
 }
 
 - (NSArray<PPHomePromoCarouselCard *> *)cardsFromRemotePayload:(NSDictionary *)payload
@@ -747,12 +907,23 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
                     ? (NSHTTPURLResponse *)response : nil;
                 NSInteger statusCode = httpResponse.statusCode;
                 NSString *responseETag = [httpResponse valueForHTTPHeaderField:@"ETag"];
+                NSString *ttlHeader = [httpResponse valueForHTTPHeaderField:@"X-Cache-TTL-Seconds"];
+                NSTimeInterval ttl = ttlHeader.length ? ttlHeader.doubleValue : kPPHomePromoCarouselFreshInterval;
+                NSDate *boundary = PPHomePromoDate([httpResponse valueForHTTPHeaderField:@"X-Revalidate-At"]);
                 NSError *jsonError = nil;
                 NSArray<PPHomePromoCarouselCard *> *projectedCards = nil;
                 if (!error && statusCode >= 200 && statusCode < 300 && data.length > 0) {
                     id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
                     if ([object isKindOfClass:NSDictionary.class]) {
-                        projectedCards = [weakSelf cardsFromRemotePayload:object];
+                        NSDictionary *surface = PPHomePromoDictionaryValue(object[@"surface"]);
+                        if ([object[@"items"] isKindOfClass:NSArray.class] &&
+                            [surface[@"key"] isEqual:@"marketplace.promoRail"]) {
+                            projectedCards = [weakSelf cardsFromRemotePayload:object];
+                            boundary = PPHomePromoDate(surface[@"revalidateAt"]) ?: boundary;
+                            if ([surface[@"cacheTtlSeconds"] respondsToSelector:@selector(doubleValue)]) {
+                                ttl = MIN(ttl, [surface[@"cacheTtlSeconds"] doubleValue]);
+                            }
+                        }
                     }
                 }
                 dispatch_async(dispatch_get_main_queue(), ^{
@@ -776,10 +947,14 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
                         return;
                     }
 
-                    if (statusCode == 304) {
+                    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+                    NSTimeInterval deadline = now + MIN(kPPHomePromoCarouselFreshInterval, MAX(0, ttl));
+                    if (boundary) deadline = MIN(deadline, boundary.timeIntervalSince1970);
+                    if (statusCode == 304 && taskSelf.etag.length > 0) {
+                        taskSelf.validUntil = deadline;
                         if (responseETag.length > 0) taskSelf.etag = responseETag;
                         if (completion) {
-                            completion(taskSelf.cards ?: @[], nil);
+                            completion([taskSelf sortedVisibleCardsFromArray:taskSelf.cards], nil);
                         }
                         return;
                     }
@@ -814,6 +989,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
                         return;
                     }
 
+                    taskSelf.validUntil = deadline;
                     // Never revalidate a failed response or an older payload.
                     taskSelf.etag = responseETag.length > 0 ? responseETag : nil;
                     if (completion) {
@@ -840,7 +1016,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
         self.cards = [self loadCardsFromCache];
         self.hasLoadedProjection = YES;
     }
-    NSArray<PPHomePromoCarouselCard *> *cachedCards = self.cards;
+    self.cards = [self sortedVisibleCardsFromArray:self.cards];
 
     // A queued cache hit belongs to this account and listening lifetime.
     // Starting the network revalidation must not invalidate that cache hit.
@@ -848,7 +1024,11 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     NSUInteger epoch = self.deliveryEpoch;
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     BOOL hasFreshProjection = self.lastSuccessfulFetchAt > 0.0 &&
+        self.lastSuccessfulFetchAt <= now && now < self.validUntil &&
         now - self.lastSuccessfulFetchAt < kPPHomePromoCarouselFreshInterval;
+    // Retain the original ETag entity for 304, without replaying an expired
+    // projection on Home after a pause, account change or cold launch.
+    NSArray<PPHomePromoCarouselCard *> *cachedCards = hasFreshProjection ? self.cards : @[];
     BOOL coolingDown = !hasFreshProjection && self.retryNotBefore > now;
     if (completion && (hasFreshProjection || cachedCards.count > 0 || coolingDown)) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -898,8 +1078,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 {
     [self synchronizeIdentityContext];
     [self enqueueCompletion:completion];
-    [self.contentTask cancel];
-    self.contentTask = nil;
+    if (self.requestInFlight) return;
     self.requestGeneration += 1;
     self.requestInFlight = YES;
     self.retryNotBefore = 0.0;
@@ -921,6 +1100,77 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
         }
         [self completePendingWithCards:cards error:error];
     }];
+}
+
+#pragma mark - Signed-in surface events
+
+// Transient batches only. No durable outbox, device identifiers, destinations
+// or approved message text. Never re-authorize an old batch as a new account.
+- (void)flushCampaignEvents
+{
+    NSString *identity = self.identityKey;
+    if (![identity isEqualToString:PPHomePromoIdentityKey()] || !self.pendingEvents.count) return;
+    NSDictionary *body = @{@"locale":Language.isRTL ? @"ar" : @"en", @"platform":@"ios",
+                           @"appVersion":PPHomePromoAppVersion(), @"petType":PPHomePromoPetType,
+                           @"events":self.pendingEvents.copy};
+    [self.pendingEvents removeAllObjects];
+    self.nextBatchAt = NSProcessInfo.processInfo.systemUptime + 2.1;
+    NSURL *url = [NSURL URLWithString:@"https://us-central1-pure-pets-49199.cloudfunctions.net/ingestMobileContentEvents"];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                       timeoutInterval:15.0];
+    request.HTTPMethod = @"POST";
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+    if (!request.HTTPBody) return;
+    NSString *session = self.analyticsSessionID;
+    [PPFirebaseSessionBridge authorizeRequest:request
+                                      options:PPFirebaseSessionAuthorizationOptionRequireSignedIn |
+                                              PPFirebaseSessionAuthorizationOptionIncludeAppCheck
+                                   completion:^(NSError * _Nullable error) {
+        if (error) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (![session isEqualToString:self.analyticsSessionID] ||
+                ![identity isEqualToString:PPHomePromoIdentityKey()]) return;
+            [[NSURLSession.sharedSession dataTaskWithRequest:request] resume];
+        });
+    }];
+}
+
+- (void)enqueueEvent:(NSString *)event card:(PPHomePromoCarouselCard *)card milliseconds:(NSInteger)milliseconds
+{
+    if (![self isCurrentCard:card] || self.pendingEvents.count >= 30) return;
+    NSUInteger position = [self.cards indexOfObjectPassingTest:^BOOL(PPHomePromoCarouselCard *item, NSUInteger idx, BOOL *stop) {
+        return [item.cardID isEqualToString:card.cardID];
+    }];
+    if (position >= 10) return;
+    NSMutableDictionary *entry = [@{@"type":event, @"sessionId":self.analyticsSessionID, @"eventId":NSUUID.UUID.UUIDString,
+                                   @"campaignId":card.cardID, @"position":@(position + 1),
+                                   @"actionType":card.resolvedAction[@"type"] ?: @""} mutableCopy];
+    if (milliseconds > 0) entry[@"visibleMilliseconds"] = @(MIN(milliseconds, 60000));
+    if ([event isEqualToString:@"actionFailed"]) entry[@"failureCode"] = @"destination_unavailable";
+    [self.pendingEvents addObject:entry];
+    if (self.pendingEvents.count != 1) return;
+    NSString *session = self.analyticsSessionID;
+    NSTimeInterval delay = MAX(0.3, self.nextBatchAt - NSProcessInfo.processInfo.systemUptime);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if ([session isEqualToString:self.analyticsSessionID]) [self flushCampaignEvents];
+    });
+}
+
+- (void)recordExposureForCard:(PPHomePromoCarouselCard *)card visibleMilliseconds:(NSInteger)milliseconds
+{
+    if (milliseconds < 1000 || ![self isCurrentCard:card] || [self.impressions containsObject:card.cardID]) return;
+    if (self.impressions.count == 0) [self enqueueEvent:@"railViewed" card:card milliseconds:0];
+    [self.impressions addObject:card.cardID];
+    [self enqueueEvent:@"cardImpression" card:card milliseconds:milliseconds];
+}
+
+- (void)recordActionEvent:(NSString *)event card:(PPHomePromoCarouselCard *)card
+{
+    if ([@[@"cardTapped", @"actionInitiated", @"actionFailed"] containsObject:event]) {
+        [self enqueueEvent:event card:card milliseconds:0];
+    }
 }
 
 - (void)stopListening
