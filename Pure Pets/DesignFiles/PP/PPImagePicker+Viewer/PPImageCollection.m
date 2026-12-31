@@ -3660,4 +3660,78 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *
     [self.editorBridge presentEditorFromViewController:presentingVC withImage:image useArabic:self.useArabic];
 }
 
+// The sale guide reuses the picker's actual order, including videos. A thumbnail
+// is not an upload payload. Undo must also restore backing URLs and metadata.
+- (NSArray<UIImage *> *)guideThumbnailsWithVideoIndexes:(NSMutableIndexSet *)videos
+{
+    [self.arrayLock lock];
+    NSArray<UIImage *> *images = self.mediaOutputArray.copy ?: @[];
+    [videos removeAllIndexes];
+    for (NSUInteger i = 0; i < MIN(images.count, self.mediaTypeArray.count); i++) {
+        if (self.mediaTypeArray[i].integerValue == PHAssetMediaTypeVideo) [videos addIndex:i];
+    }
+    [self.arrayLock unlock];
+    return images;
+}
+
+- (dispatch_block_t)guideSelectionUndo
+{
+    [self.arrayLock lock];
+    [self pp_ensureMutableCollections];
+    NSArray *images = self.mediaOutputArray.copy;
+    NSArray *types = self.mediaTypeArray.copy;
+    NSArray *urls = self.videoURLArray.copy;
+    NSArray *metadata = self.preloadedMediaMetadataArray.copy;
+    NSArray *originalImages = self.imageManager.selectedImages.copy;
+    NSOrderedSet *assets = self.imageManager.assetArray.copy;
+    [self.arrayLock unlock];
+    __weak typeof(self) weakSelf = self;
+    return ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self.arrayLock lock];
+        self.mediaOutputArray = images.mutableCopy;
+        self.mediaTypeArray = types.mutableCopy;
+        self.videoURLArray = urls.mutableCopy;
+        self.preloadedMediaMetadataArray = metadata.mutableCopy;
+        self.imageManager.selectedImages = originalImages.mutableCopy;
+        self.imageManager.assetArray = assets.mutableCopy;
+        [self.arrayLock unlock];
+        [self reloadCollectionView];
+        [self notifyDelegate];
+    };
+}
+
+
+- (BOOL)restoreGuidedEntries:(NSArray<NSDictionary *> *)entries {
+    if (entries.count > self.maxImageCount) return NO;
+    for (NSDictionary *entry in entries) {
+        BOOL video = [entry[@"media_type"] isEqual:@"video"];
+        if (![entry[@"image"] isKindOfClass:UIImage.class]) return NO;
+        if (video && (![self pp_allowsReusableVideoMedia] ||
+            (![entry[@"video_url"] isKindOfClass:NSURL.class] &&
+             ![entry[@"existing_metadata"] isKindOfClass:NSDictionary.class]))) return NO;
+    }
+    [self.arrayLock lock];
+    [self pp_ensureMutableCollections];
+    [self.mediaOutputArray removeAllObjects];
+    [self.mediaTypeArray removeAllObjects];
+    [self.videoURLArray removeAllObjects];
+    [self.preloadedMediaMetadataArray removeAllObjects];
+    [self.imageManager clearAll];
+    for (NSDictionary *entry in entries) {
+        BOOL video = [entry[@"media_type"] isEqual:@"video"];
+        [self.mediaOutputArray addObject:entry[@"image"]];
+        [self.mediaTypeArray addObject:@(video ? PHAssetMediaTypeVideo : PHAssetMediaTypeImage)];
+        [self.videoURLArray addObject:entry[@"video_url"] ?: NSNull.null];
+        [self.preloadedMediaMetadataArray addObject:entry[@"existing_metadata"] ?: NSNull.null];
+        [self.imageManager.selectedImages addObject:entry[@"image"]];
+        [self.imageManager.assetArray addObject:[self pp_uniqueAssetPlaceholder]];
+    }
+    [self.arrayLock unlock];
+    [self reloadCollectionView];
+    [self notifyDelegate];
+    return YES;
+}
+
 @end

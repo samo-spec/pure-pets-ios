@@ -68,6 +68,13 @@ typedef void (^PPImageCollectionSingleMediaCompletion)(NSDictionary * _Nullable 
 - (instancetype)initWithFrame:(CGRect)frame maxImageCount:(NSInteger)maxCount useArabic:(BOOL)useArabic;
 - (void)presentEditorForImageAtIndex:(NSInteger)index fromViewController:(UIViewController *)viewController ;
 - (void)presentPickerFromViewController:(UIViewController *)viewController;
+// Guided editors use the same ordered media/metadata source as the picker.
+- (NSArray<UIImage *> *)guideThumbnailsWithVideoIndexes:(NSMutableIndexSet *)videos;
+- (dispatch_block_t)guideSelectionUndo;
+- (NSArray<NSDictionary *> *)pp_selectedMediaEntriesSnapshot;
+- (BOOL)restoreGuidedEntries:(NSArray<NSDictionary *> *)entries;
+- (void)handleImageTapAtIndex:(NSInteger)index;
+
 // Image Management
 - (void)addImage:(UIImage *)image;
 - (void)addImages:(NSArray<UIImage *> *)images;

@@ -539,6 +539,7 @@
 		F28CB4072E4C6903009DD547 /* AdoptPetDetailsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB4032E4C6903009DD547 /* AdoptPetDetailsScreen.swift */; };
 		F28CB4082E4C6904009DD547 /* AdoptPetsHostingControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB4042E4C6904009DD547 /* AdoptPetsHostingControllers.swift */; };
 		F28CB4092E4C6905009DD547 /* AddAdoptPetScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB40A2E4C6905009DD547 /* AddAdoptPetScreen.swift */; };
+		12AF236190DF45E8842955ED /* PPPetGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B7A610E7D1F4E77988D316E /* PPPetGuide.swift */; };
 		F28CB40B2E4C6906009DD547 /* AddAdoptPetHostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB40C2E4C6906009DD547 /* AddAdoptPetHostingController.swift */; };
 		F28CB40D2E4C6907009DD547 /* PPCommunityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB40E2E4C6907009DD547 /* PPCommunityService.swift */; };
 		F28CB40F2E4C6908009DD547 /* PPCommunityScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28CB4102E4C6908009DD547 /* PPCommunityScreens.swift */; };
@@ -731,6 +732,7 @@
 		F2BA434C2CCA489D00943394 /* ABCellMailStyleMenuView.xib in Resources */ = {isa = PBXBuildFile; fileRef = F2BA43412CCA489D00943394 /* ABCellMailStyleMenuView.xib */; };
 		F2BA434F2CCA4AC800943394 /* UIView+XIB.m in Sources */ = {isa = PBXBuildFile; fileRef = F2BA434E2CCA4AC800943394 /* UIView+XIB.m */; };
 		F2BA97562DCE7C66007DE482 /* AddNewAd.m in Sources */ = {isa = PBXBuildFile; fileRef = F2BA97552DCE7C65007DE482 /* AddNewAd.m */; };
+		58FFEB04F93743C3AA5CAE33 /* PPAdSaleGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = C86AF35E4F0945EAB1B0856D /* PPAdSaleGuide.swift */; };
 		F2BC30D62E43E385003F603D /* UIScreen.m in Sources */ = {isa = PBXBuildFile; fileRef = F2BC30D52E43E385003F603D /* UIScreen.m */; };
 		F2BCA1013022000000000101 /* PPHomePromoCarouselBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = F2BCA0023022000000000002 /* PPHomePromoCarouselBridge.m */; };
 		F2BCA1023022000000000102 /* PPHomePromoCarouselDataSource.m in Sources */ = {isa = PBXBuildFile; fileRef = F2BCA0043022000000000004 /* PPHomePromoCarouselDataSource.m */; };
@@ -1947,6 +1949,7 @@
 		F28CB4032E4C6903009DD547 /* AdoptPetDetailsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdoptPetDetailsScreen.swift; sourceTree = "<group>"; };
 		F28CB4042E4C6904009DD547 /* AdoptPetsHostingControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdoptPetsHostingControllers.swift; sourceTree = "<group>"; };
 		F28CB40A2E4C6905009DD547 /* AddAdoptPetScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddAdoptPetScreen.swift; sourceTree = "<group>"; };
+		9B7A610E7D1F4E77988D316E /* PPPetGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPPetGuide.swift; sourceTree = "<group>"; };
 		F28CB40C2E4C6906009DD547 /* AddAdoptPetHostingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddAdoptPetHostingController.swift; sourceTree = "<group>"; };
 		F28CB40E2E4C6907009DD547 /* PPCommunityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPCommunityService.swift; sourceTree = "<group>"; };
 		F28CB4102E4C6908009DD547 /* PPCommunityScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPCommunityScreens.swift; sourceTree = "<group>"; };
@@ -2244,6 +2247,7 @@
 		F2BA434E2CCA4AC800943394 /* UIView+XIB.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "UIView+XIB.m"; sourceTree = "<group>"; };
 		F2BA97542DCE7C65007DE482 /* AddNewAd.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AddNewAd.h; sourceTree = "<group>"; };
 		F2BA97552DCE7C65007DE482 /* AddNewAd.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AddNewAd.m; sourceTree = "<group>"; };
+		C86AF35E4F0945EAB1B0856D /* PPAdSaleGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAdSaleGuide.swift; sourceTree = "<group>"; };
 		F2BC30D42E43E37A003F603D /* UIScreen.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = UIScreen.h; sourceTree = "<group>"; };
 		F2BC30D52E43E385003F603D /* UIScreen.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = UIScreen.m; sourceTree = "<group>"; };
 		F2BCA0013022000000000001 /* PPHomePromoCarouselBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPHomePromoCarouselBridge.h; sourceTree = "<group>"; };
@@ -4283,6 +4287,7 @@
 				F28CB4032E4C6903009DD547 /* AdoptPetDetailsScreen.swift */,
 				F28CB4042E4C6904009DD547 /* AdoptPetsHostingControllers.swift */,
 				F28CB40A2E4C6905009DD547 /* AddAdoptPetScreen.swift */,
+				9B7A610E7D1F4E77988D316E /* PPPetGuide.swift */,
 				F28CB40C2E4C6906009DD547 /* AddAdoptPetHostingController.swift */,
 				F28CB40E2E4C6907009DD547 /* PPCommunityService.swift */,
 				F28CB4102E4C6908009DD547 /* PPCommunityScreens.swift */,
@@ -5155,6 +5160,7 @@
 			children = (
 				F2BA97542DCE7C65007DE482 /* AddNewAd.h */,
 				F2BA97552DCE7C65007DE482 /* AddNewAd.m */,
+				C86AF35E4F0945EAB1B0856D /* PPAdSaleGuide.swift */,
 				F2E78D672F187DA300C5AE68 /* PPAdSharingHelper.h */,
 				F2E78D682F187DA300C5AE68 /* PPAdSharingHelper.m */,
 			);
@@ -6487,6 +6493,7 @@
 				F2EE19992DDF2DC100C62390 /* PetAccessoryManager.m in Sources */,
 				ED9EC26032BE7677CB6AAA3D /* PPStoreBranchManager.m in Sources */,
 				F2BA97562DCE7C66007DE482 /* AddNewAd.m in Sources */,
+				58FFEB04F93743C3AA5CAE33 /* PPAdSaleGuide.swift in Sources */,
 				F2B6F7B22E37CFB300AC0DAE /* ChatMessageModel.m in Sources */,
 				F2C100112025000100000001 /* ChCell.m in Sources */,
 				F2390C1F2E23F18A0017D4E1 /* CompanyLocationVC.m in Sources */,
@@ -6568,6 +6575,7 @@
 				F28CB4072E4C6903009DD547 /* AdoptPetDetailsScreen.swift in Sources */,
 				F28CB4082E4C6904009DD547 /* AdoptPetsHostingControllers.swift in Sources */,
 				F28CB4092E4C6905009DD547 /* AddAdoptPetScreen.swift in Sources */,
+				12AF236190DF45E8842955ED /* PPPetGuide.swift in Sources */,
 				F28CB40B2E4C6906009DD547 /* AddAdoptPetHostingController.swift in Sources */,
 				F28CB40D2E4C6907009DD547 /* PPCommunityService.swift in Sources */,
 				F28CB40F2E4C6908009DD547 /* PPCommunityScreens.swift in Sources */,

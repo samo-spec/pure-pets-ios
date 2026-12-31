@@ -7,6 +7,7 @@
 //
 
 import CoreLocation
+import ImageIO
 import PhotosUI
 import Security
 import SwiftUI
@@ -1670,7 +1671,10 @@ private final class CommunityLocationProvider: NSObject, ObservableObject, CLLoc
     @Published var coordinate: CLLocationCoordinate2D?
     private let manager = CLLocationManager()
 
-    override init() {
+    private let explicitRequestOnly: Bool
+
+    init(explicitRequestOnly: Bool = false) {
+        self.explicitRequestOnly = explicitRequestOnly
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -1687,6 +1691,14 @@ private final class CommunityLocationProvider: NSObject, ObservableObject, CLLoc
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        // Reports can be filed away from the event location. Never substitute
+        // the current device position before the reporter explicitly asks.
+        if explicitRequestOnly && state != .requesting {
+            if state == .denied && (manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse) {
+                state = coordinate == nil ? .idle : .ready
+            }
+            return
+        }
         if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
             manager.requestLocation()
         } else if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
@@ -1725,47 +1737,38 @@ private enum CommunityHaptics {
     }
 }
 
-private extension PPCommunityMediaSource {
-    var previewImage: UIImage? {
-        if contentType.contains("image"), let img = UIImage(data: data) {
-            return img
+// Keep a stable identity and order across local picks, uploads and restored drafts.
+// The keychain retains only remote IDs and video flags, never local file bodies.
+private struct CommunityReportAttachment: Identifiable {
+    let id = UUID()
+    var source: PPCommunityMediaSource?
+    var assetID: String?
+    let isVideo: Bool
+    let thumbnail: UIImage?
+
+    init(assetID: String, isVideo: Bool) {
+        self.assetID = assetID
+        self.isVideo = isVideo
+        self.thumbnail = nil
+    }
+
+    init(source: PPCommunityMediaSource) {
+        self.source = source
+        isVideo = source.contentType.hasPrefix("video/")
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1080
+        ]
+        if !source.contentType.hasPrefix("video/"),
+           let input = CGImageSourceCreateWithData(source.data as CFData, nil),
+           let image = CGImageSourceCreateThumbnailAtIndex(input, 0, options as CFDictionary) {
+            thumbnail = UIImage(cgImage: image)
+        } else {
+            thumbnail = nil
         }
-        return nil
     }
-    var isVideo: Bool {
-        contentType.contains("video")
-    }
-}
-
-private struct CommunitySpeciesQuickOption: Identifiable {
-    let id: String
-    let symbol: String
-    let nameAr: String
-    let nameEn: String
-
-    var localizedName: String {
-        Language.isRTL() ? nameAr : nameEn
-    }
-}
-
-private struct CommunityColorOption: Identifiable {
-    let id: String
-    let nameAr: String
-    let nameEn: String
-    let color: Color
-    let isLight: Bool
-
-    var localizedName: String {
-        Language.isRTL() ? nameAr : nameEn
-    }
-}
-
-private struct CommunityCustodyOption: Identifiable {
-    let id: String
-    let symbol: String
-    let tint: Color
-    let titleKey: String
-    let descKey: String
 }
 
 private enum CommunityFormSheetType: Identifiable {
@@ -1808,8 +1811,10 @@ private final class CommunityCaseFormStore: ObservableObject {
     @Published var eventDate = Date()
     @Published var rewardOffered = false
     @Published var custodyStatus = "unknown"
-    @Published var media: [PPCommunityMediaSource] = []
-    @Published private(set) var uploadedMediaAssetIDs: [String] = []
+    @Published private(set) var attachments: [CommunityReportAttachment] = []
+    @Published var preparingMedia = false
+    private var removedAttachments: [CommunityReportAttachment]?
+    private var uploadedMediaAssetIDs: [String] { attachments.compactMap(\.assetID) }
     @Published var loadingPets = false
     @Published var submitting = false
     @Published var errorMessage: String?
@@ -1822,7 +1827,6 @@ private final class CommunityCaseFormStore: ObservableObject {
     @Published var selectedBreed: SubKindModel? = nil
     @Published var selectedCityModel: CityModel? = nil
     @Published var selectedAreaModel: StateModel? = nil
-    @Published var selectedColors: Set<String> = []
 
     private var draftOwnerUID: String
     private var draftPersistenceEnabled: Bool
@@ -1848,16 +1852,13 @@ private final class CommunityCaseFormStore: ObservableObject {
     }
 
     func loadPets() {
-        guard kind == .missing else { return }
+        guard kind == .missing, !loadingPets, !hasPendingSubmission else { return }
         loadingPets = true
         UserManager.shared().fetchPetProfilesForCurrentUser { [weak self] pets, error in
             Task { @MainActor in
                 guard let self else { return }
                 self.loadingPets = false
                 self.pets = pets ?? []
-                if self.selectedPetID.isEmpty, let firstPet = self.pets.first {
-                    self.selectPetProfile(firstPet)
-                }
                 if let error { self.errorMessage = error.localizedDescription }
             }
         }
@@ -1865,8 +1866,8 @@ private final class CommunityCaseFormStore: ObservableObject {
 
     func selectPetProfile(_ pet: PPPetProfile) {
         selectedPetID = pet.petID
-        if let cat = pet.categoryName, !cat.isEmpty { species = cat }
-        if let br = pet.breed, !br.isEmpty { breed = br }
+        species = pet.categoryName ?? ""
+        breed = pet.breed ?? ""
     }
 
     // MARK: - Domain Data
@@ -1938,52 +1939,112 @@ private final class CommunityCaseFormStore: ObservableObject {
         }
     }
 
-    func toggleColor(_ colorName: String) {
-        if selectedColors.contains(colorName) {
-            selectedColors.remove(colorName)
-        } else {
-            selectedColors.insert(colorName)
-        }
-        colors = selectedColors.sorted().joined(separator: ", ")
+    private var draftWriteID = ""
+
+    func saveProgress(coordinate: CLLocationCoordinate2D?) -> Bool {
+        guard canSaveDraft, !submitting, !success else { return false }
+        draftWriteID = UUID().uuidString
+        persistDraft(coordinate: coordinate)
+        return CommunityDraftVault.dictionary(for: draftKey)?["draftWriteID"] as? String == draftWriteID
+    }
+
+    var canSaveDraft: Bool { draftPersistenceEnabled && activeSessionOwnsDraft }
+    var hasPendingSubmission: Bool { lockedSubmissionPayload != nil }
+    var hasLocalFiles: Bool { attachments.contains(where: { $0.source != nil }) }
+    var selectedPet: PPPetProfile? { pets.first { !$0.petID.isEmpty && $0.petID == selectedPetID } }
+    var canUndoRemoval: Bool { removedAttachments != nil }
+
+    func moveMedia(from source: Int, to destination: Int) {
+        guard !hasPendingSubmission, !submitting, !preparingMedia,
+              attachments.indices.contains(source), attachments.indices.contains(destination),
+              source != destination else { return }
+        var edited = attachments
+        let entry = edited.remove(at: source)
+        edited.insert(entry, at: destination)
+        removedAttachments = nil
+        attachments = edited
     }
 
     func removeMedia(at index: Int) {
-        guard index >= 0 && index < media.count else { return }
-        media.remove(at: index)
+        guard !hasPendingSubmission, !submitting, !preparingMedia,
+              attachments.indices.contains(index) else { return }
+        removedAttachments = attachments
+        attachments.remove(at: index)
     }
 
-    func removeUploadedMedia(at index: Int) {
-        guard index >= 0 && index < uploadedMediaAssetIDs.count else { return }
-        uploadedMediaAssetIDs.remove(at: index)
+    func undoRemoval() {
+        guard !hasPendingSubmission, !submitting, !preparingMedia, let previous = removedAttachments else { return }
+        attachments = previous
+        removedAttachments = nil
     }
 
-    func readinessPercentage(_ liveCoordinate: CLLocationCoordinate2D?) -> Int {
-        var score = 0
-        if mediaAttachmentCount > 0 { score += 30 }
-        let hasSpecies = kind == .missing ? !selectedPetID.isEmpty : !species.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if hasSpecies { score += 25 }
-        if submissionLocationIsAvailable(liveCoordinate) { score += 15 }
-        if !city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { score += 15 }
-        if !descriptionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { score += 15 }
-        return min(100, score)
+    func importMedia(_ sources: [PPCommunityMediaSource], replacing target: UUID?) async {
+        defer { preparingMedia = false }
+        guard !sources.isEmpty, !hasPendingSubmission, !submitting else { return }
+        preparingMedia = true
+        let picked = await Task.detached(priority: .userInitiated) {
+            sources.map { CommunityReportAttachment(source: $0) }
+        }.value
+        var result = attachments
+        if let target {
+            guard let slot = result.firstIndex(where: { $0.id == target }), let replacement = picked.first else { return }
+            result[slot] = replacement
+        } else {
+            result.append(contentsOf: picked)
+        }
+        guard result.filter(\.isVideo).count <= 1 else {
+            errorMessage = PPAdoptLang("pp.guide.report.videoLimit")
+            return
+        }
+        let pending = result.compactMap(\.source)
+        guard result.count <= 8, pending.reduce(0, { $0 + $1.data.count }) <= 80 * 1024 * 1024,
+              pending.allSatisfy({ $0.data.count < ($0.contentType.hasPrefix("video/") ? 60 : 12) * 1024 * 1024 }) else {
+            errorMessage = PPCommunityError.userFacingErrorMessage(for: PPCommunityError.mediaTooLarge)
+            return
+        }
+        guard picked.allSatisfy({ $0.isVideo || $0.thumbnail != nil }) else {
+            errorMessage = PPCommunityError.userFacingErrorMessage(for: PPCommunityError.missingMedia)
+            return
+        }
+        removedAttachments = nil
+        attachments = result
     }
 
-    func missingFieldNotice(_ liveCoordinate: CLLocationCoordinate2D?) -> String? {
-        if mediaAttachmentCount == 0 {
-            return PPAdoptLang("community_readiness_needs_media")
+    func toggleColor(_ name: String) {
+        var values = colorValues
+        if let index = values.firstIndex(of: name) {
+            values.remove(at: index)
+        } else if values.count < 6 {
+            values.append(name)
+        } else {
+            errorMessage = PPAdoptLang("pp.guide.report.cluesLimit")
+            return
         }
-        let hasSpecies = kind == .missing ? !selectedPetID.isEmpty : !species.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if !hasSpecies {
-            return PPAdoptLang("community_readiness_needs_species")
-        }
-        if city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return PPAdoptLang("community_readiness_needs_city")
-        }
-        if !submissionLocationIsAvailable(liveCoordinate) {
-            return PPAdoptLang("community_location_required")
-        }
-        if descriptionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return PPAdoptLang("community_readiness_needs_details")
+        colors = values.joined(separator: ", ")
+    }
+
+    func requirement(at step: Int, coordinate: CLLocationCoordinate2D?) -> String? {
+        if hasPendingSubmission { return nil }
+        switch step {
+        case 0:
+            if kind == .missing && selectedPet == nil { return PPAdoptLang("pp.guide.report.requiredPet") }
+            if kind == .found && species.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return PPAdoptLang("pp.guide.report.neededSpecies")
+            }
+        case 1:
+            if attachments.isEmpty { return PPAdoptLang("pp.guide.report.neededMedia") }
+            if descriptionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return PPAdoptLang("pp.guide.report.neededDetails")
+            }
+        case 2:
+            if eventDate > Date() { return PPAdoptLang("pp.guide.report.neededDate") }
+            if city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return PPAdoptLang("pp.guide.report.neededCity")
+            }
+            if !submissionLocationIsAvailable(coordinate) { return PPAdoptLang("pp.guide.report.neededPin") }
+        case 3:
+            if colorValues.count > 6 { return PPAdoptLang("pp.guide.report.cluesLimit") }
+        default: break
         }
         return nil
     }
@@ -2004,21 +2065,8 @@ private final class CommunityCaseFormStore: ObservableObject {
                 $0.localizedName == district || $0.arName == district || $0.enName == district
             })
         }
-        if !colors.isEmpty && selectedColors.isEmpty {
-            let splitColors = colors.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            selectedColors = Set(splitColors)
-        }
     }
 
-    var canSubmit: Bool {
-        if lockedSubmissionPayload != nil { return true }
-        let common = !descriptionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            !city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && mediaAttachmentCount > 0
-        if kind == .missing { return common && !selectedPetID.isEmpty }
-        return common && !species.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var mediaAttachmentCount: Int { min(8, uploadedMediaAssetIDs.count + media.count) }
     var restoredCoordinate: CLLocationCoordinate2D? { pendingCoordinate }
     func submissionLocationIsAvailable(_ liveCoordinate: CLLocationCoordinate2D?) -> Bool {
         coordinateForSubmission(liveCoordinate) != nil
@@ -2045,7 +2093,7 @@ private final class CommunityCaseFormStore: ObservableObject {
         lockSubmissionPayload: Bool = false,
         submissionPayload: [String: Any]? = nil
     ) {
-        guard draftPersistenceEnabled else { return }
+        guard draftPersistenceEnabled, !success else { return }
         if let coordinate { pendingCoordinate = coordinate }
         if let submissionPayload,
            JSONSerialization.isValidJSONObject(submissionPayload) {
@@ -2056,6 +2104,7 @@ private final class CommunityCaseFormStore: ObservableObject {
         }
         var payload: [String: Any] = [
             "recordID": recordID,
+            "draftWriteID": draftWriteID,
             "selectedPetID": selectedPetID,
             "species": species,
             "breed": breed,
@@ -2074,6 +2123,7 @@ private final class CommunityCaseFormStore: ObservableObject {
             "rewardOffered": rewardOffered,
             "custodyStatus": custodyStatus,
             "uploadedMediaAssetIDs": uploadedMediaAssetIDs,
+            "uploadedVideoIDs": attachments.compactMap { $0.isVideo ? $0.assetID : nil },
             "submissionPayloadLocked": submissionPayloadLocked
         ]
         if let lockedSubmissionPayload {
@@ -2120,10 +2170,11 @@ private final class CommunityCaseFormStore: ObservableObject {
             // retry of an unknown command.
             submissionPayloadLocked = false
         }
-        uploadedMediaAssetIDs = communityOrderedUniqueStrings(
+        let videoIDs = Set(payload["uploadedVideoIDs"] as? [String] ?? [])
+        attachments = communityOrderedUniqueStrings(
             payload["uploadedMediaAssetIDs"] as? [String] ?? [],
             maximum: 8
-        )
+        ).map { CommunityReportAttachment(assetID: $0, isVideo: videoIDs.contains($0)) }
         let latitude = communityDouble(payload["latitude"], fallback: .nan)
         let longitude = communityDouble(payload["longitude"], fallback: .nan)
         if latitude.isFinite, longitude.isFinite, (-90...90).contains(latitude), (-180...180).contains(longitude) {
@@ -2137,7 +2188,8 @@ private final class CommunityCaseFormStore: ObservableObject {
         pendingCoordinate = nil
         submissionPayloadLocked = false
         lockedSubmissionPayload = nil
-        uploadedMediaAssetIDs = []
+        attachments.removeAll()
+        removedAttachments = nil
     }
 
     private func unlockDefinitivelyRejectedSubmission(after error: Error) {
@@ -2161,6 +2213,7 @@ private final class CommunityCaseFormStore: ObservableObject {
     }
 
     func submit(coordinate: CLLocationCoordinate2D?) async {
+        guard !submitting, !success, !preparingMedia else { return }
         guard isUserCurrentlyLoggedIn() else {
             UserManager.showPromptOnTopController()
             errorMessage = PPAdoptLang("community_error_sign_in_required")
@@ -2172,12 +2225,22 @@ private final class CommunityCaseFormStore: ObservableObject {
             errorMessage = PPAdoptLang("community_error_sign_in_required")
             return
         }
-        if !draftPersistenceEnabled || draftOwnerUID != activeUID {
+        guard activeSessionOwnsDraft else {
+            errorMessage = PPAdoptLang("pp.guide.report.signedOut")
+            return
+        }
+        if !draftPersistenceEnabled {
             draftOwnerUID = activeUID
             draftPersistenceEnabled = true
             persistDraft(coordinate: coordinate)
         }
-        guard canSubmit, let coordinate = coordinateForSubmission(coordinate) else {
+        for stage in 0..<4 {
+            if let issue = requirement(at: stage, coordinate: coordinate) {
+                errorMessage = issue
+                return
+            }
+        }
+        guard let coordinate = coordinateForSubmission(coordinate) else {
             errorMessage = PPAdoptLang("community_location_required")
             return
         }
@@ -2188,17 +2251,24 @@ private final class CommunityCaseFormStore: ObservableObject {
                 try await submit(lockedSubmissionPayload)
             } else {
                 let context = kind == .missing ? "missing_case" : "found_report"
-                var assetIDs = uploadedMediaAssetIDs
+                // Upload only new files. Resolve IDs in display order even if a
+                // new cover was placed ahead of a previously uploaded item.
+                let media = attachments.compactMap(\.source)
+                removedAttachments = nil
                 if !media.isEmpty {
                     let uploaded = try await PPCommunityService.shared.uploadMedia(media, contextType: context, contextID: recordID)
-                    uploadedMediaAssetIDs = communityOrderedUniqueStrings(
-                        uploadedMediaAssetIDs + uploaded.assetIDs,
-                        maximum: 8
-                    )
-                    media.removeAll()
-                    assetIDs = uploadedMediaAssetIDs
+                    guard uploaded.assetIDs.count == media.count else { throw PPCommunityError.invalidResponse }
+                    var ordered = attachments
+                    var ids = uploaded.assetIDs.makeIterator()
+                    for index in ordered.indices where ordered[index].source != nil {
+                        ordered[index].assetID = ids.next()
+                        ordered[index].source = nil
+                    }
+                    attachments = ordered
                     persistDraft(coordinate: coordinate)
                 }
+                guard activeSessionOwnsDraft else { throw PPCommunityError.signInRequired }
+                let assetIDs = uploadedMediaAssetIDs
                 guard !assetIDs.isEmpty else { throw PPCommunityError.missingMedia }
                 let area: [String: Any] = [
                     "countryCode": CountryModel.safeCurrentCountryISOCode() ?? "",
@@ -2220,7 +2290,7 @@ private final class CommunityCaseFormStore: ObservableObject {
                         "location": location, "area": area, "appearance": appearance,
                         "description": descriptionText, "wearing": wearing,
                         "microchipped": microchipped,
-                        "identification": ["microchipId": microchipID, "ringTag": ringTag],
+                        "identification": ["microchipId": microchipped ? microchipID : "", "ringTag": ringTag],
                         "rewardOffered": rewardOffered, "contactMode": "in_app",
                         "mediaAssetIds": assetIDs
                     ]
@@ -2254,1265 +2324,672 @@ private final class CommunityCaseFormStore: ObservableObject {
         submitting = false
     }
 
-    private var colorValues: [String] {
-        let items = colors.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        return Array(items.prefix(6))
+    var colorValues: [String] {
+        let items = colors.split(whereSeparator: { $0 == "," || $0 == "،" }).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return items
     }
 }
 
 private struct CommunityCaseFormScreen: View {
     let kind: CommunityCaseKind
+    let onCancel: (() -> Void)?
     let onFinished: () -> Void
     @StateObject private var store: CommunityCaseFormStore
-    @StateObject private var location = CommunityLocationProvider()
-    @State private var activeSheet: CommunityFormSheetType? = nil
+    @StateObject private var location = CommunityLocationProvider(explicitRequestOnly: true)
+    @State private var activeSheet: CommunityFormSheetType?
+    @State private var replacement: UUID?
+    @State private var step = 0
+    @State private var started = false
+    @State private var confirmExit = false
+    @State private var showDraftNotice = false
+    @State private var editingReview = false
+    @State private var showRequirement = false
     @Environment(\.presentationMode) private var presentationMode
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var focused: String?
+    @AccessibilityFocusState private var headingFocused: Bool
 
-    init(kind: CommunityCaseKind, onFinished: @escaping () -> Void) {
+    init(kind: CommunityCaseKind, onCancel: (() -> Void)? = nil, onFinished: @escaping () -> Void) {
         self.kind = kind
+        self.onCancel = onCancel
         self.onFinished = onFinished
         _store = StateObject(wrappedValue: CommunityCaseFormStore(kind: kind))
     }
 
-    var body: some View {
-        NavigationView {
-            ZStack(alignment: .bottom) {
-                Color.ppBackground.ignoresSafeArea()
-
-                // Case-reactive ambient backdrop glow
-                VStack {
-                    LinearGradient(
-                        colors: [
-                            (kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.12),
-                            Color.ppBackground.opacity(0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 240)
-                    .ignoresSafeArea()
-                    Spacer()
-                }
-
-                ScrollView {
-                    VStack(spacing: 18) {
-                        apexHeader
-                        readinessRadarCard
-                        evidenceStudioCard
-                        if kind == .missing {
-                            petSelectorCard
-                        }
-                        petDnaCard
-                        if kind == .found {
-                            custodyDossierCard
-                        }
-                        geospatialRadarCard
-                        timelineStoryCard
-                        identificationVaultCard
-                        if let error = store.errorMessage {
-                            errorBanner(error)
-                        }
-                        // Bottom inset spacing for fixed floating dock
-                        Spacer()
-                            .frame(height: 110)
-                    }
-                    .frame(maxWidth: 720)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 14)
-                    .padding(.bottom, 24)
-                }
-
-                // Floating Studio Action Dock
-                floatingActionDock
-
-                if store.submitting {
-                    Color.black.opacity(0.40).ignoresSafeArea()
-                    VStack(spacing: 16) {
-                        ZStack {
-                            Circle()
-                                .fill((kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.08))
-                                .frame(width: 56, height: 56)
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: (kind == .missing ? CommunityPalette.missing : CommunityPalette.found)))
-                                .scaleEffect(1.2)
-                        }
-                        Text(PPAdoptLang("community_submitting"))
-                            .font(CommunityFont.bold(16))
-                            .foregroundColor(Color(UIColor.label))
-                    }
-                    .padding(.horizontal, 32)
-                    .padding(.vertical, 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .fill(Color(UIColor.secondarySystemGroupedBackground).opacity(0.96))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .stroke(Color(UIColor.separator).opacity(0.2), lineWidth: 1)
-                    )
-                    .shadow(color: Color.black.opacity(0.16), radius: 24, y: 10)
-                    .transition(.scale(scale: 0.95).combined(with: .opacity))
-                }
-            }
-            .navigationBarHidden(true)
+    private var isMissing: Bool { kind == .missing }
+    private var busy: Bool { store.submitting || store.preparingMedia }
+    private var title: String {
+        switch step {
+        case 0: return PPAdoptLang(isMissing ? "pp.guide.report.missing" : "pp.guide.report.found")
+        case 1: return PPAdoptLang("pp.guide.report.mediaTitle")
+        case 2: return PPAdoptLang("pp.guide.report.time")
+        case 3: return PPAdoptLang("pp.guide.report.identify")
+        default: return PPAdoptLang("pp.guide.report.reviewTitle")
         }
-        .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    private var hint: String {
+        switch step {
+        case 0: return PPAdoptLang(isMissing ? "community_select_pet_message" : "pp.guide.report.foundHint")
+        case 1: return PPAdoptLang("pp.guide.report.mediaHint")
+        case 2: return PPAdoptLang("pp.guide.report.timeHint")
+        case 3: return PPAdoptLang("pp.guide.report.optional")
+        default: return PPAdoptLang("pp.guide.report.reviewHint")
+        }
+    }
+
+    private var nextTitle: String {
+        if step == 4 { return PPAdoptLang("community_submit_for_review") }
+        if step == 3 || editingReview { return PPAdoptLang("pp.guide.report.review") }
+        return PPAdoptLang("Continue")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !store.success {
+                PPPetGuideNavigation(
+                    title: PPAdoptLang(isMissing ? "community_missing_form_title" : "community_found_form_title"),
+                    close: requestClose,
+                    draftTitle: store.canSaveDraft && !store.hasPendingSubmission ? PPAdoptLang("community_save_draft") : nil,
+                    draft: {
+                        focused = nil
+                        if store.saveProgress(coordinate: store.coordinateForSubmission(location.coordinate)) {
+                            showDraftNotice = true
+                        } else {
+                            store.errorMessage = PPAdoptLang("pp.guide.report.saveFailed")
+                        }
+                    }
+                )
+            }
+            if store.success || (store.hasPendingSubmission && !store.submitting) {
+                receipt
+            } else {
+                editor
+            }
+        }
+        .frame(maxWidth: 720, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity)
+        .background(Color(UIColor.systemBackground).ignoresSafeArea())
+        .foregroundStyle(Color.ppTextPrimary)
+        .tint(PPPetGuideStyle.ink)
+        .disabled(busy)
+        .interactiveDismissDisabled(busy || store.hasLocalFiles || store.success)
+        .overlay {
+            if busy {
+                ProgressView(PPAdoptLang(store.preparingMedia ? "pp.guide.report.importing" : "community_submitting"))
+                    .font(CommunityFont.bold(18))
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black.opacity(0.12).ignoresSafeArea())
+            }
+        }
         .onAppear {
-            store.loadPets()
-            if location.coordinate == nil, let restored = store.restoredCoordinate {
+            guard !started else { return }
+            started = true
+            if let restored = store.restoredCoordinate {
                 location.coordinate = restored
                 location.state = .ready
             }
+            store.loadPets()
         }
-        .onChange(of: store.success) { succeeded in if succeeded { onFinished() } }
-        .onDisappear {
-            guard !store.success else { return }
-            store.persistDraft(coordinate: store.coordinateForSubmission(location.coordinate))
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { remember() }
         }
-        .sheet(item: $activeSheet) { sheetType in
-            switch sheetType {
-            case .media:
-                let remaining = max(0, 8 - store.mediaAttachmentCount)
-                CommunityMediaPicker(
-                    maximumCount: max(1, remaining),
-                    completion: { sources in store.media.append(contentsOf: sources.prefix(remaining)) },
-                    failure: { error in store.errorMessage = PPCommunityError.userFacingErrorMessage(for: error) }
+        .onChange(of: store.success) { succeeded in
+            if succeeded { CommunityHaptics.success() }
+        }
+        .onDisappear { remember() }
+        .alert(PPAdoptLang("Saved"), isPresented: $showDraftNotice) {
+            Button(PPAdoptLang("Done"), role: .cancel) {}
+        } message: {
+            Text(PPAdoptLang(store.hasLocalFiles ? "pp.guide.report.leaveHint" : "pp.guide.report.draftSaved"))
+        }
+        .alert(PPAdoptLang("pp.guide.report.leave"), isPresented: $confirmExit) {
+            Button(PPAdoptLang("pp.guide.report.keep"), role: .cancel) {}
+            Button(PPAdoptLang("pp.guide.report.close"), role: .destructive) { close() }
+        } message: { Text(PPAdoptLang("pp.guide.report.leaveHint")) }
+        .alert(PPAdoptLang(isMissing ? "community_missing_form_title" : "community_found_form_title"),
+               isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
+            Button(PPAdoptLang("Done"), role: .cancel) { store.errorMessage = nil }
+        } message: { Text(store.errorMessage ?? "") }
+        .sheet(item: $activeSheet) { sheet in
+            sheetContent(sheet)
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
+    }
+
+    private var editor: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                PPPetGuideHeader(step: step, title: title, subtitle: hint)
+                    .accessibilityFocused($headingFocused)
+                switch step {
+                case 0: identity
+                case 1: evidence
+                case 2: placeAndTime
+                case 3: clues
+                default: review
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+        }
+        .id(step)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if showRequirement, let reason = store.requirement(at: step, coordinate: location.coordinate) {
+                    Text(reason)
+                        .font(CommunityFont.medium(16))
+                        .foregroundStyle(PPPetGuideStyle.ink)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                }
+                PPPetGuideFooter(
+                    step: step, nextTitle: nextTitle,
+                    enabled: !busy && !(step == 0 && store.loadingPets) && !(step == 2 && location.state == .requesting),
+                    back: { go(to: max(0, step - 1)) },
+                    next: advance
                 )
-            case .city:
-                CommunityCityPickerSheet(
-                    cities: store.availableCities,
-                    selectedCity: $store.selectedCityModel,
-                    onSelect: { city in store.selectCityModel(city) }
-                )
-            case .district:
-                CommunityDistrictPickerSheet(
-                    areas: store.availableAreas,
-                    selectedArea: $store.selectedAreaModel,
-                    onSelect: { area in store.selectAreaModel(area) },
-                    manualDistrict: $store.district
-                )
-            case .species:
-                CommunitySpeciesPickerSheet(
-                    kinds: store.availableKinds,
-                    selectedKind: $store.selectedKind,
-                    speciesString: $store.species,
-                    onSelect: { kind in store.selectKind(kind) }
-                )
-            case .breed:
-                CommunityBreedPickerSheet(
-                    breeds: store.availableBreeds,
-                    selectedBreed: $store.selectedBreed,
-                    breedString: $store.breed,
-                    onSelect: { breed in store.selectBreed(breed) }
-                )
+            }
+            .background(Color(UIColor.systemBackground))
+        }
+        .accessibilityIdentifier("community.report.step.\(step)")
+    }
+
+    private func go(to index: Int, editing: Bool = false) {
+        focused = nil
+        showRequirement = false
+        editingReview = editing
+        step = index
+        CommunityHaptics.selection()
+        DispatchQueue.main.async { headingFocused = true }
+    }
+
+    private func advance() {
+        guard !busy else { return }
+        focused = nil
+        if let requirement = store.requirement(at: step, coordinate: location.coordinate) {
+            showRequirement = true
+            CommunityHaptics.error()
+            UIAccessibility.post(notification: .announcement, argument: requirement)
+        } else if step < 4 {
+            go(to: editingReview ? 4 : step + 1)
+        } else if let gap = (0..<4).first(where: { store.requirement(at: $0, coordinate: location.coordinate) != nil }) {
+            go(to: gap, editing: true)
+            showRequirement = true
+        } else {
+            send()
+        }
+    }
+
+    private func send() {
+        guard !busy else { return }
+        Task {
+            let retrying = store.hasPendingSubmission
+            await store.submit(coordinate: location.coordinate)
+            if retrying && !store.hasPendingSubmission && !store.success && isMissing && store.pets.isEmpty {
+                store.loadPets()
             }
         }
     }
 
-    // MARK: - Subviews
-
-    private var apexHeader: some View {
-        HStack(alignment: .center, spacing: 12) {
-            PPSheetBackButton {
-                CommunityHaptics.light()
-                presentationMode.wrappedValue.dismiss()
-            }
-            .accessibilityLabel(PPAdoptLang("Cancel"))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Image(systemName: kind == .missing ? "exclamationmark.triangle.fill" : "shield.checkered")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(kind == .missing ? CommunityPalette.missing : CommunityPalette.found)
-                    Text(PPAdoptLang(kind == .missing ? "community_missing_form_title" : "community_found_form_title"))
-                        .font(CommunityFont.bold(12))
-                        .foregroundStyle(kind == .missing ? CommunityPalette.missing : CommunityPalette.found)
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    (kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.12),
-                    in: Capsule()
-                )
-
-                Text(PPAdoptLang(kind == .missing ? "community_report_missing" : "community_report_found"))
-                    .font(CommunityFont.bold(22, relativeTo: .title3))
-                    .foregroundStyle(Color.ppTextPrimary)
-            }
-
-            Spacer()
-        }
-        .padding(.bottom, 2)
+    private func remember() {
+        guard !store.success, !store.submitting else { return }
+        store.persistDraft(coordinate: store.coordinateForSubmission(location.coordinate))
     }
 
-    private var readinessRadarCard: some View {
-        let readiness = store.readinessPercentage(location.coordinate)
-        let tintColor = kind == .missing ? CommunityPalette.missing : CommunityPalette.found
-
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                ZStack {
-                    Circle()
-                        .stroke(tintColor.opacity(0.16), lineWidth: 4.5)
-                        .frame(width: 46, height: 46)
-                    Circle()
-                        .trim(from: 0, to: CGFloat(readiness) / 100.0)
-                        .stroke(
-                            AngularGradient(
-                                colors: [tintColor, CommunityPalette.safe],
-                                center: .center
-                            ),
-                            style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                        .frame(width: 46, height: 46)
-                        .animation(.spring(response: 0.5, dampingFraction: 0.7), value: readiness)
-
-                    Text("\(readiness)%")
-                        .font(CommunityFont.bold(12))
-                        .foregroundStyle(Color.ppTextPrimary)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(PPAdoptLang("community_match_radar_badge"))
-                            .font(CommunityFont.bold(14))
-                            .foregroundStyle(Color.ppTextPrimary)
-
-                        if readiness >= 100 {
-                            HStack(spacing: 3) {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .font(.system(size: 10))
-                                Text(PPAdoptLang("community_readiness_complete"))
-                                    .font(CommunityFont.medium(11))
-                            }
-                            .foregroundStyle(CommunityPalette.safe)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(CommunityPalette.safe.opacity(0.12), in: Capsule())
-                        }
-                    }
-
-                    if let notice = store.missingFieldNotice(location.coordinate) {
-                        Text(notice)
-                            .font(CommunityFont.regular(12))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text(PPAdoptLang("community_readiness_complete"))
-                            .font(CommunityFont.medium(12))
-                            .foregroundStyle(CommunityPalette.safe)
-                    }
-                }
-
-                Spacer()
-            }
-        }
-        .padding(14)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(tintColor.opacity(readiness >= 100 ? 0.35 : 0.18), lineWidth: 1)
-        )
+    private func requestClose() {
+        guard !busy else { return }
+        focused = nil
+        if store.hasLocalFiles { confirmExit = true } else { close() }
     }
 
-    private var evidenceStudioCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center) {
-                HStack(spacing: 8) {
-                    Image(systemName: "photo.stack.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.indigo)
-                        .frame(width: 34, height: 34)
-                        .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(PPAdoptLang("community_media_title"))
-                            .font(CommunityFont.bold(16, relativeTo: .headline))
-                            .foregroundStyle(Color.ppTextPrimary)
-                        Text(PPAdoptLang("community_media_privacy"))
-                            .font(CommunityFont.regular(11))
-                            .foregroundStyle(Color.ppTextSecondary)
-                    }
-                }
-
-                Spacer()
-
-                Text(String(format: PPAdoptLang("community_media_count"), store.mediaAttachmentCount, 8))
-                    .font(CommunityFont.bold(12))
-                    .foregroundStyle(store.mediaAttachmentCount > 0 ? CommunityPalette.safe : Color.ppTextSecondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(
-                        (store.mediaAttachmentCount > 0 ? CommunityPalette.safe : Color.ppTextSecondary).opacity(0.12),
-                        in: Capsule()
-                    )
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    // Add Media Hero Button
-                    Button {
-                        CommunityHaptics.light()
-                        activeSheet = .media
-                    } label: {
-                        VStack(spacing: 8) {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.indigo.opacity(0.12))
-                                    .frame(width: 44, height: 44)
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(Color.indigo)
-                            }
-                            Text(PPAdoptLang("community_add_media"))
-                                .font(CommunityFont.bold(12))
-                                .foregroundStyle(Color.indigo)
-                                .multilineTextAlignment(.center)
-                                .lineLimit(2)
-                        }
-                        .frame(width: 104, height: 116)
-                        .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.indigo.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-                        )
-                    }
-                    .buttonStyle(CommunityPressStyle())
-                    .disabled(store.mediaAttachmentCount >= 8)
-                    .opacity(store.mediaAttachmentCount >= 8 ? 0.45 : 1)
-
-                    // Local Media Thumbnails
-                    ForEach(Array(store.media.enumerated()), id: \.offset) { index, source in
-                        ZStack(alignment: .topTrailing) {
-                            ZStack(alignment: .bottomLeading) {
-                                if let img = source.previewImage {
-                                    Image(uiImage: img)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 104, height: 116)
-                                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                } else {
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color.black.opacity(0.85))
-                                        .frame(width: 104, height: 116)
-                                        .overlay(
-                                            Image(systemName: "play.circle.fill")
-                                                .font(.system(size: 32))
-                                                .foregroundStyle(.white)
-                                        )
-                                }
-
-                                if index == 0 {
-                                    Text(PPAdoptLang("community_media_cover_badge"))
-                                        .font(CommunityFont.bold(9))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.black.opacity(0.65), in: Capsule())
-                                        .padding(6)
-                                }
-
-                                if source.isVideo {
-                                    HStack(spacing: 3) {
-                                        Image(systemName: "video.fill")
-                                            .font(.system(size: 8))
-                                        Text(PPAdoptLang("community_media_video_badge"))
-                                            .font(CommunityFont.bold(9))
-                                    }
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 2)
-                                    .background(Color.black.opacity(0.65), in: Capsule())
-                                    .padding(6)
-                                }
-                            }
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(Color.ppBorder.opacity(0.8), lineWidth: 0.8)
-                            )
-
-                            // Remove Button
-                            Button {
-                                CommunityHaptics.medium()
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
-                                    store.removeMedia(at: index)
-                                }
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 20))
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, Color.red)
-                                    .shadow(color: Color.black.opacity(0.25), radius: 2)
-                            }
-                            .offset(x: 5, y: -5)
-                        }
-                    }
-                }
-                .padding(.vertical, 6)
-                .padding(.horizontal, 2)
-            }
-
-            HStack(alignment: .center, spacing: 6) {
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(CommunityPalette.safe)
-                Text(PPAdoptLang("community_media_safe_inspection"))
-                    .font(CommunityFont.regular(11))
-                    .foregroundStyle(Color.ppTextSecondary)
-            }
-        }
-        .padding(18)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8))
+    private func close() {
+        if let onCancel { onCancel() } else { presentationMode.wrappedValue.dismiss() }
     }
 
-    private var petSelectorHeader: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle((kind == .missing ? CommunityPalette.missing : CommunityPalette.found))
-                .frame(width: 34, height: 34)
-                .background((kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(PPAdoptLang("community_select_pet"))
-                    .font(CommunityFont.bold(16, relativeTo: .headline))
-                    .foregroundStyle(Color.ppTextPrimary)
-                Text(PPAdoptLang("community_select_pet_message"))
-                    .font(CommunityFont.regular(11))
-                    .foregroundStyle(Color.ppTextSecondary)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func petProfileChip(for pet: PPPetProfile, isSelected: Bool) -> some View {
-        let bgFill: Color = isSelected ? (kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.1) : Color.ppSecondarySurface
-        let borderColor: Color = isSelected ? (kind == .missing ? CommunityPalette.missing : CommunityPalette.found) : Color.clear
-
-        Button {
-            CommunityHaptics.selection()
-            store.selectPetProfile(pet)
-        } label: {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill((kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.12))
-                        .frame(width: 36, height: 36)
-                    Image(systemName: "pawprint.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle((kind == .missing ? CommunityPalette.missing : CommunityPalette.found))
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(pet.name)
-                        .font(CommunityFont.bold(14))
-                        .foregroundStyle(Color.ppTextPrimary)
-                    if let breed = pet.breed, !breed.isEmpty {
-                        Text(breed)
-                            .font(CommunityFont.regular(11))
-                            .foregroundStyle(Color.ppTextSecondary)
-                    }
-                }
-
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle((kind == .missing ? CommunityPalette.missing : CommunityPalette.found))
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                bgFill,
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+    @ViewBuilder private func sheetContent(_ sheet: CommunityFormSheetType) -> some View {
+        switch sheet {
+        case .media:
+            let target = replacement
+            CommunityMediaPicker(
+                maximumCount: target == nil ? max(1, 8 - store.attachments.count) : 1,
+                completion: { sources in
+                    Task { await store.importMedia(sources, replacing: target) }
+                },
+                failure: { error in
+                    store.preparingMedia = false
+                    store.errorMessage = PPCommunityError.userFacingErrorMessage(for: error)
+                },
+                preparing: { store.preparingMedia = true }
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(borderColor, lineWidth: 1.5)
+        case .city:
+            CommunityCityPickerSheet(cities: store.availableCities, selectedCity: $store.selectedCityModel) { city in
+                if city.localizedName != store.city { store.selectCityModel(city) }
+            }
+        case .district:
+            CommunityDistrictPickerSheet(areas: store.availableAreas, selectedArea: $store.selectedAreaModel,
+                                         onSelect: { store.selectAreaModel($0) }, manualDistrict: $store.district)
+        case .species:
+            CommunitySpeciesPickerSheet(
+                kinds: store.availableKinds,
+                selectedKind: $store.selectedKind,
+                speciesString: $store.species,
+                onSelect: { store.selectKind($0) },
+                onManualSpecies: { custom in
+                    store.selectKind(nil)
+                    store.species = custom
+                }
             )
+        case .breed:
+            CommunityBreedPickerSheet(breeds: store.availableBreeds, selectedBreed: $store.selectedBreed,
+                                      breedString: $store.breed, onSelect: { store.selectBreed($0) })
+        }
+    }
+
+    private func heading(_ key: String) -> some View {
+        Text(PPAdoptLang(key))
+            .font(CommunityFont.bold(18, relativeTo: .headline))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func note(_ key: String) -> some View {
+        Text(PPAdoptLang(key))
+            .font(CommunityFont.regular(16, relativeTo: .subheadline))
+            .foregroundStyle(Color.ppTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func link(_ key: String, value: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(PPAdoptLang(key)).font(CommunityFont.medium(16)).foregroundStyle(Color.ppTextSecondary)
+                    Text(value.isEmpty ? PPAdoptLang("pp.guide.report.select") : value)
+                        .font(CommunityFont.bold(19))
+                        .foregroundStyle(value.isEmpty ? PPPetGuideStyle.ink : Color.ppTextPrimary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .padding(14)
+            .background(Color(UIColor.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(CommunityPressStyle())
     }
 
-    private var petSelectorCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            petSelectorHeader
+    private func option(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if selected {
+                    Image(systemName: "checkmark").font(.footnote.bold()).accessibilityHidden(true)
+                }
+                Text(title)
+                    .font(CommunityFont.bold(16, relativeTo: .subheadline))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(selected ? PPPetGuideStyle.ink : Color.ppTextPrimary)
+            .padding(8)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(selected ? PPPetGuideStyle.ink.opacity(0.07) : Color(UIColor.secondarySystemBackground),
+                        in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? PPPetGuideStyle.ink : Color.clear))
+        }
+        .buttonStyle(CommunityPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 
-            if store.loadingPets {
-                ProgressView()
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 10)
+    private var choiceColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: dynamicTypeSize >= .xxLarge ? 1 : 3)
+    }
+
+    private var custodyOptions: [(id: String, key: String)] {
+        [("with_reporter", "pp.guide.report.withMe"), ("safe_location", "pp.guide.report.safe"), ("unknown", "pp.guide.report.observed")]
+    }
+
+    @ViewBuilder private var identity: some View {
+        if isMissing {
+            if store.loadingPets || !started {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical)
             } else if store.pets.isEmpty {
-                Text(PPAdoptLang("community_no_pet_profiles"))
-                    .font(CommunityFont.regular(14))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .padding(.vertical, 8)
+                heading("community_no_pet_profiles")
+                note("pp.guide.report.chooseProfile")
+                Button(PPAdoptLang("Retry")) { store.loadPets() }
+                    .font(CommunityFont.bold(18)).frame(minHeight: 44)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(store.pets, id: \.petID) { pet in
-                            let isSelected = store.selectedPetID == pet.petID
-                            petProfileChip(for: pet, isSelected: isSelected)
-                        }
+                LazyVStack(spacing: 12) {
+                    ForEach(store.pets, id: \.petID) { pet in
+                        petRow(pet)
                     }
-                    .padding(.vertical, 4)
                 }
             }
+        } else {
+            LazyVGrid(columns: choiceColumns, spacing: 8) {
+                ForEach(custodyOptions, id: \.id) { status in
+                    option(PPAdoptLang(status.key), selected: status.id == store.custodyStatus) {
+                        store.custodyStatus = status.id
+                    }
+                }
+            }
+            link("community_species", value: store.species) {
+                store.refreshKinds()
+                activeSheet = .species
+            }
         }
-        .padding(18)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8))
     }
 
-    private var petDnaCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.purple)
-                    .frame(width: 34, height: 34)
-                    .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(PPAdoptLang("community_appearance_title"))
-                        .font(CommunityFont.bold(16, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                    Text(PPAdoptLang("community_appearance_message"))
-                        .font(CommunityFont.regular(11))
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-            }
-
-            if kind == .found {
-                // Species Quick Selector
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(PPAdoptLang("community_species"))
-                            .font(CommunityFont.bold(13))
-                            .foregroundStyle(Color.ppTextPrimary)
-                        Spacer()
-                        Button {
-                            CommunityHaptics.light()
-                            activeSheet = .species
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(PPAdoptLang("community_species_other"))
-                                    .font(CommunityFont.medium(12))
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
-                            }
-                            .foregroundStyle(CommunityPalette.found)
-                        }
-                    }
-
-                    let quickSpecies: [CommunitySpeciesQuickOption] = [
-                        CommunitySpeciesQuickOption(id: "cat", symbol: "cat.fill", nameAr: "قطط", nameEn: "Cats"),
-                        CommunitySpeciesQuickOption(id: "dog", symbol: "dog.fill", nameAr: "كلاب", nameEn: "Dogs"),
-                        CommunitySpeciesQuickOption(id: "bird", symbol: "bird.fill", nameAr: "طيور", nameEn: "Birds"),
-                        CommunitySpeciesQuickOption(id: "rabbit", symbol: "hare.fill", nameAr: "أرانب", nameEn: "Rabbits"),
-                        CommunitySpeciesQuickOption(id: "other", symbol: "sparkles", nameAr: "أخرى", nameEn: "Other")
-                    ]
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(quickSpecies) { opt in
-                                let isSelected = isSpeciesQuickOptionSelected(opt, all: quickSpecies)
-                                Button {
-                                    CommunityHaptics.selection()
-                                    if opt.id == "other" {
-                                        activeSheet = .species
-                                    } else {
-                                        store.species = Language.isRTL() ? opt.nameAr : opt.nameEn
-                                        store.selectedKind = store.availableKinds.first(where: {
-                                            $0.localizedName.contains(opt.nameAr) || $0.localizedName.contains(opt.nameEn)
-                                        })
-                                        store.selectedBreed = nil
-                                        store.breed = ""
-                                    }
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: opt.symbol)
-                                            .font(.system(size: 13, weight: .semibold))
-                                        Text(opt.localizedName)
-                                            .font(CommunityFont.bold(13))
-                                    }
-                                    .foregroundStyle(isSelected ? .white : Color.ppTextPrimary)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 9)
-                                    .background(
-                                        isSelected ? CommunityPalette.found : Color.ppSecondarySurface,
-                                        in: Capsule()
-                                    )
-                                    .overlay(
-                                        Capsule().stroke(isSelected ? Color.clear : Color.ppBorder.opacity(0.6), lineWidth: 0.8)
-                                    )
-                                }
-                                .buttonStyle(CommunityPressStyle())
-                            }
-                        }
-                        .padding(.vertical, 2)
+    private func petRow(_ pet: PPPetProfile) -> some View {
+        let chosen = pet.petID == store.selectedPetID
+        return Button {
+            CommunityHaptics.selection()
+            store.selectPetProfile(pet)
+        } label: {
+            HStack(spacing: 14) {
+                CommunityRemoteMedia(url: URL(string: pet.imageURL ?? ""))
+                    .frame(width: 54, height: 54).clipShape(Circle()).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pet.name).font(CommunityFont.bold(19))
+                    if let breed = pet.breed, !breed.isEmpty {
+                        Text(breed).font(CommunityFont.regular(16)).foregroundStyle(Color.ppTextSecondary)
                     }
                 }
-
-                // Breed Selector Card
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(PPAdoptLang("Breed"))
-                        .font(CommunityFont.bold(13))
-                        .foregroundStyle(Color.ppTextPrimary)
-
-                    Button {
-                        CommunityHaptics.light()
-                        activeSheet = .breed
-                    } label: {
-                        HStack {
-                            Text(store.breed.isEmpty ? PPAdoptLang("Breed") : store.breed)
-                                .font(CommunityFont.medium(14))
-                                .foregroundStyle(store.breed.isEmpty ? Color.ppTextSecondary : Color.ppTextPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.ppTextSecondary)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 44)
-                        .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                    }
-                    .buttonStyle(CommunityPressStyle())
-                }
+                .multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(chosen ? PPPetGuideStyle.ink : Color.ppTextSecondary)
+                    .accessibilityHidden(true)
             }
-
-            // Gender Twin Cards
-            VStack(alignment: .leading, spacing: 6) {
-                Text(PPAdoptLang("Gender"))
-                    .font(CommunityFont.bold(13))
-                    .foregroundStyle(Color.ppTextPrimary)
-
-                HStack(spacing: 8) {
-                    let genders = [
-                        (id: "male", nameKey: "community_gender_male", symbol: "figure.stand", tint: Color.blue),
-                        (id: "female", nameKey: "community_gender_female", symbol: "figure.stand.dress", tint: Color.pink),
-                        (id: "unknown", nameKey: "community_gender_unknown", symbol: "questionmark", tint: Color.gray)
-                    ]
-
-                    ForEach(genders, id: \.id) { g in
-                        let isSelected = store.sex.lowercased() == g.id || store.sex == PPAdoptLang(g.nameKey)
-                        Button {
-                            CommunityHaptics.selection()
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                                store.sex = PPAdoptLang(g.nameKey)
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: g.symbol)
-                                    .font(.system(size: 13, weight: .bold))
-                                Text(PPAdoptLang(g.nameKey))
-                                    .font(CommunityFont.bold(13))
-                            }
-                            .foregroundStyle(isSelected ? .white : Color.ppTextPrimary)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(
-                                isSelected ? g.tint : Color.ppSecondarySurface,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(isSelected ? Color.clear : Color.ppBorder.opacity(0.5), lineWidth: 0.8)
-                            )
-                        }
-                        .buttonStyle(CommunityPressStyle())
-                    }
-                }
-            }
-
-            // Size 3-Tier Pill
-            VStack(alignment: .leading, spacing: 6) {
-                Text(PPAdoptLang("community_size"))
-                    .font(CommunityFont.bold(13))
-                    .foregroundStyle(Color.ppTextPrimary)
-
-                HStack(spacing: 8) {
-                    let sizes = [
-                        (id: "small", nameKey: "community_size_small"),
-                        (id: "medium", nameKey: "community_size_medium"),
-                        (id: "large", nameKey: "community_size_large")
-                    ]
-
-                    ForEach(sizes, id: \.id) { s in
-                        let isSelected = store.size.lowercased() == s.id || store.size == PPAdoptLang(s.nameKey)
-                        Button {
-                            CommunityHaptics.selection()
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                                store.size = PPAdoptLang(s.nameKey)
-                            }
-                        } label: {
-                            Text(PPAdoptLang(s.nameKey))
-                                .font(CommunityFont.bold(13))
-                                .foregroundStyle(isSelected ? .white : Color.ppTextPrimary)
-                                .frame(maxWidth: .infinity, minHeight: 38)
-                                .background(
-                                    isSelected ? CommunityPalette.found : Color.ppSecondarySurface,
-                                    in: Capsule()
-                                )
-                                .overlay(
-                                    Capsule().stroke(isSelected ? Color.clear : Color.ppBorder.opacity(0.5), lineWidth: 0.8)
-                                )
-                        }
-                        .buttonStyle(CommunityPressStyle())
-                    }
-                }
-            }
-
-            // Visual Color Swatches
-            VStack(alignment: .leading, spacing: 8) {
-                Text(PPAdoptLang("community_colors"))
-                    .font(CommunityFont.bold(13))
-                    .foregroundStyle(Color.ppTextPrimary)
-
-                let colorOptions: [CommunityColorOption] = [
-                    CommunityColorOption(id: "white", nameAr: "أبيض", nameEn: "White", color: Color.white, isLight: true),
-                    CommunityColorOption(id: "black", nameAr: "أسود", nameEn: "Black", color: Color(white: 0.15), isLight: false),
-                    CommunityColorOption(id: "brown", nameAr: "بني", nameEn: "Brown", color: Color(red: 0.52, green: 0.32, blue: 0.18), isLight: false),
-                    CommunityColorOption(id: "beige", nameAr: "بيج / ذهبي", nameEn: "Beige / Gold", color: Color(red: 0.91, green: 0.78, blue: 0.62), isLight: true),
-                    CommunityColorOption(id: "gray", nameAr: "رمادي", nameEn: "Gray", color: Color.gray, isLight: false),
-                    CommunityColorOption(id: "orange", nameAr: "مشمشي / برتقالي", nameEn: "Ginger / Orange", color: Color.orange, isLight: false),
-                    CommunityColorOption(id: "pattern", nameAr: "مرقش / تايجر", nameEn: "Patterned / Tabby", color: Color.purple, isLight: false)
-                ]
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(colorOptions) { opt in
-                            let name = opt.localizedName
-                            let isSelected = store.selectedColors.contains(name) || store.selectedColors.contains(opt.nameAr) || store.selectedColors.contains(opt.nameEn)
-                            Button {
-                                CommunityHaptics.selection()
-                                store.toggleColor(name)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Circle()
-                                        .fill(opt.color)
-                                        .frame(width: 14, height: 14)
-                                        .overlay(Circle().stroke(Color.gray.opacity(0.4), lineWidth: 0.8))
-                                    Text(name)
-                                        .font(CommunityFont.medium(12))
-                                        .foregroundStyle(isSelected ? .white : Color.ppTextPrimary)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    isSelected ? CommunityPalette.found : Color.ppSecondarySurface,
-                                    in: Capsule()
-                                )
-                                .overlay(
-                                    Capsule().stroke(isSelected ? Color.clear : Color.ppBorder.opacity(0.6), lineWidth: 0.8)
-                                )
-                            }
-                            .buttonStyle(CommunityPressStyle())
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-
-                // Custom Color Tag Field
-                TextField(PPAdoptLang("community_colors"), text: $store.colors)
-                    .font(CommunityFont.regular(13))
-                    .padding(.horizontal, 12)
-                    .frame(height: 38)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            }
-
-            // Distinctive Marks
-            VStack(alignment: .leading, spacing: 6) {
-                Text(PPAdoptLang("community_marks"))
-                    .font(CommunityFont.bold(13))
-                    .foregroundStyle(Color.ppTextPrimary)
-                TextField(PPAdoptLang("community_marks"), text: $store.distinctiveMarks)
-                    .font(CommunityFont.regular(14))
-                    .padding(.horizontal, 12)
-                    .frame(height: 44)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            }
+            .padding(14)
+            .background(chosen ? PPPetGuideStyle.ink.opacity(0.06) : Color(UIColor.secondarySystemBackground),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(chosen ? PPPetGuideStyle.ink : Color.clear))
         }
-        .padding(18)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8))
+        .buttonStyle(CommunityPressStyle())
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
-    private func isSpeciesQuickOptionSelected(_ opt: CommunitySpeciesQuickOption, all: [CommunitySpeciesQuickOption]) -> Bool {
-        if store.species == opt.nameAr || store.species == opt.nameEn {
-            return true
+    @ViewBuilder private var evidence: some View {
+        PPPetGuideGallery(
+            count: store.attachments.count,
+            limit: 8,
+            allowsVideo: true,
+            add: {
+                guard store.attachments.count < 8 else { return }
+                replacement = nil
+                activeSheet = .media
+            },
+            move: { store.moveMedia(from: $0, to: $1) },
+            remove: { store.removeMedia(at: $0) },
+            replace: { index in
+                guard store.attachments.indices.contains(index) else { return }
+                replacement = store.attachments[index].id
+                activeSheet = .media
+            },
+            undo: store.canUndoRemoval ? { store.undoRemoval() } : nil,
+            itemDescription: { index in
+                guard store.attachments.indices.contains(index) else { return nil }
+                let item = store.attachments[index]
+                if item.isVideo { return PPAdoptLang("pp.guide.sale.video") }
+                return item.thumbnail == nil ? PPAdoptLang("pp.guide.sale.unavailable") : nil
+            }
+        ) { index in
+            if store.attachments.indices.contains(index) {
+                let item = store.attachments[index]
+                thumbnail(item).id(item.id)
+            }
         }
-        if opt.id == "other" && !store.species.isEmpty {
-            let isKnownStandard = all.prefix(4).contains(where: {
-                store.species == $0.nameAr || store.species == $0.nameEn
-            })
-            return !isKnownStandard
+        if store.attachments.contains(where: { $0.assetID != nil && $0.thumbnail == nil }) {
+            note("pp.guide.report.restored")
+        } else {
+            note("community_media_privacy")
         }
-        return false
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                heading("community_details_title")
+                if focused == "details" {
+                    Spacer()
+                    Button(PPAdoptLang("Done")) { focused = nil }
+                        .font(CommunityFont.bold(17)).frame(minHeight: 44)
+                }
+            }
+            note("pp.guide.report.storyHint")
+            TextEditor(text: $store.descriptionText)
+                .focused($focused, equals: "details")
+                .font(CommunityFont.regular(18))
+                .frame(minHeight: 132)
+                .padding(8)
+                .overlay(RoundedRectangle(cornerRadius: 15).stroke(Color(UIColor.separator)))
+                .accessibilityLabel(PPAdoptLang("community_details_title"))
+        }
     }
 
-    private var custodyDossierCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "house.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(CommunityPalette.found)
-                    .frame(width: 34, height: 34)
-                    .background(CommunityPalette.found.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(PPAdoptLang("community_custody"))
-                        .font(CommunityFont.bold(16, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                    Text(PPAdoptLang("community_details_message"))
-                        .font(CommunityFont.regular(11))
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
+    @ViewBuilder private func thumbnail(_ item: CommunityReportAttachment) -> some View {
+        if let image = item.thumbnail {
+            Image(uiImage: image).resizable().scaledToFill()
+        } else {
+            ZStack {
+                Color(UIColor.secondarySystemBackground)
+                Image(systemName: item.isVideo ? "play.circle.fill" : "checkmark.icloud.fill")
+                    .font(.title)
+                    .foregroundStyle(PPPetGuideStyle.ink)
             }
-
-            VStack(spacing: 10) {
-                let custodyOptions: [CommunityCustodyOption] = [
-                    CommunityCustodyOption(
-                        id: "with_reporter",
-                        symbol: "house.fill",
-                        tint: CommunityPalette.safe,
-                        titleKey: "community_custody_with_me",
-                        descKey: "community_custody_with_me_desc"
-                    ),
-                    CommunityCustodyOption(
-                        id: "safe_location",
-                        symbol: "cross.case.fill",
-                        tint: Color.blue,
-                        titleKey: "community_custody_safe_place",
-                        descKey: "community_custody_safe_place_desc"
-                    ),
-                    CommunityCustodyOption(
-                        id: "unknown",
-                        symbol: "eye.fill",
-                        tint: Color.orange,
-                        titleKey: "community_custody_unknown",
-                        descKey: "community_custody_unknown_desc"
-                    )
-                ]
-
-                ForEach(custodyOptions) { option in
-                    let isSelected = store.custodyStatus == option.id
-                    Button {
-                        CommunityHaptics.selection()
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
-                            store.custodyStatus = option.id
-                        }
-                    } label: {
-                        HStack(alignment: .center, spacing: 12) {
-                            ZStack {
-                                Circle()
-                                    .fill(option.tint.opacity(isSelected ? 0.2 : 0.1))
-                                    .frame(width: 40, height: 40)
-                                Image(systemName: option.symbol)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundStyle(option.tint)
-                            }
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(PPAdoptLang(option.titleKey))
-                                    .font(CommunityFont.bold(14))
-                                    .foregroundStyle(isSelected ? Color.ppTextPrimary : Color.ppTextSecondary)
-                                Text(PPAdoptLang(option.descKey))
-                                    .font(CommunityFont.regular(11))
-                                    .foregroundStyle(Color.ppTextSecondary.opacity(0.85))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-
-                            Spacer()
-
-                            ZStack {
-                                Circle()
-                                    .stroke(isSelected ? option.tint : Color.ppBorder, lineWidth: 1.5)
-                                    .frame(width: 22, height: 22)
-                                if isSelected {
-                                    Circle()
-                                        .fill(option.tint)
-                                        .frame(width: 14, height: 14)
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 8, weight: .bold))
-                                        .foregroundStyle(.white)
-                                }
-                            }
-                        }
-                        .padding(14)
-                        .background(
-                            isSelected ? option.tint.opacity(0.06) : Color.ppSecondarySurface,
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(isSelected ? option.tint.opacity(0.6) : Color.clear, lineWidth: 1.2)
-                        )
-                    }
-                    .buttonStyle(CommunityPressStyle())
-                }
-            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(PPAdoptLang(item.isVideo ? "community_media_video_badge" : "pp.guide.report.uploaded"))
         }
-        .padding(18)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8))
     }
 
-    private var geospatialRadarCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "location.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(CommunityPalette.missing)
-                    .frame(width: 34, height: 34)
-                    .background(CommunityPalette.missing.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(PPAdoptLang("community_location_title"))
-                        .font(CommunityFont.bold(16, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                    Text(PPAdoptLang("community_location_privacy"))
-                        .font(CommunityFont.regular(11))
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-            }
-
-            // Interactive City & District Chips
-            HStack(spacing: 10) {
-                // City Button
-                Button {
-                    CommunityHaptics.light()
+    @ViewBuilder private var placeAndTime: some View {
+        PPPetDateField(title: PPAdoptLang(isMissing ? "community_lost_at" : "community_found_at"),
+                       selection: $store.eventDate, maximum: Date(), includesTime: true)
+        VStack(spacing: 12) {
+            link("City", value: store.city) {
+                store.refreshCities()
+                if store.availableCities.isEmpty {
+                    CitiesManager.shared().loadData()
+                    store.errorMessage = PPAdoptLang("pp.guide.report.cityEmpty")
+                } else {
                     activeSheet = .city
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(PPAdoptLang("City"))
-                            .font(CommunityFont.medium(11))
-                            .foregroundStyle(Color.ppTextSecondary)
-                        HStack {
-                            Text(store.city.isEmpty ? PPAdoptLang("community_location_select_city") : store.city)
-                                .font(CommunityFont.bold(14))
-                                .foregroundStyle(store.city.isEmpty ? Color.ppTextSecondary : Color.ppTextPrimary)
-                                .lineLimit(1)
-                            Spacer()
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color.ppTextSecondary)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(store.city.isEmpty ? Color.clear : CommunityPalette.found.opacity(0.4), lineWidth: 1)
-                    )
                 }
-                .buttonStyle(CommunityPressStyle())
-
-                // District Button
-                Button {
-                    CommunityHaptics.light()
-                    activeSheet = .district
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(PPAdoptLang("community_district"))
-                            .font(CommunityFont.medium(11))
-                            .foregroundStyle(Color.ppTextSecondary)
-                        HStack {
-                            Text(store.district.isEmpty ? PPAdoptLang("community_location_select_district") : store.district)
-                                .font(CommunityFont.bold(14))
-                                .foregroundStyle(store.district.isEmpty ? Color.ppTextSecondary : Color.ppTextPrimary)
-                                .lineLimit(1)
-                            Spacer()
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color.ppTextSecondary)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(store.district.isEmpty ? Color.clear : CommunityPalette.found.opacity(0.4), lineWidth: 1)
-                    )
+            }
+            link("community_district", value: store.district) { activeSheet = .district }
+        }
+        VStack(alignment: .leading, spacing: 9) {
+            heading("community_location_title")
+            note("pp.guide.report.locationInstruction")
+            if location.state == .ready { note("community_location_ready") }
+            if location.state == .failed { note("community_location_failed") }
+            if location.state == .denied {
+                note("community_location_denied")
+                Button(PPAdoptLang("pp.guide.report.locationSettings")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
-                .buttonStyle(CommunityPressStyle())
+                .frame(minHeight: 44)
             }
-
-            // Manual District Text Field Fallback
-            VStack(alignment: .leading, spacing: 4) {
-                Text(PPAdoptLang("community_location_manual_hint"))
-                    .font(CommunityFont.regular(11))
-                    .foregroundStyle(Color.ppTextSecondary)
-                TextField(PPAdoptLang("community_district"), text: $store.district)
-                    .font(CommunityFont.regular(14))
-                    .padding(.horizontal, 12)
-                    .frame(height: 42)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-
-            // Live GPS Beacon
             Button {
-                CommunityHaptics.medium()
                 location.request()
             } label: {
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .fill((location.coordinate != nil ? CommunityPalette.safe : CommunityPalette.missing).opacity(0.15))
-                            .frame(width: 32, height: 32)
-                        Circle()
-                            .fill(location.coordinate != nil ? CommunityPalette.safe : CommunityPalette.missing)
-                            .frame(width: 10, height: 10)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(locationTitle)
-                            .font(CommunityFont.bold(14))
-                            .foregroundStyle(location.coordinate != nil ? CommunityPalette.safe : CommunityPalette.missing)
-                        if location.coordinate != nil {
-                            Text(PPAdoptLang("community_location_pulse_ready"))
-                                .font(CommunityFont.regular(11))
-                                .foregroundStyle(Color.ppTextSecondary)
-                        }
-                    }
-
-                    Spacer()
-
-                    Image(systemName: location.coordinate != nil ? "checkmark.circle.fill" : "location.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(location.coordinate != nil ? CommunityPalette.safe : CommunityPalette.missing)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .background(
-                    (location.coordinate != nil ? CommunityPalette.safe : CommunityPalette.missing).opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke((location.coordinate != nil ? CommunityPalette.safe : CommunityPalette.missing).opacity(0.3), lineWidth: 1)
-                )
-            }
-            .buttonStyle(CommunityPressStyle())
-
-            // Coarse Notice
-            Label(PPAdoptLang("community_location_coarse_notice"), systemImage: "shield.lefthalf.filled")
-                .font(CommunityFont.regular(11))
-                .foregroundStyle(Color.ppTextSecondary)
-        }
-        .padding(18)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8))
-    }
-
-    private var locationTitle: String {
-        switch location.state {
-        case .idle: return PPAdoptLang("community_use_current_location")
-        case .requesting: return PPAdoptLang("community_location_requesting")
-        case .ready: return PPAdoptLang("community_location_ready")
-        case .denied: return PPAdoptLang("community_location_denied")
-        case .failed: return PPAdoptLang("community_location_failed")
-        }
-    }
-
-    private var timelineStoryCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "calendar.badge.clock")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.blue)
-                    .frame(width: 34, height: 34)
-                    .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(PPAdoptLang("community_details_title"))
-                        .font(CommunityFont.bold(16, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                    Text(PPAdoptLang("community_details_message"))
-                        .font(CommunityFont.regular(11))
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-            }
-
-            // Date & Time Picker
-            PPPetDateField(title: PPAdoptLang(kind == .missing ? "community_lost_at" : "community_found_at"), selection: $store.eventDate, maximum: Date(), includesTime: true)
-            .font(CommunityFont.medium(14))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            // Guided Story Text Area
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .topLeading) {
-                    if store.descriptionText.isEmpty {
-                        Text(PPAdoptLang(kind == .missing ? "community_story_placeholder_missing" : "community_story_placeholder_found"))
-                            .font(CommunityFont.regular(14))
-                            .foregroundStyle(Color.ppTextSecondary.opacity(0.75))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 12)
-                            .allowsHitTesting(false)
-                    }
-                    TextEditor(text: $store.descriptionText)
-                        .font(CommunityFont.regular(14))
-                        .frame(minHeight: 110)
-                        .padding(8)
-                        .background(Color.clear)
-                }
-                .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(store.descriptionText.isEmpty ? Color.clear : CommunityPalette.found.opacity(0.3), lineWidth: 1)
-                )
-
-                HStack {
-                    Spacer()
-                    Text("\(store.descriptionText.count) حرف")
-                        .font(CommunityFont.regular(11))
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-            }
-
-            if kind == .missing {
-                CommunityField(title: PPAdoptLang("community_wearing"), text: $store.wearing)
-
-                Toggle(isOn: $store.rewardOffered) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "sparkles")
-                            .foregroundStyle(Color.orange)
-                        Text(PPAdoptLang("community_reward"))
-                            .font(CommunityFont.medium(14))
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-        }
-        .padding(18)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8))
-    }
-
-    private var identificationVaultCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(CommunityPalette.safe)
-                    .frame(width: 34, height: 34)
-                    .background(CommunityPalette.safe.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(PPAdoptLang("community_ident_vault_title"))
-                        .font(CommunityFont.bold(16, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                    Text(PPAdoptLang("community_identification_privacy"))
-                        .font(CommunityFont.regular(11))
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-            }
-
-            if kind == .missing {
-                Toggle(PPAdoptLang("community_microchipped"), isOn: $store.microchipped)
-                    .font(CommunityFont.medium(14))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-
-            if kind == .found || store.microchipped {
-                CommunityField(title: PPAdoptLang("community_microchip_optional"), text: $store.microchipID)
-            }
-
-            CommunityField(title: PPAdoptLang("community_ring_tag_optional"), text: $store.ringTag)
-
-            Label(PPAdoptLang("community_ident_vault_note"), systemImage: "key.fill")
-                .font(CommunityFont.regular(11))
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(18)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8))
-    }
-
-    private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.red)
-            Text(message)
-                .font(CommunityFont.medium(13))
-                .foregroundStyle(Color.red)
-            Spacer()
-        }
-        .padding(14)
-        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var floatingActionDock: some View {
-        VStack(spacing: 8) {
-            if let notice = store.missingFieldNotice(location.coordinate) {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.circle")
-                        .font(.system(size: 12, weight: .medium))
-                    Text(notice)
-                        .font(CommunityFont.medium(12))
-                }
-                .foregroundStyle(Color.ppTextSecondary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(Color.ppSurface.opacity(0.92), in: Capsule())
-                .shadow(color: Color.black.opacity(0.06), radius: 4, y: 2)
-            }
-
-            Button {
-                CommunityHaptics.success()
-                Task { await store.submit(coordinate: location.coordinate) }
-            } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "paperplane.fill")
-                        .font(.system(size: 16, weight: .bold))
-                    Text(PPAdoptLang("community_submit_instant_match"))
-                        .font(CommunityFont.bold(17, relativeTo: .headline))
+                    if location.state == .requesting {
+                        ProgressView()
+                        Text(PPAdoptLang("community_location_requesting"))
+                    } else {
+                        Label(PPAdoptLang(location.coordinate == nil ? "community_use_current_location" : "pp.guide.report.locationAgain"),
+                              systemImage: "location")
+                    }
                 }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .background(
-                    LinearGradient(
-                        colors: kind == .missing
-                            ? [Color.orange, Color.red.opacity(0.85)]
-                            : [CommunityPalette.found, CommunityPalette.safe],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ),
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                )
-                .shadow(
-                    color: (kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.35),
-                    radius: 12,
-                    y: 5
-                )
+                .font(CommunityFont.bold(18))
+                .foregroundStyle(PPPetGuideStyle.ink)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(PPPetGuideStyle.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(CommunityPressStyle())
-            .disabled(!store.canSubmit || !store.submissionLocationIsAvailable(location.coordinate) || store.submitting)
-            .opacity((!store.canSubmit || !store.submissionLocationIsAvailable(location.coordinate) || store.submitting) ? 0.45 : 1.0)
-            .accessibilityHint(PPAdoptLang("community_submit_review_hint"))
+            .disabled(location.state == .requesting)
+            note("community_location_privacy")
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 16)
-        .background(.ultraThinMaterial)
-        .overlay(
-            VStack {
-                Divider()
-                Spacer()
+    }
+
+    private func choiceGroup(_ title: String, keys: [String], value: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading(title)
+            LazyVGrid(columns: choiceColumns, spacing: 8) {
+                ForEach(keys, id: \.self) { key in
+                    let name = PPAdoptLang(key)
+                    let selected = value.wrappedValue == name || key.hasSuffix("_" + value.wrappedValue.lowercased())
+                    option(name, selected: selected) {
+                        value.wrappedValue = selected ? "" : name
+                    }
+                }
             }
-        )
+        }
+    }
+
+    private var colorFields: some View {
+        let keys = ["community_color_white", "community_color_black", "community_color_brown", "community_color_beige",
+                    "community_color_gray", "community_color_orange", "community_color_pattern"]
+        return VStack(alignment: .leading, spacing: 8) {
+            heading("community_colors")
+            LazyVGrid(columns: dynamicTypeSize >= .xxLarge ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 118))], spacing: 8) {
+                ForEach(keys, id: \.self) { key in
+                    let name = PPAdoptLang(key)
+                    option(name, selected: store.colorValues.contains(name)) { store.toggleColor(name) }
+                }
+            }
+            entry("pp.guide.report.colorsOther", text: $store.colors)
+        }
+    }
+
+    private func entry(_ key: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(PPAdoptLang(key)).font(CommunityFont.medium(16)).foregroundStyle(Color.ppTextSecondary)
+            TextField(PPAdoptLang(key), text: text)
+                .focused($focused, equals: key)
+                .font(CommunityFont.regular(18))
+                .accessibilityLabel(PPAdoptLang(key))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(minHeight: 50)
+                .background(Color(UIColor.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+                .submitLabel(.done)
+        }
+    }
+
+    @ViewBuilder private var clues: some View {
+        if !isMissing {
+            link("Breed", value: store.breed) { activeSheet = .breed }
+        }
+        choiceGroup("Gender", keys: ["community_gender_male", "community_gender_female", "community_gender_unknown"], value: $store.sex)
+        choiceGroup("community_size", keys: ["community_size_small", "community_size_medium", "community_size_large"], value: $store.size)
+        colorFields
+        entry("community_marks", text: $store.distinctiveMarks)
+        if isMissing {
+            entry("community_wearing", text: $store.wearing)
+            Toggle(PPAdoptLang("community_reward"), isOn: $store.rewardOffered)
+                .font(CommunityFont.medium(18)).frame(minHeight: 44)
+        }
+        Divider()
+        VStack(alignment: .leading, spacing: 12) {
+            heading("community_identification_title")
+            note("community_identification_not_public")
+            if isMissing {
+                Toggle(PPAdoptLang("community_microchipped"), isOn: $store.microchipped)
+                    .font(CommunityFont.medium(18)).frame(minHeight: 44)
+                    .onChange(of: store.microchipped) { active in if !active { store.microchipID = "" } }
+            }
+            if !isMissing || store.microchipped {
+                entry("community_microchip_optional", text: $store.microchipID)
+            }
+            entry("community_ring_tag_optional", text: $store.ringTag)
+        }
+    }
+
+    private var identitySummary: String {
+        if isMissing { return store.selectedPet?.name ?? PPAdoptLang("community_select_pet") }
+        let status = custodyOptions.first { store.custodyStatus == $0.id }
+        return [store.species, status.map { PPAdoptLang($0.key) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var cluesSummary: String {
+        var labels = [store.breed, store.sex, store.size, store.colors, store.distinctiveMarks]
+        if isMissing {
+            labels.append(store.wearing)
+            if store.rewardOffered { labels.append(PPAdoptLang("community_reward")) }
+        }
+        if (isMissing && store.microchipped) || !store.microchipID.isEmpty || !store.ringTag.isEmpty {
+            labels.append(PPAdoptLang("pp.guide.report.reviewPrivate"))
+        }
+        let value = labels.filter { !$0.isEmpty }.joined(separator: " · ")
+        return value.isEmpty ? PPAdoptLang("pp.guide.report.reviewEmpty") : value
+    }
+
+    private var timeSummary: String {
+        let locale = Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA")
+        let time = store.eventDate.formatted(.dateTime.day().month().year().hour().minute().locale(locale))
+        return [time, store.district, store.city].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var review: some View {
+        if let cover = store.attachments.first {
+            Button {
+                go(to: 1, editing: true)
+            } label: {
+                Color(UIColor.secondarySystemBackground)
+                    .frame(height: 216)
+                    .overlay(thumbnail(cover).id(cover.id))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(CommunityPressStyle())
+            .accessibilityLabel(PPAdoptLang("pp.guide.report.editMedia"))
+        }
+        VStack(spacing: 10) {
+            link(isMissing ? "community_select_pet" : "community_custody", value: identitySummary) { go(to: 0, editing: true) }
+            link("community_details_title", value: store.descriptionText) { go(to: 1, editing: true) }
+            link(isMissing ? "community_lost_at" : "community_found_at", value: timeSummary) { go(to: 2, editing: true) }
+            link("community_appearance_title", value: cluesSummary) { go(to: 3, editing: true) }
+        }
+        note("pp.guide.report.reviewPrivacy")
+        note("community_submit_review_hint")
+    }
+
+    private var receipt: some View {
+        ScrollView {
+            VStack(spacing: 15) {
+                Image(systemName: store.success ? "checkmark.circle" : "arrow.clockwise.circle")
+                    .font(.system(size: 48, weight: .medium))
+                    .foregroundStyle(PPPetGuideStyle.ink)
+                    .accessibilityHidden(true)
+                Text(PPAdoptLang(store.success ? "pp.guide.report.received" : "pp.guide.report.pending"))
+                    .font(CommunityFont.bold(27, relativeTo: .title2))
+                    .accessibilityAddTraits(.isHeader)
+                note(store.success ? "pp.guide.report.receivedHint" : "pp.guide.report.pendingHint")
+                Button {
+                    if store.success { onFinished() } else { send() }
+                } label: {
+                    Text(PPAdoptLang(store.success ? "Done" : "Retry"))
+                        .font(CommunityFont.bold(19))
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 52)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(PPPetGuideStyle.action)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 52)
+            .multilineTextAlignment(.center)
+        }
     }
 }
+
 
 // MARK: - Dedicated Picker Sheets
 
@@ -3542,7 +3019,7 @@ private struct CommunityCityPickerSheet: View {
                             .font(CommunityFont.regular(15))
                     }
                     .padding(.horizontal, 14)
-                    .frame(height: 44)
+                    .frame(minHeight: 44)
                     .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14))
                     .padding(.horizontal, 16)
 
@@ -3560,7 +3037,7 @@ private struct CommunityCityPickerSheet: View {
                                 Spacer()
                                 if selectedCity?.cityID == city.cityID {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(CommunityPalette.found)
+                                        .foregroundStyle(PPPetGuideStyle.ink)
                                 }
                             }
                         }
@@ -3606,7 +3083,7 @@ private struct CommunityDistrictPickerSheet: View {
                             .font(CommunityFont.regular(15))
                     }
                     .padding(.horizontal, 14)
-                    .frame(height: 44)
+                    .frame(minHeight: 44)
                     .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14))
                     .padding(.horizontal, 16)
 
@@ -3620,10 +3097,10 @@ private struct CommunityDistrictPickerSheet: View {
                             } label: {
                                 HStack {
                                     Image(systemName: "plus.circle.fill")
-                                        .foregroundStyle(CommunityPalette.found)
+                                        .foregroundStyle(PPPetGuideStyle.ink)
                                     Text("\(PPAdoptLang("community_location_manual_hint")): \(search)")
                                         .font(CommunityFont.bold(15))
-                                        .foregroundStyle(CommunityPalette.found)
+                                        .foregroundStyle(PPPetGuideStyle.ink)
                                 }
                             }
                         }
@@ -3643,7 +3120,7 @@ private struct CommunityDistrictPickerSheet: View {
                                     Spacer()
                                     if selectedArea?.stateID == area.stateID {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(CommunityPalette.found)
+                                            .foregroundStyle(PPPetGuideStyle.ink)
                                     }
                                 }
                             }
@@ -3667,6 +3144,7 @@ private struct CommunitySpeciesPickerSheet: View {
     @Binding var selectedKind: MainKindsModel?
     @Binding var speciesString: String
     let onSelect: (MainKindsModel) -> Void
+    let onManualSpecies: (String) -> Void
     @Environment(\.presentationMode) private var presentationMode
     @State private var search = ""
 
@@ -3690,7 +3168,7 @@ private struct CommunitySpeciesPickerSheet: View {
                             .font(CommunityFont.regular(15))
                     }
                     .padding(.horizontal, 14)
-                    .frame(height: 44)
+                    .frame(minHeight: 44)
                     .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14))
                     .padding(.horizontal, 16)
 
@@ -3698,16 +3176,16 @@ private struct CommunitySpeciesPickerSheet: View {
                         if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Button {
                                 CommunityHaptics.selection()
-                                speciesString = search.trimmingCharacters(in: .whitespacesAndNewlines)
+                                onManualSpecies(search.trimmingCharacters(in: .whitespacesAndNewlines))
                                 selectedKind = nil
                                 presentationMode.wrappedValue.dismiss()
                             } label: {
                                 HStack {
                                     Image(systemName: "plus.circle.fill")
-                                        .foregroundStyle(CommunityPalette.found)
+                                        .foregroundStyle(PPPetGuideStyle.ink)
                                     Text("\(search)")
                                         .font(CommunityFont.bold(15))
-                                        .foregroundStyle(CommunityPalette.found)
+                                        .foregroundStyle(PPPetGuideStyle.ink)
                                 }
                             }
                         }
@@ -3727,7 +3205,7 @@ private struct CommunitySpeciesPickerSheet: View {
                                     Spacer()
                                     if selectedKind?.id == kind.id {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(CommunityPalette.found)
+                                            .foregroundStyle(PPPetGuideStyle.ink)
                                     }
                                 }
                             }
@@ -3774,7 +3252,7 @@ private struct CommunityBreedPickerSheet: View {
                             .font(CommunityFont.regular(15))
                     }
                     .padding(.horizontal, 14)
-                    .frame(height: 44)
+                    .frame(minHeight: 44)
                     .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14))
                     .padding(.horizontal, 16)
 
@@ -3788,10 +3266,10 @@ private struct CommunityBreedPickerSheet: View {
                             } label: {
                                 HStack {
                                     Image(systemName: "plus.circle.fill")
-                                        .foregroundStyle(CommunityPalette.found)
+                                        .foregroundStyle(PPPetGuideStyle.ink)
                                     Text("\(search)")
                                         .font(CommunityFont.bold(15))
-                                        .foregroundStyle(CommunityPalette.found)
+                                        .foregroundStyle(PPPetGuideStyle.ink)
                                 }
                             }
                         }
@@ -3811,7 +3289,7 @@ private struct CommunityBreedPickerSheet: View {
                                     Spacer()
                                     if selectedBreed?.id == breed.id {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(CommunityPalette.found)
+                                            .foregroundStyle(PPPetGuideStyle.ink)
                                     }
                                 }
                             }
@@ -3879,21 +3357,25 @@ private struct CommunityMediaPicker: UIViewControllerRepresentable {
     let maximumCount: Int
     let completion: ([PPCommunityMediaSource]) -> Void
     let failure: (PPCommunityError) -> Void
+    let preparing: (() -> Void)?
 
     init(
         maximumCount: Int,
         completion: @escaping ([PPCommunityMediaSource]) -> Void,
-        failure: @escaping (PPCommunityError) -> Void
+        failure: @escaping (PPCommunityError) -> Void,
+        preparing: (() -> Void)? = nil
     ) {
+        self.preparing = preparing
         self.maximumCount = maximumCount
         self.completion = completion
         self.failure = failure
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(completion: completion, failure: failure) }
+    func makeCoordinator() -> Coordinator { Coordinator(completion: completion, failure: failure, preparing: preparing) }
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var config = PHPickerConfiguration(photoLibrary: .shared())
+        if preparing != nil { config.selection = .ordered }
         config.selectionLimit = min(max(maximumCount, 1), 8)
         config.filter = .any(of: [.images, .videos])
         config.preferredAssetRepresentationMode = .current
@@ -3908,10 +3390,14 @@ private struct CommunityMediaPicker: UIViewControllerRepresentable {
         let completion: ([PPCommunityMediaSource]) -> Void
         let failure: (PPCommunityError) -> Void
 
+        let preparing: (() -> Void)?
+
         init(
             completion: @escaping ([PPCommunityMediaSource]) -> Void,
-            failure: @escaping (PPCommunityError) -> Void
+            failure: @escaping (PPCommunityError) -> Void,
+            preparing: (() -> Void)?
         ) {
+            self.preparing = preparing
             self.completion = completion
             self.failure = failure
         }
@@ -3919,6 +3405,7 @@ private struct CommunityMediaPicker: UIViewControllerRepresentable {
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             picker.dismiss(animated: true)
             guard !results.isEmpty else { completion([]); return }
+            preparing?()
             let videoResultCount = results.filter {
                 !$0.itemProvider.canLoadObject(ofClass: UIImage.self)
             }.count
@@ -8340,7 +7827,9 @@ final class PPCommunityCaseFormHostingController: UIViewController {
         view.semanticContentAttribute = attr
         let kind: CommunityCaseKind = isMissing ? .missing : .found
         weak var weakSelf = self
-        let form = CommunityCaseFormScreen(kind: kind) {
+        let form = CommunityCaseFormScreen(kind: kind, onCancel: { [weak self] in
+            self?.dismiss(animated: true)
+        }) {
             weakSelf?.onFinishedCallback?()
             weakSelf?.dismiss(animated: true)
         }
