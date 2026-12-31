@@ -4839,6 +4839,17 @@
 "marketplace_show_results_format" = "عرض %@";
 "marketplace_show_zero_results" = "عرض النتائج (0)";
 "marketplace_show_two_results" = "عرض نتيجتين";
+"marketplace_switcher_departments" = "الأقسام";
+"marketplace_switcher_all_pets" = "كل الحيوانات";
+"marketplace_switcher_all_breeds" = "كل السلالات";
+"marketplace_switcher_expanded" = "موسّع";
+"marketplace_switcher_collapsed" = "مطويّ";
+"marketplace_switcher_pet_hint" = "يعرض قائمة الحيوانات أو يخفيها.";
+"marketplace_switcher_pet_format" = "نوع الحيوان، %@";
+"marketplace_switcher_breed_format" = "السلالة، %@";
+"marketplace_switcher_breed_hint" = "يعرض السلالات المتاحة لهذا النوع.";
+"marketplace_switcher_layout" = "العرض";
+"marketplace_switcher_store" = "المتجر";
 "marketplace_filter_category" = "التصنيف";
 "marketplace_filters_subtitle" = "كل اختيار يحدّث معاينة النتائج من دون تغيير بيانات السوق.";
 "marketplace_reset" = "إعادة ضبط";

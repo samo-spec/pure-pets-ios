@@ -1,6 +1,5 @@
 import SwiftUI
 import Combine
-import CoreText
 import UIKit
 
 @available(iOS 15.0, *)
@@ -1128,8 +1127,8 @@ enum PPMarketplaceContentGeometry {
 enum PPMarketplaceBagStyle {
     static let paper = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.208, green: 0.137, blue: 0.122, alpha: 1)
-            : UIColor(red: 1, green: 0.945, blue: 0.875, alpha: 1)
+            ? UIColor(red: 0.188, green: 0.157, blue: 0.165, alpha: 1)
+            : UIColor(red: 0.984, green: 0.937, blue: 0.875, alpha: 1)
     })
     static let berry = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
@@ -1137,18 +1136,6 @@ enum PPMarketplaceBagStyle {
             : UIColor.ppPrimaryDarker.resolvedColor(with: traits)
     })
     static let action = Color(red: 0.71, green: 0.11, blue: 0.28)
-
-    // Keep this face local. Other screens select their own fallback by registered name.
-    private static let pickerFace: CGFont? = {
-        guard let url = Bundle.main.url(forResource: "Beiruti-SemiBold", withExtension: "ttf"),
-              let provider = CGDataProvider(url: url as CFURL) else { return nil }
-        return CGFont(provider)
-    }()
-
-    static func pickerFont(size: CGFloat) -> Font {
-        guard let pickerFace else { return .system(size: size, weight: .semibold) }
-        return Font(CTFontCreateWithGraphicsFont(pickerFace, size, nil, nil))
-    }
 
     static var storefront: String {
         if #available(iOS 17.0, *) { return "storefront" }
@@ -1158,22 +1145,7 @@ enum PPMarketplaceBagStyle {
 
 @available(iOS 15.0, *)
 struct PPMarketplaceHeroPaper: View {
-    let artWidth: CGFloat
-
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        PPMarketplaceBagStyle.paper
-            .overlay {
-                if !reduceTransparency && contrast != .increased {
-                    RadialGradient(
-                        colors: [Color.orange.opacity(0.16), .clear],
-                        center: .bottomTrailing, startRadius: 0, endRadius: artWidth * 1.6
-                    )
-                }
-            }
-    }
+    var body: some View { PPMarketplaceBagStyle.paper }
 }
 
 @available(iOS 15.0, *)
@@ -1182,275 +1154,354 @@ struct PPMarketplaceHero: View {
     let availableWidth: CGFloat
     let artWidth: CGFloat
     let showsBackControl: Bool
-    var isEntrancePresented: Bool = true
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .headline) private var mainKindTitleSize: CGFloat = 20
-    @ScaledMetric(relativeTo: .headline) private var pickerTitleSize: CGFloat = 18
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var presentedMenuID: String?
 
-    private var heroMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
-    }
-
-    private var metrics: PPMarketplaceHeroControlLayoutMetrics {
-        PPMarketplaceHeroControlLayoutPolicy.metrics(
+    var body: some View {
+        let metrics = PPMarketplaceHeroControlLayoutPolicy.metrics(
             availableWidth: availableWidth,
             isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
             layoutDirection: store.isRightToLeft ? .rightToLeft : .leftToRight
         )
-    }
-
-    private var horizontalInset: CGFloat {
-        if horizontalSizeClass == .regular { return PPSpace.xxl }
-        return metrics.usesCompactHeader ? metrics.spacing : PPSpace.screenMargin
-    }
-
-    private var stacked: Bool {
-        metrics.usesCompactHeader || dynamicTypeSize >= .xLarge
-    }
-
-    var body: some View {
-        let visible = heroMotionIsDisabled || isEntrancePresented
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            topContextRail
-                .opacity(visible ? 1 : 0)
-                .offset(y: visible ? 0 : -5)
-                .zIndex(1)
-
-            VStack(alignment: .leading, spacing: 0) {
-                sectionTitle
-                    .padding(.trailing, artWidth - horizontalInset + PPSpace.sm)
-                    .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? artWidth * 0.83 : nil)
-                categoryCommand
-                    .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : artWidth - horizontalInset + PPSpace.sm)
+        let inset = horizontalSizeClass == .regular ? PPSpace.xxl : PPSpace.screenMargin
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: PPSpace.sm) {
+                PPMarketplaceBackControl(isRightToLeft: store.isRightToLeft, embedded: true, action: store.goBack)
+                    .frame(width: metrics.searchButtonSize, height: metrics.searchButtonSize)
+                Button(action: store.beginFilterEditing) {
+                    Text(PPMarketplaceText.localized("accessory_view_market_badge"))
+                        .font(HomeFont.bold(20))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(store.isReplacingContext)
+                .accessibilityValue(store.navigationContext.accessibilityLabel)
+                .accessibilityHint(PPMarketplaceText.localized("marketplace_filters_open_hint"))
+                .accessibilityIdentifier("pp.data.filters.smartDockedPill")
+                PPMarketplaceSearchControl(store: store, embedded: true)
+                    .frame(width: metrics.searchButtonSize, height: metrics.searchButtonSize)
             }
-            .padding(.horizontal, horizontalInset)
-            .padding(.bottom, PPSpace.sm)
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
-            .opacity(visible ? 1 : 0)
-            .offset(y: visible ? 0 : 6)
-            .background(alignment: dynamicTypeSize.isAccessibilitySize ? .topTrailing : .bottomTrailing) {
-                Image("PPMarketplaceMarketBag")
-                    .renderingMode(.original)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: artWidth)
-                    // Let the handle rise behind the rail without shrinking the illustration.
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.trailing, PPSpace.xs)
-                    .offset(y: dynamicTypeSize.isAccessibilitySize ? 0 : (visible ? 7 : 16))
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            }
+            .padding(.horizontal, horizontalSizeClass == .regular ? inset : PPSpace.xs)
+            PPMarketplaceDepartmentMenu(store: store, compact: false)
+                .padding(.leading, inset)
+                .padding(.trailing, artWidth + PPSpace.sm)
         }
-        .background(alignment: .bottom) {
-            Rectangle()
-                .stroke(style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
-                .foregroundStyle(Color.ppTextPrimary.opacity(0.18))
-                .frame(height: 0.5)
-                .padding(.bottom, PPSpace.xs)
-                .accessibilityHidden(true)
-        }
-        .clipped()
-        .animation(heroMotionIsDisabled ? nil : .easeOut(duration: 0.27), value: isEntrancePresented)
         .accessibilityElement(children: .contain)
         .accessibilityHidden(!showsBackControl)
         .allowsHitTesting(showsBackControl)
     }
+}
 
-    private var topContextRail: some View {
-        HStack(spacing: PPSpace.sm) {
-            PPMarketplaceBackControl(isRightToLeft: store.isRightToLeft, action: store.goBack)
-                .frame(width: metrics.searchButtonSize, height: metrics.searchButtonSize)
-            Label(
-                PPMarketplaceText.localized("accessory_view_market_badge"),
-                systemImage: PPMarketplaceBagStyle.storefront
-            )
-            .font(HomeFont.bold(17))
-            .foregroundStyle(Color.ppTextPrimary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-            .accessibilityAddTraits(.isHeader)
-            PPMarketplaceSearchControl(store: store)
-                .frame(width: metrics.searchButtonSize, height: metrics.searchButtonSize)
-        }
-        .padding(.horizontal, horizontalInset - 3)
-        .padding(.vertical, 3)
-        .opacity(showsBackControl ? 1 : 0)
-    }
+@available(iOS 15.0, *)
+private struct PPMarketplaceDepartmentMenu: View {
+    @ObservedObject var store: PPMarketplaceDataViewStore
+    let compact: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// Preserve the context action and spoken bridge summary. The two menus
-    /// below already show the live species and breed, so show the section once.
-    private var sectionTitle: some View {
-        Button {
-            guard !store.isReplacingContext else { return }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            store.beginFilterEditing()
-        } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                if !store.navigationContext.subtitle.isEmpty {
-                    Text(store.navigationContext.subtitle)
-                        .font(HomeFont.bold(15))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+    var body: some View {
+        let title = PPMarketplaceText.localized(store.currentSectionDescriptor.titleKey)
+        PPMenuHelper(
+            items: {
+                store.sections.map { section in
+                    PPMenuHelperItem(
+                        id: String(section.rawValue),
+                        title: PPMarketplaceText.localized(section.titleKey),
+                        systemImage: section.iconName,
+                        isSelected: section.rawValue == store.currentSection.rawValue
+                    )
                 }
-                Text(PPMarketplaceText.localized(store.currentSectionDescriptor.titleKey))
-                    .font(HomeFont.black(stacked ? 29 : 36))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+            },
+            accessibilityLabel: PPMarketplaceText.localized("marketplace_switcher_departments"),
+            accessibilityValue: title,
+            accessibilityHint: PPMarketplaceText.localized("marketplace_section_select_hint"),
+            accessibilityIdentifier: compact ? "pp.marketplace.sections.pinned" : "pp.marketplace.sections",
+            accessibilityTraits: [.button, .header],
+            onSelect: { item in
+                guard let section = store.sections.first(where: { String($0.rawValue) == item.id }) else { return }
+                store.selectSection(section)
             }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, minHeight: metrics.categoryMinimumHeight, alignment: .leading)
-            .contentShape(Rectangle())
+        ) {
+            if compact {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(width: 44, height: 44)
+            } else {
+                HStack(spacing: PPSpace.xs) {
+                    Text(title)
+                        .font(HomeFont.black(typeSize >= .xLarge ? 30 : 37))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .minimumScaleFactor(0.82)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 14, weight: .semibold))
+                        .fixedSize()
+                }
+                .foregroundStyle(Color.ppTextPrimary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
         }
-        .buttonStyle(PPMarketplacePressStyle(reduceMotion: heroMotionIsDisabled))
         .disabled(store.isReplacingContext)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(store.navigationContext.accessibilityLabel)
-        .accessibilityHint(PPMarketplaceText.localized("marketplace_filters_open_hint"))
-        .accessibilityIdentifier("pp.data.filters.smartDockedPill")
+    }
+}
+
+/// Presentation assets follow the bridge's stable MainKinds IDs in every locale.
+@available(iOS 15.0, *)
+private struct PPMarketplacePetPortrait: View {
+    let kindID: Int
+    var isShortcut = false
+
+    // Measure from the bottom of each PNG to the flat edge between the feet.
+    // The feet extend in front of the bar, while the body rests on its edge.
+    private var artwork: (name: String, insetFraction: CGFloat)? {
+        if kindID == 0 { return isShortcut ? nil : ("PPMarketplacePetPair", 55.0 / 440) }
+        guard let art = HomeHeroPetArt(rawValue: kindID) else { return nil }
+        switch art {
+        case .cat: return ("PPMarketplacePetCat", 24.0 / 292)
+        case .dog: return ("PPMarketplacePetDog", 22.0 / 292)
+        case .bird: return ("PPMarketplacePetBird", 24.0 / 292)
+        case .rabbit, .lopRabbit: return ("PPMarketplacePetRabbit", 19.0 / 292)
+        case .falcon: return ("PPMarketplacePetFalcon", 37.0 / 320)
+        case .horse: return ("PPMarketplacePetHorse", 38.0 / 320)
+        case .turtle: return ("PPMarketplacePetTurtle", 33.0 / 320)
+        case .sheep: return (art.fallbackAsset, 5.0 / 216)
+        case .camel, .gazelle: return (art.fallbackAsset, 8.0 / 216)
+        case .fish, .monkey: return (art.fallbackAsset, 9.0 / 216)
+        case .hamster, .sugarGlider: return (art.fallbackAsset, 10.0 / 216)
+        }
     }
 
-    private var categoryCommand: some View {
+    func bodyInset(height: CGFloat, displayScale: CGFloat) -> CGFloat {
+        guard let artwork else { return 0 }
+        return (height * artwork.insetFraction * displayScale).rounded(.up) / displayScale
+    }
+
+    var body: some View {
+        Group {
+            if let artwork {
+                Image(decorative: artwork.name)
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .flipsForRightToLeftLayoutDirection(kindID == 0)
+            } else {
+                Image(systemName: "pawprint.fill")
+                    .font(.title2)
+                    .foregroundStyle(PPMarketplaceBagStyle.berry)
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplacePetSwitcher: View {
+    @ObservedObject var store: PPMarketplaceDataViewStore
+    @Binding var expanded: Bool
+    let artWidth: CGFloat
+    let barOverlap: CGFloat
+    let availableWidth: CGFloat
+    let motionDisabled: Bool
+
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var breedMenuOpen = false
+
+    var body: some View {
+        let inset = horizontalSizeClass == .regular ? PPSpace.xxl : PPSpace.screenMargin
+        let stacked = typeSize >= .xLarge || availableWidth < 360
+        let artHeight = min(artWidth * 0.65, 102)
+        let portrait = PPMarketplacePetPortrait(kindID: store.currentMainKindID)
+        let bodyInset = portrait.bodyInset(height: artHeight, displayScale: displayScale)
         Group {
             if stacked {
                 VStack(alignment: .leading, spacing: 0) {
-                    mainKindMenu
-                    subKindMenu
+                    petButton
+                    breedPicker
                 }
             } else {
                 HStack(spacing: PPSpace.sm) {
-                    mainKindMenu
+                    petButton
                     Divider().frame(height: 16).accessibilityHidden(true)
-                    subKindMenu
+                    breedPicker
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("pp.marketplace.category")
-        .disabled(store.isReplacingContext)
-    }
-
-    private var mainKindMenu: some View {
-        PPMenuHelper(
-            items: {
-                let selectedID = store.currentMainKindID
-                return store.mainKindChoices.map { choice in
-                    PPMenuHelperItem(
-                        id: String(choice.id),
-                        title: choice.title,
-                        systemImage: "pawprint.fill",
-                        isSelected: choice.id == selectedID
-                    )
-                }
-            },
-            accessibilityLabel: PPMarketplaceText.formatted(
-                "marketplace_category_main_kind_format",
-                store.currentMainKindTitle
-            ),
-            accessibilityValue: store.currentMainKindTitle,
-            accessibilityHint: PPMarketplaceText.localized("marketplace_category_main_kind_hint"),
-            accessibilityIdentifier: "pp.marketplace.category.main-kind",
-            accessibilityTraits: [.button, .header],
-            onPresentationChange: { isPresented in
-                updatePresentedMenu(id: "main-kind", isPresented: isPresented)
-            },
-            onSelect: { item in
-                guard let id = Int(item.id),
-                      let choice = store.mainKindChoices.first(where: { $0.id == id }) else {
-                    return
-                }
-                store.applyMainKindShortcut(choice)
+        .padding(.leading, inset)
+        .padding(.trailing, artWidth + PPSpace.sm)
+        .padding(.bottom, PPSpace.xs)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .background { PPMarketplaceBagStyle.paper.padding(.bottom, barOverlap) }
+        .overlay(alignment: .bottomTrailing) {
+            Button(action: togglePets) {
+                Color.clear
+                    .frame(width: artWidth, height: artHeight)
+                    .contentShape(Rectangle())
+                    .overlay(alignment: .bottom) {
+                        portrait
+                            .offset(y: expanded ? 0 : bodyInset - barOverlap)
+                            .id(store.currentMainKindID)
+                            .transition(motionDisabled ? .identity : .opacity)
+                    }
+                    .animation(motionDisabled ? nil : .easeOut(duration: 0.18), value: store.currentMainKindID)
             }
-        ) {
-            categoryMenuLabel(
-                text: store.currentMainKindTitle,
-                isMenuPresented: presentedMenuID == "main-kind",
-                titleSize: mainKindTitleSize
-            )
+            .buttonStyle(.plain)
+            .disabled(store.isReplacingContext)
+            .accessibilityHidden(true)
+            .padding(.trailing, PPSpace.xs)
+            .fixedSize()
         }
-        .disabled(store.isReplacingContext)
     }
 
-    private var subKindMenu: some View {
-        PPMenuHelper(
-            items: {
-                let selectedID = store.currentSubKindID
-                return store.subKindChoices.map { choice in
-                    PPMenuHelperItem(
-                        id: String(choice.id),
-                        title: choice.title,
-                        systemImage: "tag.fill",
-                        isSelected: choice.id == selectedID
-                    )
-                }
-            },
-            accessibilityLabel: PPMarketplaceText.formatted(
-                "marketplace_category_subkind_format",
-                store.currentSubKindTitle
-            ),
-            accessibilityValue: store.currentSubKindTitle,
-            accessibilityHint: PPMarketplaceText.localized("marketplace_category_subkind_hint"),
-            accessibilityIdentifier: "pp.marketplace.category.subkind",
-            onPresentationChange: { isPresented in
-                updatePresentedMenu(id: "sub-kind", isPresented: isPresented)
-            },
-            onSelect: { item in
-                guard let id = Int(item.id),
-                      let choice = store.subKindChoices.first(where: { $0.id == id }) else {
-                    return
-                }
-                store.applySubKindShortcut(choice)
+    private func togglePets() {
+        guard !store.isReplacingContext else { return }
+        withAnimation(motionDisabled ? nil : PPMarketplaceMenuMotion.selection) {
+            expanded.toggle()
+        }
+    }
+
+    private var petButton: some View {
+        let title = store.currentMainKindID == 0
+            ? PPMarketplaceText.localized("marketplace_switcher_all_pets") : store.currentMainKindTitle
+        return Button(action: togglePets) {
+            pickerLabel(title, isOpen: expanded)
+        }
+        .buttonStyle(PPMarketplacePressStyle(reduceMotion: motionDisabled))
+        .disabled(store.isReplacingContext)
+        .accessibilityLabel(PPMarketplaceText.formatted("marketplace_switcher_pet_format", title))
+        .accessibilityValue(PPMarketplaceText.localized(expanded ? "marketplace_switcher_expanded" : "marketplace_switcher_collapsed"))
+        .accessibilityHint(PPMarketplaceText.localized("marketplace_switcher_pet_hint"))
+        .accessibilityIdentifier("pp.marketplace.category.main-kind")
+    }
+
+    @ViewBuilder private var breedPicker: some View {
+        let title = store.currentSubKindID == 0
+            ? PPMarketplaceText.localized("marketplace_switcher_all_breeds") : store.currentSubKindTitle
+        if store.currentMainKindID == 0 {
+            // A breed needs a parent species. Keep the existing cancellable pair editor.
+            Button(action: store.beginCategoryEditing) {
+                pickerLabel(title, isOpen: false)
             }
-        ) {
-            categoryMenuLabel(
-                text: store.currentSubKindTitle,
-                isMenuPresented: presentedMenuID == "sub-kind",
-                titleSize: pickerTitleSize
-            )
-        }
-        .disabled(store.isReplacingContext)
-    }
-
-    private func updatePresentedMenu(id: String, isPresented: Bool) {
-        let nextID: String? = isPresented ? id : (presentedMenuID == id ? nil : presentedMenuID)
-        guard presentedMenuID != nextID else { return }
-        if heroMotionIsDisabled {
-            presentedMenuID = nextID
+            .buttonStyle(PPMarketplacePressStyle(reduceMotion: motionDisabled))
+            .disabled(store.isReplacingContext)
+            .accessibilityHint(PPMarketplaceText.localized("marketplace_category_open_hint"))
+            .accessibilityIdentifier("pp.marketplace.category.subkind")
         } else {
-            withAnimation(PPMarketplaceMenuMotion.selection) {
-                presentedMenuID = nextID
+            PPMenuHelper(
+                items: {
+                    store.subKindChoices.map { choice in
+                        PPMenuHelperItem(
+                            id: String(choice.id),
+                            title: choice.id == 0 ? PPMarketplaceText.localized("marketplace_switcher_all_breeds") : choice.title,
+                            systemImage: "tag.fill",
+                            isSelected: choice.id == store.currentSubKindID
+                        )
+                    }
+                },
+                accessibilityLabel: PPMarketplaceText.formatted("marketplace_switcher_breed_format", title),
+                accessibilityHint: PPMarketplaceText.localized("marketplace_switcher_breed_hint"),
+                accessibilityIdentifier: "pp.marketplace.category.subkind",
+                onPresentationChange: { isPresented in
+                    withAnimation(motionDisabled ? nil : PPMarketplaceMenuMotion.selection) {
+                        breedMenuOpen = isPresented
+                    }
+                },
+                onSelect: { item in
+                    guard let choice = store.subKindChoices.first(where: { String($0.id) == item.id }) else { return }
+                    expanded = false
+                    store.applySubKindShortcut(choice)
+                }
+            ) {
+                pickerLabel(title, isOpen: breedMenuOpen)
             }
+            .disabled(store.isReplacingContext)
         }
     }
 
-    private func categoryMenuLabel(
-        text: String,
-        isMenuPresented: Bool,
-        titleSize: CGFloat
-    ) -> some View {
-        HStack(spacing: 4) {
+    private func pickerLabel(_ text: String, isOpen: Bool) -> some View {
+        HStack(spacing: PPSpace.xs) {
             Text(text)
-                .font(PPMarketplaceBagStyle.pickerFont(size: titleSize))
+                .font(HomeFont.bold(18))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .semibold))
-                .rotationEffect(.degrees(isMenuPresented ? 180 : 0))
+                .font(.system(size: 11, weight: .semibold))
+                .rotationEffect(.degrees(isOpen ? 180 : 0))
                 .accessibilityHidden(true)
         }
         .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : PPMarketplaceBagStyle.berry)
         .frame(minWidth: 44, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplacePetChoices: View {
+    @ObservedObject var store: PPMarketplaceDataViewStore
+    @Binding var expanded: Bool
+    let motionDisabled: Bool
+    @ScaledMetric(relativeTo: .subheadline) private var columnWidth: CGFloat = 74
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: PPSpace.xs) {
+                    ForEach(store.mainKindChoices) { choice in
+                        let selected = choice.id == store.currentMainKindID
+                        let title = choice.id == 0 ? PPMarketplaceText.localized("marketplace_switcher_all_pets") : choice.title
+                        Button {
+                            guard !store.isReplacingContext else { return }
+                            withAnimation(motionDisabled ? nil : PPMarketplaceMenuMotion.selection) {
+                                expanded = false
+                            }
+                            store.applyMainKindShortcut(choice)
+                        } label: {
+                            VStack(spacing: PPSpace.xs) {
+                                PPMarketplacePetPortrait(kindID: choice.id, isShortcut: true)
+                                    .frame(width: 54, height: 48)
+                                Text(title)
+                                    .font(HomeFont.bold(16))
+                                    .foregroundStyle(selected ? PPMarketplaceBagStyle.berry : Color.ppTextPrimary)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Capsule()
+                                    .fill(selected ? PPMarketplaceBagStyle.berry : Color.clear)
+                                    .frame(width: 34, height: 3)
+                            }
+                            .frame(width: max(64, columnWidth))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PPMarketplacePressStyle(reduceMotion: motionDisabled))
+                        .disabled(store.isReplacingContext)
+                        .accessibilityLabel(title)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("pp.marketplace.species.\(choice.id)")
+                        .id(choice.id)
+                    }
+                }
+                .padding(.horizontal, PPSpace.sm)
+                .padding(.top, PPSpace.sm)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .onAppear {
+                let selected = store.currentMainKindID
+                DispatchQueue.main.async { proxy.scrollTo(selected, anchor: .center) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { expanded = false }
     }
 }
 
@@ -1509,7 +1560,6 @@ private struct PPMarketplaceSearchControl: View {
 
 private enum PPMarketplaceMenuMotion {
     static let selection = Animation.spring(response: 0.24, dampingFraction: 0.84)
-    static let section = Animation.spring(response: 0.34, dampingFraction: 0.82)
     static let contextMorph = Animation.spring(response: 0.32, dampingFraction: 0.86)
 }
 
@@ -1520,7 +1570,7 @@ struct PPMarketplaceCurrentDock: View {
     let availableWidth: CGFloat
     let statusBarHeight: CGFloat
     var seamDriver: PPMarketplaceSeamDriver? = nil
-    var isEntrancePresented: Bool = true
+    let artWidth: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
@@ -1529,36 +1579,57 @@ struct PPMarketplaceCurrentDock: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
-    @Namespace private var sectionSelectionNamespace
     @State private var lastRefinementSignature = ""
     @State private var presentedMenuID: String?
 
-    private var dockEntranceResolved: Bool {
-        interactionMotionIsDisabled || isEntrancePresented
-    }
+    @State private var showsPetChoices = false
+    @ScaledMetric(relativeTo: .subheadline) private var toolWidth: CGFloat = 68
 
     var body: some View {
+        // With the rail's 4 pt top padding, leave 12 pt for the longest feet
+        // before the first button highlight. Keep all controls in place.
+        let barOverlap = showsPinnedBackControl || showsPetChoices ? 0 : PPSpace.sm
         VStack(spacing: 0) {
+            // The selector and the pinned navigation share a row. Pinning must
+            // not insert an extra navigation bar above the visible products.
             Group {
                 if showsPinnedBackControl {
                     pinnedContext
                 } else {
-                    sectionRail
+                    PPMarketplacePetSwitcher(
+                        store: store,
+                        expanded: $showsPetChoices,
+                        artWidth: artWidth,
+                        barOverlap: barOverlap,
+                        availableWidth: availableWidth,
+                        motionDisabled: interactionMotionIsDisabled
+                    )
                 }
             }
-            .frame(minHeight: 68)
-            .animation(interactionMotionIsDisabled ? nil : .easeOut(duration: 0.16), value: showsPinnedBackControl)
-            Divider().accessibilityHidden(true)
-            actionRail
-                .opacity(dockEntranceResolved ? 1 : 0)
-                .offset(y: dockEntranceResolved ? 0 : 6)
-                .animation(
-                    interactionMotionIsDisabled ? nil : .easeOut(duration: 0.22).delay(0.06),
-                    value: isEntrancePresented
+            .frame(minHeight: (dynamicTypeSize >= .xLarge || availableWidth < 360) ? 92 : 52)
+            if showsPetChoices && !showsPinnedBackControl {
+                PPMarketplacePetChoices(
+                    store: store,
+                    expanded: $showsPetChoices,
+                    motionDisabled: interactionMotionIsDisabled
                 )
+                .transition(interactionMotionIsDisabled ? .identity : .opacity)
+            }
+            Divider()
+                .offset(y: -barOverlap)
+                .zIndex(-1)
+                .accessibilityHidden(true)
+            actionRail
             if store.activeFilterCount > 0 {
                 appliedSummary
             }
+        }
+        .onChange(of: showsPinnedBackControl) { pinned in
+            if pinned { showsPetChoices = false }
+        }
+        .onChange(of: store.currentSection.rawValue) { _ in showsPetChoices = false }
+        .onChange(of: store.activeSheet) { sheet in
+            if sheet != nil { showsPetChoices = false }
         }
         .background {
             PPMarketplaceCurrentDockBackground(
@@ -1589,7 +1660,7 @@ struct PPMarketplaceCurrentDock: View {
                             .foregroundStyle(PPMarketplaceBagStyle.berry)
                     }
                 }
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize >= .xLarge ? 2 : 1)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .contentShape(Rectangle())
@@ -1600,7 +1671,7 @@ struct PPMarketplaceCurrentDock: View {
             .accessibilityValue(petScope)
             .accessibilityHint(PPMarketplaceText.localized("marketplace_category_open_hint"))
             .accessibilityIdentifier("pp.marketplace.category.pinned")
-            sectionMenu
+            PPMarketplaceDepartmentMenu(store: store, compact: true)
             PPMarketplaceSearchControl(store: store, embedded: true)
         }
         .padding(.horizontal, horizontalInset)
@@ -1608,125 +1679,30 @@ struct PPMarketplaceCurrentDock: View {
     }
 
     private var petScope: String {
-        store.currentSubKindID == 0
+        if store.currentMainKindID == 0 { return PPMarketplaceText.localized("marketplace_switcher_all_pets") }
+        return store.currentSubKindID == 0
             ? store.currentMainKindTitle
             : [store.currentMainKindTitle, store.currentSubKindTitle].joined(separator: " · ")
     }
 
-    private var sectionMenu: some View {
-        PPMenuHelper(
-            items: {
-                store.sections.map { section in
-                    PPMenuHelperItem(
-                        id: String(section.rawValue),
-                        title: PPMarketplaceText.localized(section.titleKey),
-                        systemImage: section.iconName,
-                        isSelected: section.rawValue == store.currentSection.rawValue
-                    )
-                }
-            },
-            accessibilityLabel: PPMarketplaceText.localized("accessory_view_market_badge"),
-            accessibilityValue: PPMarketplaceText.localized(store.currentSectionDescriptor.titleKey),
-            accessibilityHint: PPMarketplaceText.localized("marketplace_section_select_hint"),
-            accessibilityIdentifier: "pp.marketplace.sections.pinned",
-            onSelect: { item in
-                guard let section = store.sections.first(where: { String($0.rawValue) == item.id }) else { return }
-                store.selectSection(section)
-            }
-        ) {
-            Image(systemName: store.currentSectionDescriptor.iconName)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(PPMarketplaceBagStyle.berry)
-                .frame(width: 44, height: 44)
-                .background(PPMarketplaceBagStyle.berry.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .disabled(store.isReplacingContext)
-    }
-
-    @ViewBuilder
-    private var sectionRail: some View {
-        if dynamicTypeSize >= .xxLarge || availableWidth < 340 {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    sectionButtons
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .onAppear {
-                    DispatchQueue.main.async { revealSelectedSection(using: proxy, animated: false) }
-                }
-                .onChange(of: store.currentSection.rawValue) { _ in
-                    revealSelectedSection(using: proxy, animated: !interactionMotionIsDisabled)
-                }
-            }
-        } else {
-            sectionButtons
-        }
-    }
-
-    private var sectionButtons: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(store.sections) { descriptor in
-                let selected = descriptor.rawValue == store.currentSection.rawValue
-                let title = PPMarketplaceText.localized(descriptor.titleKey)
-                Button {
-                    store.selectSection(descriptor)
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: descriptor.iconName)
-                            .font(.system(size: 19, weight: selected ? .semibold : .regular))
-                            .frame(height: 23)
-                        Text(title)
-                            .font(selected ? HomeFont.black(14) : HomeFont.bold(14))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.9)
-                            .fixedSize(horizontal: false, vertical: true)
-                        ZStack {
-                            Color.clear
-                            if selected {
-                                Capsule()
-                                    .fill(PPMarketplaceBagStyle.berry)
-                                    .matchedGeometryEffect(id: "marketplace.section.underline", in: sectionSelectionNamespace)
-                            }
-                        }
-                        .frame(width: 24, height: 3)
-                    }
-                    .foregroundStyle(selected ? PPMarketplaceBagStyle.berry : (contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary))
-                    .padding(.vertical, 7)
-                    .padding(.horizontal, dynamicTypeSize >= .xxLarge || availableWidth < 340 ? PPSpace.md : 1)
-                    .frame(minWidth: 44, maxWidth: .infinity, minHeight: 66)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
-                .disabled(store.isReplacingContext)
-                .accessibilityLabel(title)
-                .accessibilityHint(PPMarketplaceText.localized("marketplace_section_select_hint"))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("pp.marketplace.section.\(descriptor.rawValue)")
-                .id(sectionRailID(for: descriptor))
-            }
-        }
-        .padding(.horizontal, horizontalInset)
-        .animation(interactionMotionIsDisabled ? nil : PPMarketplaceMenuMotion.section, value: store.currentSection.rawValue)
-    }
-
     private var actionRail: some View {
-        Group {
+        let innerWidth = availableWidth - 2 * horizontalInset
+        let countWidth = max(80, floor(innerWidth / CGFloat(toolCount + 1)))
+        return Group {
             if stacksTools {
                 VStack(spacing: PPSpace.xs) {
                     filtersControl
-                    refinementRail
+                    refinementRail(width: innerWidth)
                 }
             } else {
-                HStack(spacing: PPSpace.sm) {
-                    filtersControl
-                    Divider().frame(height: 18).accessibilityHidden(true)
-                    refinementRail
+                HStack(spacing: 0) {
+                    filtersControl.frame(width: countWidth)
+                    refinementRail(width: innerWidth - countWidth)
                 }
             }
         }
         .padding(.horizontal, horizontalInset)
-        .padding(.vertical, 6)
+        .padding(.vertical, PPSpace.xs)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(PPMarketplaceText.localized("marketplace_browse_controls"))
     }
@@ -1741,11 +1717,6 @@ struct PPMarketplaceCurrentDock: View {
 
     private var toolCount: Int {
         store.currentFilterState.groups.count + (showsProvider ? 1 : 0) + 1
-    }
-
-    private var showsCategoryText: Bool {
-        !showsPinnedBackControl && !stacksTools && availableWidth >= 390 &&
-            dynamicTypeSize <= .large && toolCount <= 4
     }
 
     private var appliedSummary: some View {
@@ -1802,53 +1773,48 @@ struct PPMarketplaceCurrentDock: View {
         )
     }
 
-    private var refinementRail: some View {
-        GeometryReader { bounds in
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    refinementControls(width: bounds.size.width)
+    private func refinementRail(width: CGFloat) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                refinementControls(width: width)
+            }
+            .animation(
+                interactionMotionIsDisabled ? nil : PPMarketplaceMenuMotion.contextMorph,
+                value: store.currentSection.rawValue
+            )
+            .onAppear {
+                lastRefinementSignature = activeRefinementSignature
+                DispatchQueue.main.async {
+                    revealActiveRefinement(using: proxy, animated: false)
                 }
-                .animation(
-                    interactionMotionIsDisabled ? nil : PPMarketplaceMenuMotion.contextMorph,
-                    value: store.currentSection.rawValue
-                )
-                .onAppear {
-                    lastRefinementSignature = activeRefinementSignature
-                    DispatchQueue.main.async {
-                        revealActiveRefinement(using: proxy, animated: false)
-                    }
-                }
-                .onReceive(store.$contentRevision.dropFirst()) { _ in
-                    // Defer until the bridge has committed its filter state so the
-                    // selected refinement is revealed, not the previous section's chip.
-                    DispatchQueue.main.async {
-                        let nextSignature = activeRefinementSignature
-                        guard nextSignature != lastRefinementSignature else { return }
-                        lastRefinementSignature = nextSignature
-                        if activeRefinementScrollID != nil {
-                            revealActiveRefinement(using: proxy, animated: !interactionMotionIsDisabled)
+            }
+            .onReceive(store.$contentRevision.dropFirst()) { _ in
+                // Defer until the bridge has committed its filter state so the
+                // selected refinement is revealed, not the previous section's chip.
+                DispatchQueue.main.async {
+                    let nextSignature = activeRefinementSignature
+                    guard nextSignature != lastRefinementSignature else { return }
+                    lastRefinementSignature = nextSignature
+                    if activeRefinementScrollID != nil {
+                        revealActiveRefinement(using: proxy, animated: !interactionMotionIsDisabled)
+                    } else {
+                        let reset = { proxy.scrollTo("refinement-start", anchor: .leading) }
+                        if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
+                            reset()
                         } else {
-                            let reset = { proxy.scrollTo("refinement-start", anchor: .leading) }
-                            if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
-                                reset()
-                            } else {
-                                withAnimation(.easeInOut(duration: 0.18), reset)
-                            }
+                            withAnimation(.easeInOut(duration: 0.18), reset)
                         }
                     }
                 }
             }
         }
-        .frame(height: 46)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func refinementControls(width: CGFloat) -> some View {
-        let hasLabel = showsCategoryText && store.currentFilterState.groups.contains {
-            $0.filterID == PPFilterIDAccessoryCategory
-        }
         let count = CGFloat(max(1, toolCount))
         let spacing = count * PPSpace.xxs + 1
-        let itemWidth = max(44, floor((width - spacing - (hasLabel ? 48 : 0)) / count))
+        let itemWidth = max(toolWidth, floor((width - spacing) / count))
         return HStack(spacing: PPSpace.xxs) {
             Color.clear
                 .frame(width: 1, height: 1)
@@ -1898,7 +1864,7 @@ struct PPMarketplaceCurrentDock: View {
                 ) {
                     PPMarketplaceRefinementLabel(
                         icon: PPMarketplaceBagStyle.storefront,
-                        title: "",
+                        title: PPMarketplaceText.localized("marketplace_switcher_store"),
                         minimumWidth: itemWidth,
                         selected: store.selectedProviderID != nil,
                         isMenuPresented: presentedMenuID == "provider"
@@ -1920,7 +1886,7 @@ struct PPMarketplaceCurrentDock: View {
                         )
                     }
                 },
-                accessibilityLabel: PPMarketplaceText.localized(store.layout.titleKey),
+                accessibilityLabel: PPMarketplaceText.localized("marketplace_switcher_layout"),
                 accessibilityValue: PPMarketplaceText.localized(store.layout.titleKey),
                 accessibilityIdentifier: "pp.marketplace.layout",
                 onPresentationChange: { isPresented in
@@ -1936,7 +1902,7 @@ struct PPMarketplaceCurrentDock: View {
             ) {
                 PPMarketplaceRefinementLabel(
                     icon: store.layout.iconName,
-                    title: "",
+                    title: PPMarketplaceText.localized("marketplace_switcher_layout"),
                     minimumWidth: itemWidth,
                     selected: false,
                     isMenuPresented: presentedMenuID == "layout"
@@ -1947,25 +1913,6 @@ struct PPMarketplaceCurrentDock: View {
         }
         .id("refinement-section-\(store.currentSection.rawValue)")
         .transition(refinementRailTransition)
-    }
-
-    private func sectionRailID(for descriptor: PPMarketplaceSectionDescriptor) -> String {
-        "marketplace-section-\(descriptor.rawValue)"
-    }
-
-    private func revealSelectedSection(using proxy: ScrollViewProxy, animated: Bool) {
-        let reveal = {
-            proxy.scrollTo(sectionRailID(for: store.currentSectionDescriptor), anchor: nil)
-        }
-        guard animated else {
-            reveal()
-            return
-        }
-        if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
-            reveal()
-            return
-        }
-        withAnimation(PPMarketplaceMenuMotion.section, reveal)
     }
 
     private var activeRefinementSignature: String {
@@ -2021,30 +1968,26 @@ struct PPMarketplaceCurrentDock: View {
             "dataview_filters_active_count_accessibility_format", active
         )
         return Button(action: store.beginFilterEditing) {
-            HStack(spacing: 6) {
-                if pending {
-                    ProgressView().tint(.white).frame(width: 19, height: 19)
-                } else {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 17, weight: .semibold))
+            VStack(spacing: PPSpace.xxs) {
+                HStack(spacing: PPSpace.xs) {
+                    if pending {
+                        ProgressView().tint(PPMarketplaceBagStyle.berry)
+                    } else {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 18, weight: .semibold))
+                    }
+                    if active > 0 {
+                        Text(verbatim: active.formatted())
+                            .font(HomeFont.bold(14))
+                            .monospacedDigit()
+                    }
                 }
+                .frame(minHeight: 22)
                 resultSummary
-                if active > 0 {
-                    Text(verbatim: "\(active)")
-                        .font(HomeFont.black(13))
-                        .foregroundStyle(PPMarketplaceBagStyle.action)
-                        .padding(.horizontal, 5)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(Color.white, in: Capsule())
-                }
             }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, availableWidth < 380 ? 9 : 13)
-            .padding(.vertical, 5)
-            .frame(minWidth: 44, maxWidth: stacksTools ? .infinity : nil, minHeight: 44)
-            .background(PPMarketplaceBagStyle.action, in: Capsule())
-            .contentShape(Capsule())
-            .animation(interactionMotionIsDisabled ? nil : PPMarketplaceMenuMotion.selection, value: active)
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : PPMarketplaceBagStyle.berry)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
         .layoutPriority(1)
@@ -2095,7 +2038,6 @@ struct PPMarketplaceCurrentDock: View {
 
     private func quickFilterButton(group: PPFilterGroup, width: CGFloat) -> some View {
         let filterID = group.filterID
-        let showsTitle = showsCategoryText && filterID == PPFilterIDAccessoryCategory
         let fallbackIcon = group.chipIconName ?? "slider.horizontal.3"
 
         return PPMenuHelper(
@@ -2131,8 +2073,8 @@ struct PPMarketplaceCurrentDock: View {
         ) {
             PPMarketplaceRefinementLabel(
                 icon: activeIconName(for: group),
-                title: showsTitle ? PPMarketplaceText.localized("marketplace_filter_category") : "",
-                minimumWidth: width + (showsTitle ? 48 : 0),
+                title: filterID == PPFilterIDAccessoryCategory ? PPMarketplaceText.localized("marketplace_filter_category") : group.title,
+                minimumWidth: width,
                 selected: group.isActive(),
                 isMenuPresented: presentedMenuID == filterID
             )
@@ -2182,28 +2124,28 @@ private struct PPMarketplaceRefinementLabel: View {
 
     var body: some View {
         let highlighted = selected || isMenuPresented
-        HStack(spacing: PPSpace.xs) {
+        VStack(spacing: PPSpace.xxs) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: highlighted ? .semibold : .regular))
-            if !title.isEmpty {
-                Text(title)
-                    .font(HomeFont.bold(15))
-                    .fixedSize(horizontal: true, vertical: false)
-            }
+                .font(.system(size: 18, weight: highlighted ? .semibold : .regular))
+                .frame(height: 22)
+            Text(title)
+                .font(HomeFont.bold(16))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: true, vertical: true)
         }
         .foregroundStyle(highlighted ? PPMarketplaceBagStyle.berry : Color.ppTextPrimary)
-        .padding(.horizontal, 6)
-        .frame(minWidth: minimumWidth, minHeight: 44)
+        .padding(.horizontal, PPSpace.xs)
+        .frame(minWidth: minimumWidth, minHeight: 48)
         .background {
-            if highlighted {
+            if isMenuPresented {
                 RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
                     .fill(PPMarketplaceBagStyle.berry.opacity(contrast == .increased ? 0.18 : 0.09))
             }
         }
         .overlay(alignment: .bottom) {
             if selected {
-                Capsule().fill(PPMarketplaceBagStyle.berry).frame(width: 14, height: 2)
-                    .padding(.bottom, 3)
+                Capsule().fill(PPMarketplaceBagStyle.berry).frame(width: 18, height: 2)
+                    .offset(y: 2)
             }
         }
         .contentShape(Rectangle())

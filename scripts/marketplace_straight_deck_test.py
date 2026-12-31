@@ -34,7 +34,8 @@ class StraightDeck(unittest.TestCase):
         canopy = SOURCE.split("struct PPMarketplaceTopDeckCanopyView: View {", 1)[1].split(
             "struct PPMarketplaceCurrentDockBackground: View", 1
         )[0]
-        self.assertIn("PPMarketplaceTopDeckBackground(", canopy)
+        self.assertIn("PPMarketplaceBagStyle.paper", canopy)
+        self.assertIn("PPMarketplaceHeroPaper()", SCREEN)
         self.assertIn("PPMarketplaceLivingApertureCanopyShape(", canopy)
         self.assertIn("seamDriver.underflowProgress", SOURCE)
         self.assertIn("seamDriver.overscrollStretch", SOURCE)

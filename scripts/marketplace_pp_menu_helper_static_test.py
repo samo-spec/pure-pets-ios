@@ -29,24 +29,26 @@ class MarketplacePPMenuHelperMigrationTests(unittest.TestCase):
             self.assertNotIn(obsolete, COMPONENTS)
             self.assertNotIn(obsolete, SCREEN)
 
-    def test_hero_taxonomy_menus_use_ppmenuhelper(self):
-        hero = region(COMPONENTS, "struct PPMarketplaceHero: View {", "struct PPMarketplaceBackControl: View")
-        self.assertEqual(hero.count("PPMenuHelper("), 2)
+    def test_live_department_and_breed_menus_with_inline_species(self):
+        department = region(COMPONENTS, "struct PPMarketplaceDepartmentMenu:", "struct PPMarketplacePetPortrait:")
+        picker = region(COMPONENTS, "struct PPMarketplacePetSwitcher:", "struct PPMarketplacePetChoices:")
+        self.assertEqual(department.count("PPMenuHelper("), 1)
+        self.assertIn("accessibilityTraits: [.button, .header]", department)
+        self.assertIn("store.selectSection(section)", department)
+        self.assertEqual(picker.count("PPMenuHelper("), 1)
         for token in (
-            'accessibilityIdentifier: "pp.marketplace.category.main-kind"',
+            '.accessibilityIdentifier("pp.marketplace.category.main-kind")',
             'accessibilityIdentifier: "pp.marketplace.category.subkind"',
-            "accessibilityTraits: [.button, .header]",
-            'updatePresentedMenu(id: "main-kind", isPresented: isPresented)',
-            'updatePresentedMenu(id: "sub-kind", isPresented: isPresented)',
-            "store.applyMainKindShortcut(choice)",
-            "store.applySubKindShortcut(choice)",
-            'systemImage: "pawprint.fill"',
-            'systemImage: "tag.fill"',
+            "Button(action: togglePets)", "store.beginCategoryEditing",
+            "store.subKindChoices.map", "store.applySubKindShortcut(choice)",
+            "isSelected: choice.id == store.currentSubKindID",
+            "breedMenuOpen = isPresented", 'systemImage: "tag.fill"',
         ):
-            self.assertIn(token, hero)
+            self.assertIn(token, picker)
+        self.assertIn("store.applyMainKindShortcut(choice)", COMPONENTS)
 
     def test_dock_filter_provider_and_layout_menus_use_ppmenuhelper(self):
-        dock = region(COMPONENTS, "struct PPMarketplaceCurrentDock: View {", "private struct PPMarketplaceOptionalMatchedGeometryModifier")
+        dock = region(COMPONENTS, "struct PPMarketplaceCurrentDock: View {", "private struct PPMarketplaceRefinementLabel:")
         self.assertEqual(dock.count("PPMenuHelper("), 3)
         for token in (
             'accessibilityIdentifier: "pp.marketplace.provider"',

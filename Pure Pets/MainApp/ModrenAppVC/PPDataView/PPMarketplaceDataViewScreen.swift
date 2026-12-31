@@ -169,8 +169,7 @@ struct PPMarketplaceDataViewScreen: View {
                                 store: store,
                                 availableWidth: proxy.size.width,
                                 artWidth: artWidth,
-                                showsBackControl: !dockIsPinned,
-                                isEntrancePresented: hasPresentedEntrance
+                                showsBackControl: !dockIsPinned
                             )
                             .ppMarketplaceEntrance(
                                 isPresented: hasPresentedEntrance,
@@ -247,7 +246,7 @@ struct PPMarketplaceDataViewScreen: View {
                                     availableWidth: proxy.size.width,
                                     statusBarHeight: proxy.safeAreaInsets.top,
                                     seamDriver: seamDriver,
-                                    isEntrancePresented: hasPresentedEntrance
+                                    artWidth: artWidth
                                 )
                                 .ppMarketplaceEntrance(
                                     isPresented: hasPresentedEntrance,
@@ -367,8 +366,7 @@ struct PPMarketplaceDataViewScreen: View {
             .backgroundPreferenceValue(PPMarketplaceTopDeckBoundsPreferenceKey.self) { bounds in
                 deckBackground(
                     dockBounds: bounds,
-                    topInset: max(0, proxy.safeAreaInsets.top),
-                    artWidth: artWidth
+                    topInset: max(0, proxy.safeAreaInsets.top)
                 )
             }
             .overlay(alignment: .bottom) {
@@ -509,8 +507,7 @@ struct PPMarketplaceDataViewScreen: View {
     // the screen edge to the moving dock, including the pull-to-refresh area.
     private func deckBackground(
         dockBounds: Anchor<CGRect>?,
-        topInset: CGFloat,
-        artWidth: CGFloat
+        topInset: CGFloat
     ) -> some View {
         GeometryReader { proxy in
             let dock = dockBounds.map { proxy[$0] }
@@ -527,7 +524,7 @@ struct PPMarketplaceDataViewScreen: View {
                     Color.ppSurface.frame(height: topInset + 1)
                 } else {
                     // At large text sizes the lazy dock may still be below the viewport.
-                    PPMarketplaceHeroPaper(artWidth: artWidth)
+                    PPMarketplaceHeroPaper()
                         .frame(height: topInset + max(0, dock?.minY ?? proxy.size.height))
                 }
             }

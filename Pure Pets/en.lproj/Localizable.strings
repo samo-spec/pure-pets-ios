@@ -4840,6 +4840,17 @@
 "marketplace_show_results_format" = "Show %@";
 "marketplace_show_zero_results" = "Show 0 results";
 "marketplace_show_two_results" = "Show 2 results";
+"marketplace_switcher_departments" = "Departments";
+"marketplace_switcher_all_pets" = "All pets";
+"marketplace_switcher_all_breeds" = "All breeds";
+"marketplace_switcher_expanded" = "Expanded";
+"marketplace_switcher_collapsed" = "Collapsed";
+"marketplace_switcher_pet_hint" = "Shows or hides the list of pets.";
+"marketplace_switcher_pet_format" = "Species, %@";
+"marketplace_switcher_breed_format" = "Breed, %@";
+"marketplace_switcher_breed_hint" = "Shows breeds for the selected species.";
+"marketplace_switcher_layout" = "Layout";
+"marketplace_switcher_store" = "Store";
 "marketplace_filter_category" = "Category";
 "marketplace_filters_subtitle" = "Every choice updates the result preview without changing marketplace data.";
 "marketplace_reset" = "Reset";
