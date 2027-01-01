@@ -309,6 +309,7 @@ struct PPCommunityGatewayScreen: View {
                 }
             }
             .navigationBarHidden(true)
+            .ppSwipe()
             .sheet(item: $presentedQuickForm) { kind in
                 CommunityCaseFormScreen(kind: kind) {
                     presentedQuickForm = nil

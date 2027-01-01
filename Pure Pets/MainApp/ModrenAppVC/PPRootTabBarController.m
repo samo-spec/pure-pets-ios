@@ -32,6 +32,8 @@
 #import "PPNovaChatViewController.h"
 #import "CartManager.h"
 #import "CartViewController.h"
+#import "PPFunc.h"
+#import "PPPetProfile.h"
 #import "PPHomeHelper.h"
 #import "PPBottomSurfaceCoordinator.h"
 #import "UIViewController+PPBottomSurface.h"
@@ -1770,6 +1772,7 @@ static NSString *PPCartFloatingBarAmountText(double totalAmount)
     [self pp_refreshRootTabBarTitleLayout];
     [self pp_scheduleRootTabBarTitleLayoutRefresh];
     [self becomeFirstResponder];
+    [PPAuthGateCoordinator.shared consumePendingDestinationOn:self];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -4286,7 +4289,7 @@ static NSString *PPCartFloatingBarAmountText(double totalAmount)
         [feedback impactOccurred];
     }
     
-    if (!PPIsUserLoggedIn) { [UserManager showPromptOnTopController]; return; }
+    if (![PPAuthGateCoordinator.shared requireAuthForTabIndex:PPRootTabIndexAdd from:self]) { return; }
     if (UserManager.sharedManager.isCurrentUserBlocked || UserManager.sharedManager.isCurrentUserEffectivelyBlocked) {
         [self pp_applyBlockedState:YES animated:YES];
         return;
@@ -4465,8 +4468,10 @@ shouldSelectViewController:(UIViewController *)viewController {
         return NO;
     }
 
-    if (index == PPRootTabIndexChats) { // Chats tab
-        if (!PPIsUserLoggedIn) { [UserManager showPromptOnTopController]; return NO; }
+    if (index == PPRootTabIndexMyAds || index == PPRootTabIndexChats) {
+        if (![PPAuthGateCoordinator.shared requireAuthForTabIndex:(NSInteger)index from:self]) {
+            return NO;
+        }
     }
     if (index == PPRootTabIndexAdd) { // Add tab index
         [self presentBottomSheet];
@@ -4512,6 +4517,67 @@ shouldSelectViewController:(UIViewController *)viewController {
 - (void)activateSearchIfNeeded
 {
     [self pp_openSearchExperienceFromCurrentContextOpeningAccessories:NO];
+}
+
+#pragma mark - Auth Gate Post-Login Redirect
+
++ (void)pp_reloadAppUIAfterSignIn
+{
+    [PPFunc reloadAppUI];
+}
+
+- (void)pp_executePendingAuthTabIndex:(NSInteger)tabIndex
+{
+    if (tabIndex == PPRootTabIndexAdd) {
+        [self presentBottomSheet];
+        return;
+    }
+    if (tabIndex < 0 || tabIndex >= (NSInteger)self.viewControllers.count) {
+        return;
+    }
+    UIViewController *targetController = self.viewControllers[(NSUInteger)tabIndex];
+    self.selectedIndex = (NSUInteger)tabIndex;
+    [self tabBarController:self didSelectViewController:targetController];
+    [self pp_applyPremiumTabSelectionAnimated:YES];
+}
+
+- (void)pp_executePendingAuthRoute:(NSInteger)route petProfile:(nullable PPPetProfile *)petProfile
+{
+    switch ((PPAuthPendingRoute)route) {
+        case PPAuthPendingRouteNotificationsInbox:
+            [self pp_openNotificationsInboxAnimated:YES];
+            break;
+        case PPAuthPendingRouteCart:
+        case PPAuthPendingRoutePetProfiles:
+        case PPAuthPendingRoutePetEditor:
+        case PPAuthPendingRouteOrderHistory: {
+            if (self.viewControllers.count <= PPRootTabIndexHome) {
+                return;
+            }
+            self.selectedIndex = PPRootTabIndexHome;
+            UIViewController *homeTab = self.viewControllers[PPRootTabIndexHome];
+            if ([homeTab isKindOfClass:UINavigationController.class]) {
+                UINavigationController *homeNav = (UINavigationController *)homeTab;
+                UIViewController *rootVC = homeNav.viewControllers.firstObject;
+                if ([rootVC isKindOfClass:PPHomeViewController.class]) {
+                    PPHomeViewController *homeVC = (PPHomeViewController *)rootVC;
+                    if ((PPAuthPendingRoute)route == PPAuthPendingRouteCart) {
+                        [homeVC pp_homeOpenCart];
+                    } else if ((PPAuthPendingRoute)route == PPAuthPendingRoutePetProfiles) {
+                        [homeVC pp_homeOpenPetProfiles];
+                    } else if ((PPAuthPendingRoute)route == PPAuthPendingRoutePetEditor) {
+                        [homeVC pp_homeOpenPetEditor:petProfile];
+                    } else if ((PPAuthPendingRoute)route == PPAuthPendingRouteOrderHistory) {
+                        [homeVC pp_homeOpenOrderHistory];
+                    }
+                }
+            }
+            break;
+        }
+        case PPAuthPendingRouteNone:
+        default:
+            break;
+    }
 }
 
 @end

@@ -719,7 +719,6 @@ struct PPMarketplaceCurrentDockBackground: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -786,7 +785,9 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
     @State private var pulseActive = false
 
     private var seamPulseMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active || contrast == .increased
+        reduceMotion || switchControlEnabled || voiceOverEnabled
+            || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase)
+            || contrast == .increased
     }
 
     var body: some View {
@@ -816,7 +817,9 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                 seamShape
                     .stroke(
                         contrast == .increased ? Color.ppTextPrimary : Color.ppSeparator.opacity(0.52),
-                        lineWidth: contrast == .increased ? 2 : 0.75
+                        lineWidth: contrast == .increased
+                            ? PPMarketplaceTopDeckMetrics.separatorStrokeIncreasedContrastWidth
+                            : 0.75
                     )
 
                 if pulseActive && !seamPulseMotionDisabled && proxy.size.width > 0 {
@@ -842,7 +845,7 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                     .mask(
                         seamShape.stroke(Color.white, lineWidth: 2.0)
                     )
-                    .opacity(Double(fadeEnvelope))
+                    .opacity(Double(fadeEnvelope) * 0.4)
                 }
             }
             .frame(width: proxy.size.width, height: canopyHeight)
@@ -1256,26 +1259,38 @@ private struct PPMarketplaceDepartmentMenu: View {
 @available(iOS 15.0, *)
 private struct PPMarketplacePetPortrait: View {
     let kindID: Int
+    var isRightToLeft = false
     var isShortcut = false
 
     // Measure from the bottom of each PNG to the flat edge between the feet.
     // The feet extend in front of the bar, while the body rests on its edge.
-    private var artwork: (name: String, insetFraction: CGFloat)? {
-        if kindID == 0 { return isShortcut ? nil : ("PPMarketplacePetPair", 55.0 / 440) }
+    // `authoredForRTL` marks 3/4 profile `homeHero*` portraits authored for the
+    // left/trailing edge in Arabic (facing right); plush `PPMarketplacePet*`
+    // illustrations are authored for the right/trailing edge in English.
+    private var artwork: (name: String, insetFraction: CGFloat, authoredForRTL: Bool)? {
+        if kindID == 0 { return isShortcut ? nil : ("PPMarketplacePetPair", 55.0 / 440, false) }
         guard let art = HomeHeroPetArt(rawValue: kindID) else { return nil }
         switch art {
-        case .cat: return ("PPMarketplacePetCat", 24.0 / 292)
-        case .dog: return ("PPMarketplacePetDog", 22.0 / 292)
-        case .bird: return ("PPMarketplacePetBird", 24.0 / 292)
-        case .rabbit, .lopRabbit: return ("PPMarketplacePetRabbit", 19.0 / 292)
-        case .falcon: return ("PPMarketplacePetFalcon", 37.0 / 320)
-        case .horse: return ("PPMarketplacePetHorse", 38.0 / 320)
-        case .turtle: return ("PPMarketplacePetTurtle", 33.0 / 320)
-        case .sheep: return (art.fallbackAsset, 5.0 / 216)
-        case .camel, .gazelle: return (art.fallbackAsset, 8.0 / 216)
-        case .fish, .monkey: return (art.fallbackAsset, 9.0 / 216)
-        case .hamster, .sugarGlider: return (art.fallbackAsset, 10.0 / 216)
+        case .cat: return ("PPMarketplacePetCat", 24.0 / 292, false)
+        case .dog: return ("PPMarketplacePetDog", 22.0 / 292, false)
+        case .bird: return ("PPMarketplacePetBird", 24.0 / 292, false)
+        case .rabbit, .lopRabbit: return ("PPMarketplacePetRabbit", 19.0 / 292, false)
+        case .falcon: return ("PPMarketplacePetFalcon", 37.0 / 320, false)
+        case .horse: return ("PPMarketplacePetHorse", 38.0 / 320, false)
+        case .turtle: return ("PPMarketplacePetTurtle", 33.0 / 320, false)
+        case .sheep: return (art.fallbackAsset, 5.0 / 216, true)
+        case .camel, .gazelle: return (art.fallbackAsset, 8.0 / 216, true)
+        case .fish, .monkey: return (art.fallbackAsset, 9.0 / 216, true)
+        case .hamster, .sugarGlider: return (art.fallbackAsset, 10.0 / 216, true)
         }
+    }
+
+    private var horizontalScale: CGFloat {
+        guard let artwork else { return 1 }
+        if artwork.authoredForRTL {
+            return isRightToLeft ? 1 : -1
+        }
+        return isRightToLeft ? -1 : 1
     }
 
     func bodyInset(height: CGFloat, displayScale: CGFloat) -> CGFloat {
@@ -1290,7 +1305,7 @@ private struct PPMarketplacePetPortrait: View {
                     .renderingMode(.original)
                     .resizable()
                     .scaledToFit()
-                    .flipsForRightToLeftLayoutDirection(kindID == 0)
+                    .scaleEffect(x: horizontalScale, y: 1)
             } else {
                 Image(systemName: "pawprint.fill")
                     .font(.title2)
@@ -1306,6 +1321,7 @@ private struct PPMarketplacePetPortrait: View {
 private struct PPMarketplacePetSwitcher: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     @Binding var expanded: Bool
+    var onToggleExpanded: (() -> Void)? = nil
     let artWidth: CGFloat
     let barOverlap: CGFloat
     let availableWidth: CGFloat
@@ -1316,13 +1332,27 @@ private struct PPMarketplacePetSwitcher: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var breedMenuOpen = false
+    @State private var displayedMainKindID: Int?
+
+    private var portraitChangeTransition: AnyTransition {
+        guard !motionDisabled else { return .identity }
+        let trailingOffset: CGFloat = store.isRightToLeft ? -12 : 12
+        return .asymmetric(
+            insertion: .opacity
+                .combined(with: .scale(scale: 0.80, anchor: .bottom))
+                .combined(with: .offset(x: trailingOffset, y: 14)),
+            removal: .opacity
+                .combined(with: .scale(scale: 0.86, anchor: .bottom))
+                .combined(with: .offset(x: -trailingOffset * 0.5, y: 10))
+        )
+    }
 
     var body: some View {
         let inset = horizontalSizeClass == .regular ? PPSpace.xxl : PPSpace.screenMargin
         let stacked = typeSize >= .xLarge || availableWidth < 360
         let artHeight = min(artWidth * 0.65, 102)
-        let portrait = PPMarketplacePetPortrait(kindID: store.currentMainKindID)
-        let bodyInset = portrait.bodyInset(height: artHeight, displayScale: displayScale)
+        let liveMainKindID = store.currentMainKindID
+        let activeKindID = displayedMainKindID ?? liveMainKindID
         Group {
             if stacked {
                 VStack(alignment: .leading, spacing: 0) {
@@ -1341,19 +1371,29 @@ private struct PPMarketplacePetSwitcher: View {
         .padding(.trailing, artWidth + PPSpace.sm)
         .padding(.bottom, PPSpace.xs)
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-        .background { PPMarketplaceBagStyle.paper.padding(.bottom, barOverlap) }
+        .background {
+            VStack(spacing: 0) {
+                PPMarketplaceBagStyle.paper
+                if barOverlap > 0 {
+                    Color.ppSurface.frame(height: barOverlap)
+                }
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             Button(action: togglePets) {
-                Color.clear
-                    .frame(width: artWidth, height: artHeight)
-                    .contentShape(Rectangle())
-                    .overlay(alignment: .bottom) {
-                        portrait
-                            .offset(y: expanded ? 0 : bodyInset - barOverlap)
-                            .id(store.currentMainKindID)
-                            .transition(motionDisabled ? .identity : .opacity)
-                    }
-                    .animation(motionDisabled ? nil : .easeOut(duration: 0.18), value: store.currentMainKindID)
+                ZStack(alignment: .bottom) {
+                    let portrait = PPMarketplacePetPortrait(
+                        kindID: activeKindID,
+                        isRightToLeft: store.isRightToLeft
+                    )
+                    let bodyInset = portrait.bodyInset(height: artHeight, displayScale: displayScale)
+                    portrait
+                        .offset(y: bodyInset - barOverlap)
+                        .id(activeKindID)
+                        .transition(portraitChangeTransition)
+                }
+                .frame(width: artWidth, height: artHeight, alignment: .bottom)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(store.isReplacingContext)
@@ -1361,12 +1401,44 @@ private struct PPMarketplacePetSwitcher: View {
             .padding(.trailing, PPSpace.xs)
             .fixedSize()
         }
+        .onAppear {
+            if displayedMainKindID == nil {
+                displayedMainKindID = liveMainKindID
+            }
+        }
+        .onChange(of: liveMainKindID) { nextKindID in
+            guard displayedMainKindID != nextKindID else { return }
+            if motionDisabled {
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    displayedMainKindID = nextKindID
+                }
+            } else {
+                withAnimation(PPMarketplaceMenuMotion.portraitChange) {
+                    displayedMainKindID = nextKindID
+                }
+            }
+        }
     }
 
     private func togglePets() {
         guard !store.isReplacingContext else { return }
-        withAnimation(motionDisabled ? nil : PPMarketplaceMenuMotion.selection) {
-            expanded.toggle()
+        UISelectionFeedbackGenerator().selectionChanged()
+        if let onToggleExpanded {
+            onToggleExpanded()
+            return
+        }
+        if motionDisabled {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                expanded.toggle()
+            }
+        } else {
+            withAnimation(PPMarketplaceMenuMotion.railVisibility) {
+                expanded.toggle()
+            }
         }
     }
 
@@ -1418,7 +1490,6 @@ private struct PPMarketplacePetSwitcher: View {
                 },
                 onSelect: { item in
                     guard let choice = store.subKindChoices.first(where: { String($0.id) == item.id }) else { return }
-                    expanded = false
                     store.applySubKindShortcut(choice)
                 }
             ) {
@@ -1437,6 +1508,7 @@ private struct PPMarketplacePetSwitcher: View {
             Image(systemName: "chevron.down")
                 .font(.system(size: 11, weight: .semibold))
                 .rotationEffect(.degrees(isOpen ? 180 : 0))
+                .animation(motionDisabled ? nil : PPMarketplaceMenuMotion.selection, value: isOpen)
                 .accessibilityHidden(true)
         }
         .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : PPMarketplaceBagStyle.berry)
@@ -1449,11 +1521,21 @@ private struct PPMarketplacePetSwitcher: View {
 private struct PPMarketplacePetChoices: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     @Binding var expanded: Bool
+    var onCollapse: (() -> Void)? = nil
     let motionDisabled: Bool
+    var loadsRemoteArt = true
+    var revealProgress: CGFloat = 1
     @ScaledMetric(relativeTo: .subheadline) private var columnWidth: CGFloat = 74
+    @ScaledMetric(relativeTo: .subheadline) private var portraitSide: CGFloat = 52
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let choices = store.mainKindChoices
+        let slotIndices = Dictionary(
+            uniqueKeysWithValues: choices.enumerated().map { ($0.element.id, $0.offset) }
+        )
+        let avatarSide = min(60, max(48, portraitSide))
+
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: PPSpace.xs) {
@@ -1462,14 +1544,16 @@ private struct PPMarketplacePetChoices: View {
                         let title = choice.id == 0 ? PPMarketplaceText.localized("marketplace_switcher_all_pets") : choice.title
                         Button {
                             guard !store.isReplacingContext else { return }
-                            withAnimation(motionDisabled ? nil : PPMarketplaceMenuMotion.selection) {
-                                expanded = false
-                            }
                             store.applyMainKindShortcut(choice)
                         } label: {
                             VStack(spacing: PPSpace.xs) {
-                                PPMarketplacePetPortrait(kindID: choice.id, isShortcut: true)
-                                    .frame(width: 54, height: 48)
+                                PPMarketplaceHomeMainKindAvatar(
+                                    choice: choice,
+                                    selected: selected,
+                                    side: avatarSide,
+                                    loadsRemoteArt: loadsRemoteArt,
+                                    motionDisabled: motionDisabled
+                                )
                                 Text(title)
                                     .font(HomeFont.bold(16))
                                     .foregroundStyle(selected ? PPMarketplaceBagStyle.berry : Color.ppTextPrimary)
@@ -1480,10 +1564,17 @@ private struct PPMarketplacePetChoices: View {
                                     .fill(selected ? PPMarketplaceBagStyle.berry : Color.clear)
                                     .frame(width: 34, height: 3)
                             }
-                            .frame(width: max(64, columnWidth))
+                            .frame(width: max(66, columnWidth))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(PPMarketplacePressStyle(reduceMotion: motionDisabled))
+                        .modifier(
+                            PPMarketplaceRailItemRevealModifier(
+                                progress: motionDisabled ? (expanded ? 1 : 0) : revealProgress,
+                                slotIndex: slotIndices[choice.id] ?? 0,
+                                isRightToLeft: store.isRightToLeft
+                            )
+                        )
                         .disabled(store.isReplacingContext)
                         .accessibilityLabel(title)
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1492,16 +1583,50 @@ private struct PPMarketplacePetChoices: View {
                     }
                 }
                 .padding(.horizontal, PPSpace.sm)
-                .padding(.top, PPSpace.sm)
+                .padding(.top, PPSpace.xs + PPSpace.xxs)
+                .padding(.bottom, PPSpace.xs)
             }
             .fixedSize(horizontal: false, vertical: true)
             .onAppear {
                 let selected = store.currentMainKindID
                 DispatchQueue.main.async { proxy.scrollTo(selected, anchor: .center) }
             }
+            .onChange(of: expanded) { isExpanded in
+                guard isExpanded else { return }
+                let selected = store.currentMainKindID
+                DispatchQueue.main.async { proxy.scrollTo(selected, anchor: .center) }
+            }
+            .onChange(of: store.currentMainKindID) { selected in
+                guard expanded else { return }
+                DispatchQueue.main.async {
+                    if motionDisabled {
+                        proxy.scrollTo(selected, anchor: .center)
+                    } else {
+                        withAnimation(PPMarketplaceMenuMotion.selection) {
+                            proxy.scrollTo(selected, anchor: .center)
+                        }
+                    }
+                }
+            }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(.escape) { expanded = false }
+        .accessibilityAction(.escape) {
+            if let onCollapse {
+                onCollapse()
+                return
+            }
+            if motionDisabled {
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    expanded = false
+                }
+            } else {
+                withAnimation(PPMarketplaceMenuMotion.railVisibility) {
+                    expanded = false
+                }
+            }
+        }
     }
 }
 
@@ -1558,9 +1683,271 @@ private struct PPMarketplaceSearchControl: View {
     }
 }
 
+@available(iOS 15.0, *)
+private extension HomeHeroPetArt {
+    var marketplaceRailBackdrop: Color {
+        switch self {
+        case .bird:                 return Color(hex: 0xDAF2F4)
+        case .falcon, .sugarGlider: return Color(hex: 0xECEBF2)
+        case .cat, .hamster:        return Color(hex: 0xFBEADA)
+        case .dog, .turtle:         return Color(hex: 0xE7EFEB)
+        case .horse, .monkey:       return Color(hex: 0xFAE7D6)
+        case .camel:                return Color(hex: 0xF9E8D5)
+        case .gazelle:              return Color(hex: 0xE5EFE8)
+        case .sheep, .lopRabbit:    return Color(hex: 0xE3EBF7)
+        case .fish:                 return Color(hex: 0xDEF0F6)
+        case .rabbit:               return Color(hex: 0xF6E9EE)
+        }
+    }
+
+    var marketplaceRailScale: CGFloat {
+        switch self {
+        case .falcon: return 1.07
+        case .gazelle: return 1.06
+        case .sheep, .horse, .camel: return 1.04
+        case .dog: return 1.02
+        case .fish: return 0.95
+        default: return 1
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceHomeMainKindAvatar: View {
+    let choice: PPMarketplaceMainKindChoice
+    let selected: Bool
+    let side: CGFloat
+    let loadsRemoteArt: Bool
+    let motionDisabled: Bool
+
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let art = HomeHeroPetArt(rawValue: choice.id)
+        let isAll = choice.id == 0
+        let fillTint: Color = {
+            if isAll {
+                return selected
+                    ? PPMarketplaceBagStyle.berry.opacity(contrast == .increased ? 0.18 : 0.11)
+                    : Color.ppSecondarySurface
+            }
+            return art?.marketplaceRailBackdrop ?? Color(hex: 0xEDEAED)
+        }()
+        let ringColor = contrast == .increased ? Color.ppTextPrimary : PPMarketplaceBagStyle.berry
+        let ringWidth: CGFloat = contrast == .increased ? 2.5 : 2
+        let liftScale: CGFloat = (selected && !motionDisabled) ? 1.04 : 1.0
+
+        Circle()
+            .fill(fillTint)
+            .frame(width: side, height: side)
+            .overlay(alignment: .bottom) {
+                if isAll {
+                    Image(systemName: "pawprint.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(ringColor)
+                        .frame(width: side * 0.45, height: side * 0.45)
+                        .frame(width: side, height: side)
+                        .scaleEffect(liftScale)
+                } else {
+                    speciesArtwork(art: art)
+                        .scaleEffect(liftScale, anchor: .bottom)
+                }
+            }
+            .clipShape(Circle())
+            .overlay {
+                Circle()
+                    .strokeBorder(ringColor, lineWidth: ringWidth)
+                    .opacity(selected ? 1 : 0)
+            }
+            .animation(motionDisabled ? nil : PPMarketplaceMenuMotion.selection, value: selected)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+    }
+
+    private func fallbackAssetName(for art: HomeHeroPetArt) -> String {
+        return art.fallbackAsset
+    }
+
+    @ViewBuilder
+    private func speciesArtwork(art: HomeHeroPetArt?) -> some View {
+        let fallbackImage = art.flatMap { UIImage(named: fallbackAssetName(for: $0)) } ?? choice.localImage
+        let remoteURL: String? = {
+            guard loadsRemoteArt, let url = choice.imageURL, !url.isEmpty else { return nil }
+            return url
+        }()
+        let fallback = Group {
+            if let fallbackImage {
+                Image(uiImage: fallbackImage)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "pawprint.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(selected ? PPMarketplaceBagStyle.berry : Color.ppTextSecondary)
+                    .frame(width: side * 0.48, height: side * 0.48)
+            }
+        }
+
+        if remoteURL == nil && fallbackImage == nil {
+            fallback.frame(width: side, height: side)
+        } else {
+            Group {
+                if let url = remoteURL {
+                    AppRemoteImage(
+                        urlString: url,
+                        displaySize: CGSize(width: side, height: side),
+                        contentMode: .fit,
+                        fadeDuration: 0,
+                        showsRetryAction: false
+                    ) {
+                        fallback
+                    } failurePlaceholder: {
+                        fallback
+                    }
+                    .allowsHitTesting(false)
+                } else {
+                    fallback
+                }
+            }
+            .frame(width: side, height: side * 0.98, alignment: .bottom)
+            .scaleEffect(art?.marketplaceRailScale ?? 1, anchor: .bottom)
+            .offset(y: side * 0.03)
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceRailHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceRailItemRevealModifier: AnimatableModifier {
+    var progress: CGFloat
+    let slotIndex: Int
+    var isRightToLeft = false
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let clamped = min(max(progress, 0), 1)
+        if clamped >= 0.999 {
+            content
+        } else {
+            let cappedSlot = min(max(0, slotIndex), 6)
+            let delay = CGFloat(cappedSlot) * 0.042
+            let local = min(max((clamped - delay) / max(1 - delay, 0.001), 0), 1)
+            let horizontalDrift = (1 - local) * (isRightToLeft ? -12 : 12)
+            content
+                .opacity(Double(local))
+                .scaleEffect(0.84 + (0.16 * local), anchor: .top)
+                .offset(x: horizontalDrift, y: (1 - local) * -8)
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceRailApertureModifier: AnimatableModifier {
+    var progress: CGFloat
+    let naturalHeight: CGFloat
+    let motionDisabled: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let clamped = min(max(progress, 0), 1)
+        let resolvedHeight: CGFloat? = {
+            if motionDisabled && clamped >= 0.999 {
+                return nil
+            }
+            if naturalHeight > 0 {
+                return naturalHeight * clamped
+            }
+            return clamped > 0.5 ? nil : 0
+        }()
+        let opacity = motionDisabled
+            ? Double(clamped >= 0.5 ? 1 : 0)
+            : Double(min(max((clamped - 0.04) / 0.96, 0), 1))
+        let yOffset = motionDisabled ? 0 : (1 - clamped) * -14
+        let scaleX = motionDisabled ? 1 : (0.985 + (0.015 * clamped))
+        let scaleY = motionDisabled ? 1 : (0.94 + (0.06 * clamped))
+
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: PPMarketplaceRailHeightPreferenceKey.self,
+                        value: proxy.size.height
+                    )
+                }
+            }
+            .opacity(opacity)
+            .scaleEffect(x: scaleX, y: scaleY, anchor: .top)
+            .offset(y: yOffset)
+            .frame(height: resolvedHeight, alignment: .top)
+            .clipped()
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceRailsFadedSeparator: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let isHighContrast = contrast == .increased
+        let centerColor: Color = {
+            if isHighContrast {
+                return Color.ppTextPrimary
+            }
+            return colorScheme == .dark
+                ? Color.white.opacity(0.32)
+                : Color(red: 0.24, green: 0.22, blue: 0.25).opacity(0.28)
+        }()
+        let shoulderColor = isHighContrast
+            ? Color.ppTextPrimary.opacity(0.85)
+            : centerColor.opacity(0.76)
+
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0.00),
+                .init(color: centerColor.opacity(0.28), location: 0.06),
+                .init(color: shoulderColor, location: 0.16),
+                .init(color: centerColor, location: 0.50),
+                .init(color: shoulderColor, location: 0.84),
+                .init(color: centerColor.opacity(0.28), location: 0.94),
+                .init(color: .clear, location: 1.00)
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        .frame(maxWidth: .infinity)
+        .frame(height: isHighContrast ? 1.5 : 1.0)
+        .padding(.horizontal, PPSpace.sm)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 private enum PPMarketplaceMenuMotion {
     static let selection = Animation.spring(response: 0.24, dampingFraction: 0.84)
     static let contextMorph = Animation.spring(response: 0.32, dampingFraction: 0.86)
+    static let railVisibility = Animation.spring(response: 0.38, dampingFraction: 0.83, blendDuration: 0.06)
+    static let portraitChange = Animation.spring(response: 0.38, dampingFraction: 0.78, blendDuration: 0.06)
 }
 
 @available(iOS 15.0, *)
@@ -1579,16 +1966,28 @@ struct PPMarketplaceCurrentDock: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @State private var isApplicationActive = UIApplication.shared.applicationState != .background
     @State private var lastRefinementSignature = ""
     @State private var presentedMenuID: String?
 
-    @State private var showsPetChoices = false
+    @State private var showsPetChoices = PPMarketplacePetRailPreference.isExpanded()
+    @State private var railRevealProgress: CGFloat = PPMarketplacePetRailPreference.isExpanded() ? 1 : 0
+    @State private var hasLoadedPetChoicesArt = PPMarketplacePetRailPreference.isExpanded()
+    @State private var measuredPetChoicesHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .subheadline) private var toolWidth: CGFloat = 68
 
     var body: some View {
-        // With the rail's 4 pt top padding, leave 12 pt for the longest feet
-        // before the first button highlight. Keep all controls in place.
-        let barOverlap = showsPinnedBackControl || showsPetChoices ? 0 : PPSpace.sm
+        // Keep the paper overlap fixed whether the categories rail is expanded
+        // or collapsed so the hero illustration's Y anchor never shifts.
+        let barOverlap = showsPinnedBackControl ? 0 : PPSpace.sm
+        let isPetChoicesVisible: Bool = {
+            if showsPetChoices && !showsPinnedBackControl {
+                return true
+            }
+            return false
+        }()
+        let effectiveRailProgress = showsPinnedBackControl ? 0 : railRevealProgress
+
         VStack(spacing: 0) {
             // The selector and the pinned navigation share a row. Pinning must
             // not insert an extra navigation bar above the visible products.
@@ -1599,6 +1998,9 @@ struct PPMarketplaceCurrentDock: View {
                     PPMarketplacePetSwitcher(
                         store: store,
                         expanded: $showsPetChoices,
+                        onToggleExpanded: {
+                            setPetChoicesExpanded(!showsPetChoices)
+                        },
                         artWidth: artWidth,
                         barOverlap: barOverlap,
                         availableWidth: availableWidth,
@@ -1607,29 +2009,76 @@ struct PPMarketplaceCurrentDock: View {
                 }
             }
             .frame(minHeight: (dynamicTypeSize >= .xLarge || availableWidth < 360) ? 92 : 52)
-            if showsPetChoices && !showsPinnedBackControl {
+            .zIndex(2)
+
+            if !showsPinnedBackControl {
                 PPMarketplacePetChoices(
                     store: store,
                     expanded: $showsPetChoices,
-                    motionDisabled: interactionMotionIsDisabled
+                    onCollapse: {
+                        setPetChoicesExpanded(false)
+                    },
+                    motionDisabled: interactionMotionIsDisabled,
+                    loadsRemoteArt: hasLoadedPetChoicesArt || showsPetChoices,
+                    revealProgress: effectiveRailProgress
                 )
-                .transition(interactionMotionIsDisabled ? .identity : .opacity)
+                .modifier(
+                    PPMarketplaceRailApertureModifier(
+                        progress: effectiveRailProgress,
+                        naturalHeight: measuredPetChoicesHeight,
+                        motionDisabled: interactionMotionIsDisabled
+                    )
+                )
+                .animation(
+                    interactionMotionIsDisabled ? nil : PPMarketplaceMenuMotion.railVisibility,
+                    value: effectiveRailProgress
+                )
+                .allowsHitTesting(isPetChoicesVisible)
+                .accessibilityHidden(!isPetChoicesVisible)
+                .zIndex(1)
             }
-            Divider()
-                .offset(y: -barOverlap)
-                .zIndex(-1)
-                .accessibilityHidden(true)
+
+            PPMarketplaceRailsFadedSeparator()
+                .offset(y: -barOverlap * (1 - effectiveRailProgress))
+                .animation(
+                    interactionMotionIsDisabled ? nil : PPMarketplaceMenuMotion.railVisibility,
+                    value: effectiveRailProgress
+                )
             actionRail
             if store.activeFilterCount > 0 {
                 appliedSummary
             }
         }
-        .onChange(of: showsPinnedBackControl) { pinned in
-            if pinned { showsPetChoices = false }
+        .onPreferenceChange(PPMarketplaceRailHeightPreferenceKey.self) { height in
+            guard height > 1, abs(measuredPetChoicesHeight - height) > 0.5 else { return }
+            measuredPetChoicesHeight = height
         }
-        .onChange(of: store.currentSection.rawValue) { _ in showsPetChoices = false }
-        .onChange(of: store.activeSheet) { sheet in
-            if sheet != nil { showsPetChoices = false }
+        .onChange(of: showsPinnedBackControl) { pinned in
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                railRevealProgress = (!pinned && showsPetChoices) ? 1 : 0
+            }
+        }
+        .onChange(of: showsPetChoices) { isExpanded in
+            if isExpanded { hasLoadedPetChoicesArt = true }
+            PPMarketplacePetRailPreference.setExpanded(isExpanded)
+            let expected: CGFloat = (isExpanded && !showsPinnedBackControl) ? 1 : 0
+            if abs(railRevealProgress - expected) > 0.001 {
+                if interactionMotionIsDisabled {
+                    railRevealProgress = expected
+                } else {
+                    withAnimation(PPMarketplaceMenuMotion.railVisibility) {
+                        railRevealProgress = expected
+                    }
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            isApplicationActive = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            isApplicationActive = false
         }
         .background {
             PPMarketplaceCurrentDockBackground(
@@ -1799,7 +2248,7 @@ struct PPMarketplaceCurrentDock: View {
                         revealActiveRefinement(using: proxy, animated: !interactionMotionIsDisabled)
                     } else {
                         let reset = { proxy.scrollTo("refinement-start", anchor: .leading) }
-                        if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
+                        if interactionMotionIsDisabled {
                             reset()
                         } else {
                             withAnimation(.easeInOut(duration: 0.18), reset)
@@ -1943,7 +2392,8 @@ struct PPMarketplaceCurrentDock: View {
             reveal()
             return
         }
-        if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
+        if reduceMotion || switchControlEnabled || voiceOverEnabled
+            || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase) {
             reveal()
             return
         }
@@ -2107,8 +2557,30 @@ struct PPMarketplaceCurrentDock: View {
         horizontalSizeClass == .regular ? PPSpace.xxl : (availableWidth < 380 ? PPSpace.xs : PPSpace.md)
     }
 
+    private func setPetChoicesExpanded(_ nextExpanded: Bool) {
+        if nextExpanded {
+            hasLoadedPetChoicesArt = true
+        }
+        PPMarketplacePetRailPreference.setExpanded(nextExpanded)
+        let targetProgress: CGFloat = (nextExpanded && !showsPinnedBackControl) ? 1 : 0
+        if interactionMotionIsDisabled {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                showsPetChoices = nextExpanded
+                railRevealProgress = targetProgress
+            }
+        } else {
+            withAnimation(PPMarketplaceMenuMotion.railVisibility) {
+                showsPetChoices = nextExpanded
+                railRevealProgress = targetProgress
+            }
+        }
+    }
+
     private var interactionMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+        reduceMotion || switchControlEnabled || voiceOverEnabled
+            || (scenePhase != .active && (!isApplicationActive || UIApplication.shared.applicationState != .active))
     }
 }
 
@@ -2592,7 +3064,8 @@ private struct PPMarketplaceSkeletonCard: View {
     @State private var isRevealed = false
 
     private var skeletonMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+        reduceMotion || switchControlEnabled || voiceOverEnabled
+            || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase)
     }
 
     var body: some View {

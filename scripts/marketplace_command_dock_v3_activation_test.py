@@ -8,6 +8,8 @@ DATA = ROOT / "MainApp/ModrenAppVC/PPDataView"
 SCREEN = (DATA / "PPMarketplaceDataViewScreen.swift").read_text(encoding="utf-8")
 COMPONENTS = (DATA / "PPMarketplaceDataViewComponents.swift").read_text(encoding="utf-8")
 STORE = (DATA / "PPMarketplaceDataViewStore.swift").read_text(encoding="utf-8")
+BRIDGE_H = (DATA / "PPMarketplaceDataViewBridge.h").read_text(encoding="utf-8")
+BRIDGE_M = (DATA / "PPMarketplaceDataViewBridge.m").read_text(encoding="utf-8")
 
 
 def region(source, start, end):
@@ -95,7 +97,8 @@ class MarketplaceDeckRestorationTests(unittest.TestCase):
         self.assertIn("let pinThreshold: CGFloat = dockIsPinned ? 4 : 1", SCREEN)
         self.assertIn("dockIsPinned = false", SCREEN)
         self.assertIn("if showsPetChoices && !showsPinnedBackControl", COMPONENTS)
-        self.assertIn("if pinned { showsPetChoices = false }", COMPONENTS)
+        self.assertIn("if !showsPinnedBackControl", COMPONENTS)
+        self.assertNotIn("if pinned { showsPetChoices = false }", COMPONENTS)
         self.assertIn("Button(action: store.beginCategoryEditing)", COMPONENTS)
 
     def test_scroll_stability_and_content_owners_are_preserved(self):
@@ -134,6 +137,74 @@ class MarketplaceDeckRestorationTests(unittest.TestCase):
         ):
             self.assertIn(token, dock)
         self.assertIn("PPMarketplacePressStyle", COMPONENTS)
+
+    def test_hero_illustration_anchor_and_rail_persistence_and_motion(self):
+        switcher = region(COMPONENTS, "struct PPMarketplacePetSwitcher:", "struct PPMarketplacePetChoices:")
+        choices = region(COMPONENTS, "struct PPMarketplacePetChoices:", "struct PPMarketplaceNavigationCircle:")
+        dock = region(COMPONENTS, "struct PPMarketplaceCurrentDock: View {", "private struct PPMarketplaceRefinementLabel: View")
+
+        # 1. Hero illustration Y-anchor stays fixed across expand/collapse, with RTL/LTR facing & change motion
+        portrait = region(COMPONENTS, "private struct PPMarketplacePetPortrait:", "private struct PPMarketplacePetSwitcher:")
+        self.assertIn("authoredForRTL: Bool", portrait)
+        self.assertIn("return isRightToLeft ? 1 : -1", portrait)
+        self.assertIn("return isRightToLeft ? -1 : 1", portrait)
+        self.assertIn(".scaleEffect(x: horizontalScale, y: 1)", portrait)
+        self.assertIn("let barOverlap = showsPinnedBackControl ? 0 : PPSpace.sm", dock)
+        self.assertNotIn("showsPinnedBackControl || showsPetChoices", dock)
+        self.assertIn(".offset(y: bodyInset - barOverlap)", switcher)
+        self.assertNotIn("expanded ? 0 : bodyInset - barOverlap", switcher)
+        self.assertIn("portraitChangeTransition", switcher)
+        self.assertIn("PPMarketplaceMenuMotion.portraitChange", switcher)
+        self.assertIn("displayedMainKindID", switcher)
+
+        # 2. Expanded/collapsed user selection persists and is not auto-reset
+        self.assertIn("enum PPMarketplacePetRailPreference", STORE)
+        self.assertIn('"PPMarketplaceMainKindsRailExpanded"', STORE)
+        self.assertIn("PPMarketplacePetRailPreference.isExpanded()", dock)
+        self.assertIn("PPMarketplacePetRailPreference.setExpanded(isExpanded)", dock)
+        self.assertNotIn("expanded = false", switcher)
+        self.assertNotIn("if pinned { showsPetChoices = false }", dock)
+        self.assertNotIn("showsPetChoices = false", dock)
+        # Only accessibility escape inside choices may explicitly collapse
+        self.assertEqual(choices.count("expanded = false"), 2)
+        self.assertIn(".accessibilityAction(.escape)", choices)
+
+        # 3. Categories rail visibility motion + UIKit hosting foreground gate + Reduce Motion static path
+        self.assertIn("enum PPMarketplaceRuntimeMotion", SCREEN)
+        self.assertIn("UIApplication.shared.applicationState != .active", SCREEN)
+        self.assertIn("UIApplication.shared.applicationState != .active", dock)
+        self.assertIn("PPMarketplaceMenuMotion.railVisibility", COMPONENTS)
+        self.assertIn("struct PPMarketplaceRailApertureModifier: AnimatableModifier", COMPONENTS)
+        self.assertIn("struct PPMarketplaceRailItemRevealModifier: AnimatableModifier", COMPONENTS)
+        self.assertIn("isRightToLeft ? -12 : 12", COMPONENTS)
+        self.assertIn("setPetChoicesExpanded(", dock)
+        self.assertIn("railRevealProgress", dock)
+        self.assertIn("var animatableData: CGFloat", COMPONENTS)
+
+        # 4. Collection top inset, opaque filters bar (no bottom dock fade), & leading/trailing faded rail separator
+        self.assertIn(".padding(.top, PPSpace.base)", SCREEN)
+        self.assertNotIn("dockFadeHeight", COMPONENTS)
+        dock_bg = region(COMPONENTS, "private struct PPMarketplaceLiveDockBackgroundContent: View {", "// MARK: - Reusable Top Deck Horizon Separator")
+        self.assertIn("Color.ppSurface\n                    .clipShape(canopyClip)", dock_bg)
+        self.assertNotIn("Color.ppSurface.opacity(0)", dock_bg)
+        self.assertIn("struct PPMarketplaceRailsFadedSeparator: View", COMPONENTS)
+        self.assertIn("PPMarketplaceRailsFadedSeparator()", dock)
+        separator = region(COMPONENTS, "struct PPMarketplaceRailsFadedSeparator: View", "private enum PPMarketplaceMenuMotion")
+        for token in ("LinearGradient(", ".init(color: .clear, location: 0.00)",
+                      ".init(color: .clear, location: 1.00)", "startPoint: .leading", "endPoint: .trailing"):
+            self.assertIn(token, separator)
+
+        # 5. Categories rail uses Home screen Main Kinds pet image pipeline
+        self.assertIn("PPHomeDataBridge categoryPresentationForObject:mainKind", BRIDGE_M)
+        self.assertIn("imageURL", BRIDGE_H)
+        self.assertIn("localImage", BRIDGE_H)
+        self.assertIn("imageURL: option.imageURL", STORE)
+        self.assertIn("localImage: option.localImage", STORE)
+        self.assertIn("PPMarketplaceHomeMainKindAvatar(", choices)
+        self.assertNotIn("PPMarketplacePetPortrait(kindID: choice.id, isShortcut: true)", choices)
+        self.assertIn("AppRemoteImage(", COMPONENTS)
+        self.assertIn("marketplaceRailBackdrop", COMPONENTS)
+        self.assertIn("marketplaceRailScale", COMPONENTS)
 
 
 if __name__ == "__main__":

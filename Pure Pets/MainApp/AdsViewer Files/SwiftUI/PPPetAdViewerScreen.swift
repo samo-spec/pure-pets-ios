@@ -367,6 +367,7 @@ struct PPPetAdViewerScreen: View {
                         authenticationRevision: authenticationRevision
                     )
                     .id(ObjectIdentifier(ad))
+                    .ppSwipe()
                 } else {
                     EmptyView()
                 }

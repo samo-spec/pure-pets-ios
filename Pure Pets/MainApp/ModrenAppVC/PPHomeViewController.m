@@ -288,7 +288,7 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
 
 - (void)pp_homeOpenCart
 {
-    if (![PPFunc PPUserCheck]) {
+    if (![PPAuthGateCoordinator.shared requireAuthForRoute:PPAuthPendingRouteCart petProfile:nil from:self]) {
         return;
     }
     CartViewController *cart = [CartViewController new];
@@ -297,7 +297,7 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
 
 - (void)pp_homeOpenNotifications
 {
-    if (![PPFunc PPUserCheck]) {
+    if (![PPAuthGateCoordinator.shared requireAuthForRoute:PPAuthPendingRouteNotificationsInbox petProfile:nil from:self]) {
         return;
     }
     PPRootTabBarController *root = [self.tabBarController isKindOfClass:PPRootTabBarController.class]
@@ -424,8 +424,7 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
 
 - (void)pp_homeOpenPetProfiles
 {
-    if (!UserManager.sharedManager.isUserLoggedIn) {
-        [UserManager showPromptOnTopController];
+    if (![PPAuthGateCoordinator.shared requireAuthForRoute:PPAuthPendingRoutePetProfiles petProfile:nil from:self]) {
         return;
     }
     UIViewController *destination = [PPPetProfilesViewController new];
@@ -441,14 +440,13 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
 
 - (void)pp_homeOpenPetEditor:(NSObject *)object
 {
-    if (!UserManager.sharedManager.isUserLoggedIn) {
-        [UserManager showPromptOnTopController];
-        return;
-    }
     PPPetProfile *pet =
         [object isKindOfClass:PPPetProfile.class]
             ? (PPPetProfile *)object
             : nil;
+    if (![PPAuthGateCoordinator.shared requireAuthForRoute:PPAuthPendingRoutePetEditor petProfile:pet from:self]) {
+        return;
+    }
     UIViewController *destination =
         [[PPPetProfileEditorViewController alloc] initWithPet:pet];
     [PPHomeHelper pushViewControllerSafely:destination
@@ -471,7 +469,7 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
 
 - (void)pp_homeOpenOrderHistory
 {
-    if (![PPFunc PPUserCheck]) {
+    if (![PPAuthGateCoordinator.shared requireAuthForRoute:PPAuthPendingRouteOrderHistory petProfile:nil from:self]) {
         return;
     }
     [PPHomeHelper pushViewControllerSafely:[OrderHistoryViewController new]

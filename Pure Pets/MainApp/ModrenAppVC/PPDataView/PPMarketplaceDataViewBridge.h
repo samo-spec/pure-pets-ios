@@ -16,9 +16,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, assign, readonly) NSInteger identifier;
 @property (nonatomic, copy, readonly) NSString *title;
+@property (nonatomic, copy, readonly, nullable) NSString *imageURL;
+@property (nonatomic, strong, readonly, nullable) UIImage *localImage;
 
 - (instancetype)initWithIdentifier:(NSInteger)identifier
-                              title:(NSString *)title NS_DESIGNATED_INITIALIZER;
+                             title:(NSString *)title;
+- (instancetype)initWithIdentifier:(NSInteger)identifier
+                             title:(NSString *)title
+                          imageURL:(nullable NSString *)imageURL
+                        localImage:(nullable UIImage *)localImage NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
 @end

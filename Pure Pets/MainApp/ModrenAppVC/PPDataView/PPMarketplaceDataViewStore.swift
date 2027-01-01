@@ -246,6 +246,24 @@ struct PPMarketplaceItemRecord: Identifiable {
 struct PPMarketplaceMainKindChoice: Identifiable {
     let id: Int
     let title: String
+    var imageURL: String? = nil
+    var localImage: UIImage? = nil
+}
+
+@available(iOS 15.0, *)
+enum PPMarketplacePetRailPreference {
+    static let expandedDefaultsKey = "PPMarketplaceMainKindsRailExpanded"
+
+    static func isExpanded(defaults: UserDefaults = .standard) -> Bool {
+        guard defaults.object(forKey: expandedDefaultsKey) != nil else {
+            return false
+        }
+        return defaults.bool(forKey: expandedDefaultsKey)
+    }
+
+    static func setExpanded(_ expanded: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(expanded, forKey: expandedDefaultsKey)
+    }
 }
 
 @available(iOS 15.0, *)
@@ -398,7 +416,9 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             .map { option in
             PPMarketplaceMainKindChoice(
                 id: option.identifier,
-                title: option.title
+                title: option.title,
+                imageURL: option.imageURL,
+                localImage: option.localImage
             )
         }
         return [

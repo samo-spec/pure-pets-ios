@@ -142,8 +142,11 @@ public final class PPRootStore: ObservableObject {
             return
         }
 
-        if tab == .chats && !sessionState.isLoggedIn {
-            UserManager.showPromptOnTopController()
+        if (tab == .myAds || tab == .chats || tab == .create) && !sessionState.isLoggedIn {
+            _ = PPAuthGateCoordinator.shared.requireAuth(
+                forTabIndex: tab.rawValue,
+                from: actionHandler?.topVisibleViewController()
+            )
             return
         }
 

@@ -853,7 +853,9 @@ private struct PPUserMenuIdentityHeader: View {
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     if state.isLoading { ProgressView() }
-                    notifications
+                    if state.isLoggedIn {
+                        notifications
+                    }
                 }
                 if typeSize >= .xxLarge {
                     VStack(alignment: .leading, spacing: PPSpace.sm) { account }
@@ -864,8 +866,13 @@ private struct PPUserMenuIdentityHeader: View {
             .ppStitchedHeroContent()
             .background(PPMenuStitchArtwork(artwork: .fabric))
 
-            heroActionTray
-                .padding(.horizontal, PPSpace.base)
+            if state.isLoggedIn {
+                heroActionTray
+                    .padding(.horizontal, PPSpace.base)
+            } else {
+                guestAuthCard
+                    .padding(.horizontal, PPSpace.base)
+            }
         }
         .sheet(isPresented: $showCompletion, onDismiss: {
             guard editAfterDismiss else { return }
@@ -951,6 +958,62 @@ private struct PPUserMenuIdentityHeader: View {
             .accessibilityIdentifier("menu.hero.completion")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var guestAuthCard: some View {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            HStack(spacing: PPSpace.md) {
+                Image(systemName: "person.crop.circle.badge.plus")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Color.ppPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(loc("user_menu_guest_eyebrow"))
+                        .font(PPUserMenuFont.bold(size: 18, relativeTo: .headline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                    Text(loc("user_menu_guest_subtitle"))
+                        .font(PPUserMenuFont.regular(size: 14, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                onAction(.login)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.right.circle.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                    Text(loc("user_menu_login_action"))
+                        .font(PPUserMenuFont.bold(size: 17, relativeTo: .headline))
+                }
+                .foregroundStyle(Color.white)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(
+                    LinearGradient(
+                        colors: [Color.ppPrimary, Color.ppPressedAction],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+            }
+            .buttonStyle(PPMenuCardButtonStyle())
+        }
+        .padding(PPSpace.base)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
+                .strokeBorder(Color.ppPrimary.opacity(0.22), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .accessibilityIdentifier("menu.hero.guestAuthCard")
     }
 
     private var heroActionTray: some View {
@@ -1228,7 +1291,9 @@ struct PPUserMenuPhoneView: View {
                     if state.isLoggedIn && !Self.temporarilyHidesPersonalInformationSection {
                         accountSummarySection
                     }
-                    activitySection
+                    if state.isLoggedIn {
+                        activitySection
+                    }
                     preferencesSection
                     toolsSection
                 }
@@ -1521,14 +1586,18 @@ struct PPUserMenuPadView: View {
                         // Workspace Header Bar
                         padWorkspaceHeader
 
-                        // Telemetry Metric Deck (Adaptive: 2x2 or 4x1)
-                        padTelemetryDeck(workspaceWidth: workspaceWidth)
+                        if state.isLoggedIn {
+                            // Telemetry Metric Deck (Adaptive: 2x2 or 4x1)
+                            padTelemetryDeck(workspaceWidth: workspaceWidth)
 
-                        // Live Order Tracker Command Unit (Adaptive: Spatial Card or Stepper)
-                        padOrderTrackerSection(workspaceWidth: workspaceWidth)
+                            // Live Order Tracker Command Unit (Adaptive: Spatial Card or Stepper)
+                            padOrderTrackerSection(workspaceWidth: workspaceWidth)
 
-                        // Activity & Commerce Services Deck (Adaptive: 1-col or 2-col)
-                        padActivityDeck(workspaceWidth: workspaceWidth)
+                            // Activity & Commerce Services Deck (Adaptive: 1-col or 2-col)
+                            padActivityDeck(workspaceWidth: workspaceWidth)
+                        } else {
+                            padGuestAuthCard
+                        }
 
                         Spacer(minLength: 40)
                     }
@@ -1839,6 +1908,67 @@ struct PPUserMenuPadView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 4)
+    }
+
+    private var padGuestAuthCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.ppPrimary.opacity(0.12))
+                        .frame(width: 52, height: 52)
+                    Image(systemName: "person.crop.circle.badge.plus")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundColor(Color.ppPrimary)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(loc("user_menu_guest_eyebrow"))
+                        .font(PPUserMenuFont.bold(size: 20, relativeTo: .title3))
+                        .foregroundColor(Color.ppTextPrimary)
+                    Text(loc("user_menu_guest_subtitle"))
+                        .font(PPUserMenuFont.regular(size: 14, relativeTo: .subheadline))
+                        .foregroundColor(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+
+            Button(action: {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                onAction(.login)
+            }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.right.circle.fill")
+                        .font(.system(size: 15, weight: .bold))
+                    Text(loc("user_menu_login_action"))
+                        .font(PPUserMenuFont.bold(size: 15, relativeTo: .headline))
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .background(
+                    LinearGradient(
+                        colors: [Color.ppPrimary, Color.ppPressedAction],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(PPMenuCardButtonStyle())
+            .hoverEffect(.lift)
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.ppMenuCardSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(Color.ppPrimary.opacity(0.22), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(0.04), radius: 12, x: 0, y: 4)
+        )
     }
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

@@ -649,6 +649,7 @@
 		F2A7E6BA2FF722F800BDC981 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = F2A7E6B82FF722F800BDC981 /* README.md */; };
 		F2A7E6BC2FF722F800BDC981 /* PPFormEngine.m in Sources */ = {isa = PBXBuildFile; fileRef = F2A7E6B62FF722F800BDC981 /* PPFormEngine.m */; };
 		F2A83AD52F88781C00930857 /* PPNavigationController.m in Sources */ = {isa = PBXBuildFile; fileRef = F2A83ACB2F88781B00930857 /* PPNavigationController.m */; };
+		AD2BAE7F9A4B47219F0D3DCE /* PPSwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 046C120D9B594DE6A41076BE /* PPSwipe.swift */; };
 		F2A83AD62F88781C00930857 /* PPBottomBarManager.m in Sources */ = {isa = PBXBuildFile; fileRef = F2A83AC72F88781B00930857 /* PPBottomBarManager.m */; };
 		F2A83AD72F88781C00930857 /* UITabBarItem+PPAdditions.m in Sources */ = {isa = PBXBuildFile; fileRef = F2A83ACD2F88781B00930857 /* UITabBarItem+PPAdditions.m */; };
 		F2A903452F9E7B680097485B /* PPPetCareVetCell.m in Sources */ = {isa = PBXBuildFile; fileRef = F2A903442F9E7B680097485B /* PPPetCareVetCell.m */; };
@@ -834,6 +835,7 @@
 		F2E900000000000000000068 /* PPRootNavigationDelegateProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E900000000000000000067 /* PPRootNavigationDelegateProxy.swift */; };
 		F2E90000000000000000006A /* PPRootObjCAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E900000000000000000069 /* PPRootObjCAdapter.swift */; };
 		F2E90000000000000000006C /* PPRootStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E90000000000000000006B /* PPRootStore.swift */; };
+		2D737BB1CFA349868EC9A703 /* PPAuthGateCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F165E2B0B63E4C8F8915CFEE /* PPAuthGateCoordinator.swift */; };
 		F2E90000000000000000006E /* PPRootSwiftCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E90000000000000000006D /* PPRootSwiftCoordinator.swift */; };
 		F2E900000000000000000074 /* PPRootFeatureFlag.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E900000000000000000073 /* PPRootFeatureFlag.swift */; };
 		F2E900000000000000000076 /* PPBlockedAccountState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E900000000000000000075 /* PPBlockedAccountState.swift */; };
@@ -2113,6 +2115,7 @@
 		F2A83AC92F88781B00930857 /* PPNavBarTitleView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPNavBarTitleView.m; sourceTree = "<group>"; };
 		F2A83ACA2F88781B00930857 /* PPNavigationController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPNavigationController.h; sourceTree = "<group>"; };
 		F2A83ACB2F88781B00930857 /* PPNavigationController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPNavigationController.m; sourceTree = "<group>"; };
+		046C120D9B594DE6A41076BE /* PPSwipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPSwipe.swift; sourceTree = "<group>"; };
 		F2A83ACC2F88781B00930857 /* UITabBarItem+PPAdditions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "UITabBarItem+PPAdditions.h"; sourceTree = "<group>"; };
 		F2A83ACD2F88781B00930857 /* UITabBarItem+PPAdditions.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "UITabBarItem+PPAdditions.m"; sourceTree = "<group>"; };
 		F2A83ACE2F88781B00930857 /* UIViewController+PPNavBar.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "UIViewController+PPNavBar.h"; sourceTree = "<group>"; };
@@ -2409,6 +2412,7 @@
 		F2E900000000000000000067 /* PPRootNavigationDelegateProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPRootNavigationDelegateProxy.swift; sourceTree = "<group>"; };
 		F2E900000000000000000069 /* PPRootObjCAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPRootObjCAdapter.swift; sourceTree = "<group>"; };
 		F2E90000000000000000006B /* PPRootStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPRootStore.swift; sourceTree = "<group>"; };
+		F165E2B0B63E4C8F8915CFEE /* PPAuthGateCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAuthGateCoordinator.swift; sourceTree = "<group>"; };
 		F2E90000000000000000006D /* PPRootSwiftCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPRootSwiftCoordinator.swift; sourceTree = "<group>"; };
 		F2E90000000000000000006F /* PPRootBuildReadinessReport.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = PPRootBuildReadinessReport.md; sourceTree = "<group>"; };
 		F2E900000000000000000070 /* PPRootDependencyReport.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = PPRootDependencyReport.md; sourceTree = "<group>"; };
@@ -4563,6 +4567,7 @@
 				F2A83AC92F88781B00930857 /* PPNavBarTitleView.m */,
 				F2A83ACA2F88781B00930857 /* PPNavigationController.h */,
 				F2A83ACB2F88781B00930857 /* PPNavigationController.m */,
+				046C120D9B594DE6A41076BE /* PPSwipe.swift */,
 				F2A83ACC2F88781B00930857 /* UITabBarItem+PPAdditions.h */,
 				F2A83ACD2F88781B00930857 /* UITabBarItem+PPAdditions.m */,
 				A11D00052FFD100000000005 /* UIViewController+PPBottomSurface.h */,
@@ -5239,6 +5244,7 @@
 			isa = PBXGroup;
 			children = (
 				F2E90000000000000000006B /* PPRootStore.swift */,
+				F165E2B0B63E4C8F8915CFEE /* PPAuthGateCoordinator.swift */,
 				F2E90000000000000000006D /* PPRootSwiftCoordinator.swift */,
 			);
 			path = Coordinator;
@@ -5810,6 +5816,7 @@
 				F2E900000000000000000068 /* PPRootNavigationDelegateProxy.swift in Sources */,
 				F2E90000000000000000006A /* PPRootObjCAdapter.swift in Sources */,
 				F2E90000000000000000006C /* PPRootStore.swift in Sources */,
+				2D737BB1CFA349868EC9A703 /* PPAuthGateCoordinator.swift in Sources */,
 				F2E90000000000000000006E /* PPRootSwiftCoordinator.swift in Sources */,
 				F2E900000000000000000074 /* PPRootFeatureFlag.swift in Sources */,
 				F2E900000000000000000076 /* PPBlockedAccountState.swift in Sources */,
@@ -6232,6 +6239,7 @@
 				D4A302000000000000000004 /* PPCartBranchBannerView.m in Sources */,
 				F2C0DE042FA1000000000004 /* PPPremuimChekoutView.swift in Sources */,
 				F2A83AD52F88781C00930857 /* PPNavigationController.m in Sources */,
+				AD2BAE7F9A4B47219F0D3DCE /* PPSwipe.swift in Sources */,
 				F2A83AD62F88781C00930857 /* PPBottomBarManager.m in Sources */,
 				F2A83AD72F88781C00930857 /* UITabBarItem+PPAdditions.m in Sources */,
 				F27314922F31995A00FFA0B8 /* PPPaymentMethodCell.m in Sources */,

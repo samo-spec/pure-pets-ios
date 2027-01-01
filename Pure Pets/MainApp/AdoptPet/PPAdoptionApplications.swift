@@ -278,7 +278,9 @@ private struct PPAdoptionInbox: View {
                     CommunityAdoptionApplicationDetailScreen(
                         item: ["applicationId": selected, "routeRecipient": store.viewer],
                         messagingEnabled: store.messagingEnabled, onChanged: {}
-                    ).id(selected)
+                    )
+                    .id(selected)
+                    .ppSwipe()
                 } label: { EmptyView() }
                 .hidden()
             }

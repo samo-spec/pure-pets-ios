@@ -34,6 +34,7 @@
 #import "PPDataViewVM.h"
 #import "PPFirebaseSessionBridge.h"
 #import "PPFunc.h"
+#import "PPHomeDataBridge.h"
 #import "PPHomeHelper.h"
 #import "PPHUD.h"
 #import "PPNavigationController.h"
@@ -95,7 +96,18 @@ static NSString *PPMarketplaceTrimmedString(id value)
 @implementation PPMarketplaceTaxonomyOption
 
 - (instancetype)initWithIdentifier:(NSInteger)identifier
-                              title:(NSString *)title
+                             title:(NSString *)title
+{
+    return [self initWithIdentifier:identifier
+                              title:title
+                           imageURL:nil
+                         localImage:nil];
+}
+
+- (instancetype)initWithIdentifier:(NSInteger)identifier
+                             title:(NSString *)title
+                          imageURL:(nullable NSString *)imageURL
+                        localImage:(nullable UIImage *)localImage
 {
     self = [super init];
     if (!self) {
@@ -103,6 +115,9 @@ static NSString *PPMarketplaceTrimmedString(id value)
     }
     _identifier = identifier;
     _title = [title copy] ?: @"";
+    NSString *trimmedURL = PPMarketplaceTrimmedString(imageURL);
+    _imageURL = trimmedURL.length > 0 ? [trimmedURL copy] : nil;
+    _localImage = localImage;
     return self;
 }
 
@@ -292,9 +307,20 @@ static NSString *PPMarketplaceTrimmedString(id value)
 {
     NSMutableArray<PPMarketplaceTaxonomyOption *> *options = [NSMutableArray array];
     for (MainKindsModel *mainKind in self.mainKinds) {
+        NSDictionary<NSString *, id> *presentation =
+            [PPHomeDataBridge categoryPresentationForObject:mainKind];
+        NSString *rawImageURL = [presentation[@"imageURL"] isKindOfClass:NSString.class]
+            ? presentation[@"imageURL"]
+            : @"";
+        NSString *imageURL = rawImageURL.length > 0 ? rawImageURL : nil;
+        UIImage *localImage = [presentation[@"localImage"] isKindOfClass:UIImage.class]
+            ? presentation[@"localImage"]
+            : (mainKind.KindImageFile ?: mainKind.image);
         [options addObject:[[PPMarketplaceTaxonomyOption alloc]
             initWithIdentifier:[self identifierForMainKind:mainKind]
-                         title:[self displayTitleForMainKind:mainKind]]];
+                         title:[self displayTitleForMainKind:mainKind]
+                      imageURL:imageURL
+                    localImage:localImage]];
     }
     return options;
 }

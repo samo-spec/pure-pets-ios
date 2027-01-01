@@ -4,6 +4,18 @@ import UIKit
 // Only the deck and canopy subscribe to scroll progress; the feed does not.
 @available(iOS 15.0, *)
 @MainActor
+enum PPMarketplaceRuntimeMotion {
+    /// `PPMarketplaceDataViewScreen` runs inside UIKit's `UIHostingController`
+    /// without a SwiftUI `App` scene, where `@Environment(\.scenePhase)` stays
+    /// `.inactive` even while foregrounded. Check `UIApplication` so active taps
+    /// animate while backgrounding still halts motion.
+    static func isHostSceneInactive(_ scenePhase: ScenePhase) -> Bool {
+        scenePhase != .active && UIApplication.shared.applicationState != .active
+    }
+}
+
+@available(iOS 15.0, *)
+@MainActor
 private final class PPMarketplaceSeamLifetime {
     let driver = PPMarketplaceSeamDriver()
 }
@@ -191,7 +203,7 @@ struct PPMarketplaceDataViewScreen: View {
                                         ? PPMarketplaceContentGeometry.mosaicCellSpacing
                                         : horizontalContentInset
                                 )
-                                .padding(.top, PPSpace.xs)
+                                .padding(.top, PPSpace.base)
                                 .opacity(
                                     isAwaitingRetainedReplacement ? 0.54 : 1
                                 )
@@ -430,7 +442,7 @@ struct PPMarketplaceDataViewScreen: View {
             }
         }
         .onChange(of: scenePhase) { phase in
-            if phase != .active {
+            if PPMarketplaceRuntimeMotion.isHostSceneInactive(phase) {
                 hasPresentedEntrance = true
                 hasCompletedInitialEntrance = true
             }
@@ -463,7 +475,7 @@ struct PPMarketplaceDataViewScreen: View {
               !reduceMotion,
               !switchControlEnabled,
               !voiceOverEnabled,
-              scenePhase == .active else { return .zero }
+              !PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase) else { return .zero }
         switch store.contentPresentationIntent {
         case .sectionChange(let direction), .navigation(let direction):
             let outgoingLogicalOffset: CGFloat = direction >= 0 ? -18 : 18
@@ -578,14 +590,15 @@ struct PPMarketplaceDataViewScreen: View {
     }
 
     private var contentMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+        reduceMotion || switchControlEnabled || voiceOverEnabled
+            || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase)
     }
 
     @MainActor
     private func presentEntranceIfNeeded() async {
         guard !hasPresentedEntrance else { return }
 
-        if entranceMotionIsDisabled || scenePhase != .active {
+        if entranceMotionIsDisabled || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase) {
             hasPresentedEntrance = true
             hasCompletedInitialEntrance = true
         } else {
@@ -671,7 +684,8 @@ private struct PPMarketplaceEntranceModifier: ViewModifier {
     }
 
     private var entranceMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+        reduceMotion || switchControlEnabled || voiceOverEnabled
+            || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase)
     }
 }
 
@@ -1128,7 +1142,8 @@ private struct PPMarketplaceContent: View {
             value: store.isRefreshing
         )
         .transaction { transaction in
-            if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
+            if reduceMotion || switchControlEnabled || voiceOverEnabled
+                || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase) {
                 transaction.animation = nil
                 transaction.disablesAnimations = true
             }
@@ -1152,7 +1167,8 @@ private struct PPMarketplaceContent: View {
     }
 
     private var contentMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+        reduceMotion || switchControlEnabled || voiceOverEnabled
+            || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase)
     }
 
     private var cellInitialLeadIn: Double {
@@ -1640,7 +1656,8 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
     }
 
     private var cellMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+        reduceMotion || switchControlEnabled || voiceOverEnabled
+            || PPMarketplaceRuntimeMotion.isHostSceneInactive(scenePhase)
     }
 
     private var isViewportWaveCard: Bool {

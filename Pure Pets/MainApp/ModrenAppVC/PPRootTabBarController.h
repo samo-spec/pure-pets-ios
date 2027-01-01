@@ -24,6 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 typedef void (^PPCartFloatingBarOpenHandler)(void);
 @class ChatThreadModel;
+@class PPPetProfile;
 @class PPRootSwiftCoordinator;
  
 @interface PPRootTabBarController : UITabBarController <UITabBarControllerDelegate>
@@ -51,6 +52,9 @@ typedef void (^PPCartFloatingBarOpenHandler)(void);
 
 - (void)pp_setCustomAccentColor:(nullable UIColor *)accentColor;
 - (void)pp_refreshBottomTabBarForLanguageChange;
++ (void)pp_reloadAppUIAfterSignIn;
+- (void)pp_executePendingAuthTabIndex:(NSInteger)tabIndex;
+- (void)pp_executePendingAuthRoute:(NSInteger)route petProfile:(nullable PPPetProfile *)petProfile;
 @end
 
 

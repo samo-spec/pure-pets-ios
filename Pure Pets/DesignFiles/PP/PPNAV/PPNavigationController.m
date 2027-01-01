@@ -6,6 +6,7 @@
 //
 
 #import <objc/runtime.h>
+#import "Pure_Pets-Swift.h"
 
 #if __has_include("BBNavigationBar.h")
 #import "BBNavigationBar.h"
@@ -277,10 +278,7 @@ static char kPPInteractivePopDelegateKey;
 }
 
 - (void)pp_enableInteractivePopGesture {
-    if (self.interactivePopGestureRecognizer) {
-        self.interactivePopGestureRecognizer.enabled = YES;
-        self.interactivePopGestureRecognizer.delegate = [self pp_interactivePopGestureDelegate];
-    }
+    [PPSwipe.shared enableOn:self];
 }
 
 - (void)pp_swizzled_pushViewController:(UIViewController *)viewController animated:(BOOL)animated {
@@ -358,7 +356,7 @@ static char kPPInteractivePopDelegateKey;
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer
 {
-    return [[self pp_interactivePopGestureDelegate] gestureRecognizerShouldBegin:gestureRecognizer];
+    return [PPSwipe.shared gestureRecognizerShouldBegin:gestureRecognizer];
 }
 
 // ✅ Prevent iOS from “borrowing” appearance from pushed VC
