@@ -7,6 +7,7 @@
 //
 
 import AVKit
+import Combine
 import FirebaseAuth
 import FirebaseFirestore
 import SwiftUI
@@ -14,19 +15,29 @@ import UIKit
 
 /// Shared visual geometry for consumer cards, including Home and UIKit hosts.
 enum PPUniversalCardMetrics {
-    static let cornerRadius: CGFloat = 18
-    static let mediaCornerRadius: CGFloat = 10
+    static let cornerRadius: CGFloat = 21
+    static let mediaCornerRadius: CGFloat = 14
+    static let anchorDepth: CGFloat = 24
+    static let informationInset: CGFloat = 12
+    static let actionInset: CGFloat = 10
+    static let horizontalInset: CGFloat = 3
+    static let verticalInset: CGFloat = 2
     static let identityMediaCornerRadius: CGFloat = PPCorner.small
-    // Service-only media geometry. The image and its canvas share one shape.
-    static let serviceMediaCornerRadius: CGFloat = PPCorner.small
-    static let serviceMediaHorizontalInset: CGFloat = PPSpace.sm
-    static let productProviderMediaHorizontalInset: CGFloat = PPSpace.sm / 2
+    // The Home rail reads this same inset when sizing its 4:3 service photo.
+    static let serviceMediaCornerRadius: CGFloat = mediaCornerRadius
+    static let serviceMediaHorizontalInset: CGFloat = 0
+    static let providerHeaderInset: CGFloat = PPSpace.sm / 2
     static let actionCornerRadius: CGFloat = 14
-    static let actionKeyCornerRadius: CGFloat = 12
+    static let actionKeyCornerRadius: CGFloat = actionCornerRadius
     static let utilityCornerRadius: CGFloat = 10
-    static let utilityCornerInset: CGFloat = 5
+    static let utilityCornerInset: CGFloat = 1
     static let utilityVisualSize: CGFloat = 32
     static let minimumTouchTarget: CGFloat = 44
+
+    static let minimumRowMediaWidth: CGFloat = 112
+    static func rowMediaWidth(for width: CGFloat) -> CGFloat {
+        min(144, max(minimumRowMediaWidth, width * 0.32))
+    }
 }
 
 /// Quiet, opaque backing for image controls; the hit target remains 44pt.
@@ -37,22 +48,113 @@ struct PPUniversalCardUtilitySurface: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PPUniversalCardMetrics.utilityCornerRadius, style: .continuous)
+        let shape = Circle()
         shape
             .fill(Color.ppSurfaceRaised)
             .overlay {
-                if selected { shape.fill(tint.opacity(0.10)) }
+                if selected { shape.fill(tint.opacity(0.06)) }
             }
             .overlay {
                 shape.strokeBorder(
                     contrast == .increased ? Color.ppTextPrimary :
-                        (selected ? tint.opacity(0.45) : Color.ppSeparator.opacity(0.55)),
+                        Color.ppSeparator.opacity(0.24),
                     lineWidth: contrast == .increased ? 1.5 : 0.75
                 )
             }
             .frame(width: PPUniversalCardMetrics.utilityVisualSize, height: PPUniversalCardMetrics.utilityVisualSize)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// The top of the card's own surface rises through the lower edge of the
+/// photograph. Only the silhouette mirrors. Numbers keep their own direction.
+@available(iOS 16.0, *)
+private struct PPUniversalAnchorShape: Shape {
+    let isRightToLeft: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let end = rect.maxX
+        let y = rect.minY
+        let radius = min(rect.height, rect.width) * 14 / 24
+        let foot = min(rect.height, rect.width) - radius
+        let join = end - foot
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: y))
+        path.addLine(to: CGPoint(x: join - radius, y: y))
+        path.addCurve(to: CGPoint(x: join, y: y + radius),
+                      control1: CGPoint(x: join - 0.448 * radius, y: y),
+                      control2: CGPoint(x: join, y: y + 0.448 * radius))
+        path.addCurve(to: CGPoint(x: end, y: rect.maxY),
+                      control1: CGPoint(x: join, y: rect.maxY - 0.448 * foot),
+                      control2: CGPoint(x: end - 0.448 * foot, y: rect.maxY))
+        path.closeSubpath()
+        guard isRightToLeft else { return path }
+        return path.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1,
+                                               tx: rect.minX + rect.maxX, ty: 0))
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PPUniversalAnchorHeading: ViewModifier {
+    let overlapsMedia: Bool
+    var isPrice = false
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @ViewBuilder
+    private var tabSurface: some View {
+        // Mirror only the path. The price and currency keep their native order.
+        let tab = PPUniversalAnchorShape(isRightToLeft: direction == .rightToLeft)
+            .fill(Color.ppForeground)
+            .environment(\.layoutDirection, .leftToRight)
+            .frame(height: PPUniversalCardMetrics.anchorDepth)
+            .allowsHitTesting(false)
+
+        if isPrice {
+            // Keep the shadow on the photo side of the curve. The bottom
+            // edge must join the card without a seam or extra layout space.
+            let shadowRoom: CGFloat = 7
+            tab
+                .shadow(color: Color.ppTextPrimary.opacity(contrast == .increased ? 0.32 : 0.18),
+                        radius: 2.5, x: 0, y: -1)
+                .padding([.top, .horizontal], shadowRoom)
+                .clipped()
+                .padding([.top, .horizontal], -shadowRoom)
+        } else {
+            tab
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let depth = PPUniversalCardMetrics.anchorDepth
+        let baseline = content
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, PPUniversalCardMetrics.informationInset)
+            .padding(.top, 7)
+        Group {
+            if overlapsMedia && !typeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    content
+                        .fixedSize(horizontal: true, vertical: true)
+                        .padding(.leading, PPUniversalCardMetrics.informationInset)
+                        .padding(.trailing, 22)
+                        .padding(.top, 4)
+                        .frame(minHeight: depth + 4)
+                        .background(alignment: .top) { tabSurface }
+                        .padding(.trailing, 12)
+                        .padding(.top, -depth)
+                    baseline
+                }
+            } else {
+                baseline
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -929,8 +1031,16 @@ public struct PPUniversalCardView: View {
             .frame(minHeight: minimumHeight)
             .modifier(PPUniversalCardDirectActionSurface(store: store))
             .onAppear {
+                refreshCardLanguageIfNeeded()
                 // Reconcile after lazy eviction or an off-screen cart change.
                 if legacyIsHomePresentation { store.refreshCartQuantity() }
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(for: Notification.Name("LanguageDidChangeNotification"))
+                    .merge(with: NotificationCenter.default.publisher(for: Notification.Name("PPLanguageDidChangeNotification")))
+                    .receive(on: RunLoop.main)
+            ) { _ in
+                refreshCardLanguageIfNeeded()
             }
             .onChange(of: legacySourceSignature) { _ in
                 // The initializer is the first-render authority. Only a real
@@ -960,29 +1070,11 @@ public struct PPUniversalCardView: View {
         store.context.isAdvertisement || store.isSuggestionsAd
     }
 
-    private var isProductCommerce: Bool {
-        store.context.isCatalogCommerce ||
-            store.context == .market ||
-            store.context == .accessory ||
-            store.context == .savedForLater ||
-            store.viewModel?.modelContext == .forMarket ||
-            store.viewModel?.modelContext == .forContextAccessory ||
-            (store.viewModel?.modelObject is PetAccessory) ||
-            store.model.usesQuantityControl
-    }
-
     private var minimumHeight: CGFloat {
-        let isFood = store.context == .food ||
-            (store.context.isCatalogCommerce &&
-                (store.viewModel?.modelContext == .forFood ||
-                    (store.viewModel?.modelObject as? PetAccessory)?.isFood == true))
-        if store.layout != .focus,
-           (isProductCommerce || isFood || isAdsMode || store.layout == .pinterest),
-           (isHomeFeedShelf || !store.isHomePresentation || legacyDataViewPresentation) {
+        if store.layout != .focus && !store.model.isSkeleton &&
+            (isHomeFeedShelf || !store.isHomePresentation || legacyDataViewPresentation) {
             return 0
         }
-        // Service folios size to their content. Other modes keep their existing
-        // media-led sizing, including veterinary cards.
         if store.context == .services {
             return store.layout == .focus ? (dynamicTypeSize.isAccessibilitySize ? 780 : 500) : 0
         }
@@ -1000,6 +1092,18 @@ public struct PPUniversalCardView: View {
         }
         let baseHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 508 : 340
         return isAdsMode ? (baseHeight - 40) : baseHeight
+    }
+
+    // Direct SwiftUI cards can outlive their host's language switch. Preserve
+    // the state object, cart operation and media identity across that switch.
+    private func refreshCardLanguageIfNeeded() {
+        guard store.isRightToLeft != PPUniversalCellSwiftUIBridge.isRightToLeft() else { return }
+        if let legacyViewModel {
+            legacyViewModel.refreshLocalizedContent()
+            syncLegacySource()
+        } else {
+            store.refreshEnvironment()
+        }
     }
 
     private var legacySourceSignature: String {
@@ -1121,27 +1225,23 @@ private struct PPUniversalLegacyCardSnapshot {
             dataViewPresenter: dataViewPresentation,
             showsSubtitle: showsSubtitle
         )
-        var resolvedSubtitle: String? = nil
-        if dataViewPresentation {
-            if isAdLike {
-                let location = viewModel.location.trimmingCharacters(
-                    in: .whitespacesAndNewlines
-                )
-                resolvedSubtitle = location.isEmpty
-                    ? PPUniversalCardStore.localized(
-                        "ad_no_location_placeholder",
-                        fallback: "Location not specified"
-                    )
-                    : location
-            } else {
-                resolvedSubtitle = subtitle
-            }
+        // The first render and fitting pass must include the same location
+        // and subtitle as a later configure of this UIKit cell.
+        let resolvedSubtitle: String?
+        if isAdLike {
+            let location = viewModel.location.trimmingCharacters(in: .whitespacesAndNewlines)
+            resolvedSubtitle = location.isEmpty
+                ? PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified")
+                : location
+        } else {
+            resolvedSubtitle = dataViewPresentation || showsSubtitle ? subtitle : nil
         }
+        // Ads have a dedicated location fact. Ask for identity alone in every layout.
         let availabilityText = PPUniversalCellSwiftUIBridge.availabilityText(
             for: viewModel,
             context: objcContext,
-            horizontalLayout: horizontal,
-            dataViewPresenter: dataViewPresentation
+            horizontalLayout: !isAdLike && horizontal,
+            dataViewPresenter: !isAdLike && dataViewPresentation
         )
         let metadata = PPUniversalCellSwiftUIBridge.metadataText(for: viewModel)
         let metadataIcon =
@@ -1264,7 +1364,8 @@ private struct PPUniversalLegacyCardSnapshot {
             self.showsSaveForLater = false
             self.showsFavorite = false
         } else {
-            self.showsSaveForLater = false
+            self.showsSaveForLater = showsLeadingAction && viewModel.modelObject is PetAccessory &&
+                delegate?.responds(to: NSSelectorFromString("PPUniversalCell_tapSaveForLater:")) == true
             self.showsFavorite = showsLeadingAction
         }
         self.isSuggestionsAd = isSuggestionsAd
@@ -1708,8 +1809,8 @@ private final class PPUniversalCardStore: ObservableObject {
         let availabilityText = PPUniversalCellSwiftUIBridge.availabilityText(
             for: viewModel,
             context: objcContext,
-            horizontalLayout: horizontal,
-            dataViewPresenter: dataViewPresentation
+            horizontalLayout: !isAdLike && horizontal,
+            dataViewPresenter: !isAdLike && dataViewPresentation
         )
         let tone = Self.availabilityTone(
             PPUniversalCellSwiftUIBridge.availabilityTone(
@@ -1779,7 +1880,8 @@ private final class PPUniversalCardStore: ObservableObject {
             self.showsSaveForLater = false
             self.showsFavorite = false
         } else {
-            self.showsSaveForLater = false
+            self.showsSaveForLater = showsLeadingAction && viewModel.modelObject is PetAccessory &&
+                delegateResponds(to: "PPUniversalCell_tapSaveForLater:")
             self.showsFavorite = showsLeadingAction
         }
         self.showsOwnerMenu =
@@ -2079,10 +2181,18 @@ private final class PPUniversalCardStore: ObservableObject {
             }, cancelBlock: nil)
     }
 
-    func tapSaveForLater() {
-        guard !model.isSkeleton, let viewModel else {
-            return
-        }
+    private var canToggleSaveForLater: Bool {
+        // Saved items move as a specific document. Never pick a variant on
+        // the customer's behalf or create a cart item for a used listing.
+        showsSaveForLater && (isSavedForLater || (model.usesQuantityControl && !requiresVariantSelection))
+    }
+
+    private func tapSaveForLater(expectedState: Bool?) {
+        guard showsSaveForLater, !model.isSkeleton, !model.id.isEmpty,
+              let viewModel, requireAuthentication() else { return }
+        // A menu may stay open while another host saves or removes the item.
+        refreshSavedForLaterState()
+        guard canToggleSaveForLater, expectedState == isSavedForLater else { return }
         delegate?.ppUniversalCell_tapSave?(forLater: viewModel)
         refreshSavedForLaterState()
     }
@@ -2118,7 +2228,13 @@ private final class PPUniversalCardStore: ObservableObject {
             ))
         }
 
-        if delegateResponds(to: "PPUniversalCell_tapShare:") {
+        // Home forwards Share only for pet advertisements. Other delegates
+        // retain the actions supported by their existing host contracts.
+        let homeHost = (delegate as? NSObject).map { object in
+            NSClassFromString("PPHomeViewController").map { object.isKind(of: $0) } ?? false
+        } ?? false
+        if delegateResponds(to: "PPUniversalCell_tapShare:"),
+           !homeHost || viewModel?.modelObject is PetAd {
             items.append(
                 PPUniversalCardContextAction(
                     kind: .share,
@@ -2171,11 +2287,13 @@ private final class PPUniversalCardStore: ObservableObject {
 
         if isFavoritesLibrary { return items }
 
-        if delegateResponds(to: "PPUniversalCell_tapSaveForLater:") {
+        if canToggleSaveForLater && delegateResponds(to: "PPUniversalCell_tapSaveForLater:") {
             items.append(PPUniversalCardContextAction(
                 kind: .saveForLater,
-                title: Self.localized("saved_for_later", fallback: "Save for later"),
-                systemImage: "bookmark"
+                title: Self.localized(isSavedForLater ? "saved_for_later_unsave_action" : "cart_cell_save_for_later",
+                                      fallback: isSavedForLater ? "Unsave" : "Save for later"),
+                systemImage: isSavedForLater ? "bookmark.slash" : "bookmark",
+                expectedSavedState: isSavedForLater
             ))
         }
 
@@ -2197,14 +2315,14 @@ private final class PPUniversalCardStore: ObservableObject {
     }
 
     func performContextAction(
-        _ kind: PPUniversalCardContextActionKind,
+        _ action: PPUniversalCardContextAction,
         expectedServiceID: String? = nil
     ) {
         if let expectedServiceID {
             guard context == .services, model.id == expectedServiceID, !model.isSkeleton else { return }
         }
         PPUniversalHaptics.light()
-        switch kind {
+        switch action.kind {
         case .viewDetails:
             tapCard()
         case .favorite:
@@ -2220,9 +2338,7 @@ private final class PPUniversalCardStore: ObservableObject {
                 delegate?.ppUniversalCell_tapReport?(viewModel)
             }
         case .saveForLater:
-            if let viewModel {
-                delegate?.ppUniversalCell_tapSave?(forLater: viewModel)
-            }
+            tapSaveForLater(expectedState: action.expectedSavedState)
         }
     }
 
@@ -3003,18 +3119,11 @@ private struct PPUniversalServiceCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.ppForeground, in: shape)
+                .clipShape(shape)
                 .overlay {
-                    if isHomeFeedShelf && !store.isSelected && !store.isContextFocused && contrast != .increased {
-                        shape.strokeBorder(
-                            HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
-                            lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
-                        )
-                    } else {
-                        shape.strokeBorder(
-                            contrast == .increased ? Color.ppTextPrimary
-                                : (store.isSelected || store.isContextFocused ? Color.ppBrandPrimary : Color.ppSeparator),
-                            lineWidth: contrast == .increased || store.isSelected ? 1.5 : 0.75
-                        )
+                    if contrast == .increased || store.isSelected || store.isContextFocused {
+                        shape.strokeBorder(contrast == .increased ? Color.ppTextPrimary : Color.ppBrandPrimary,
+                                           lineWidth: store.isSelected ? 2 : 1.5)
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -3039,71 +3148,37 @@ private struct PPUniversalServiceCard: View {
         .onDisappear { store.stopMediaPlayback() }
     }
 
+    private var usesRow: Bool {
+        store.layout.isHorizontal && !typeSize.isAccessibilitySize && !fullWidthServiceMedia
+    }
+
+    private var photoWidth: CGFloat { compact ? 102 : 122 }
+
+    private var serviceActionHeight: CGFloat {
+        PPProductCardActionMetrics.height(for: typeSize)
+    }
+
     private func openSurface(_ note: PPUniversalServiceNote, condensed: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        ZStack(alignment: .bottomTrailing) {
             Button {
                 perform(note) {
                     PPUniversalHaptics.light()
                     store.tapCard()
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        category(note)
-                        title(note, condensed: condensed)
-                    }
-                    .padding(.horizontal, condensed ? PPSpace.sm : PPSpace.base)
-                    .padding(.vertical, PPSpace.sm)
-                    artwork(note, condensed: condensed)
-                        .padding(.horizontal, PPUniversalCardMetrics.serviceMediaHorizontalInset)
-                        .padding(.bottom, PPSpace.xs)
-                    VStack(alignment: .leading, spacing: condensed ? PPSpace.xs : PPSpace.sm) {
-                        VStack(alignment: .leading, spacing: condensed ? PPSpace.xs : PPSpace.sm) {
-                            if showsDescription, (!condensed || store.isNovaPresentation), !note.description.isEmpty, note.description != note.title {
-                                Text(note.description)
-                                    .font(HomeFont.regular(store.isNovaPresentation ? 12 : 14))
-                                    .foregroundStyle(Color.ppTextSecondary)
-                                    .lineLimit(store.isNovaPresentation ? 2 : (typeSize.isAccessibilitySize ? nil : 2))
-                                    .truncationMode(.tail)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            reviewSummary(note)
-                            terms(note)
-                            if let reason = store.model.reasonText, !reason.isEmpty {
-                                Label(reason, systemImage: store.model.isOwner && !store.model.isPubliclyVisible ? "eye.slash" : "info.circle")
-                                    .font(HomeFont.medium(12))
-                                    .foregroundStyle(Color.ppTextSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if let badge = store.model.badgeText, !badge.isEmpty, badge != note.category {
-                                Text(badge)
-                                    .font(HomeFont.medium(12))
-                                    .foregroundStyle(Color.ppAccentText)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                Group {
+                    if usesRow {
+                        HStack(alignment: .top, spacing: 0) {
+                            artwork(note, condensed: condensed)
+                                .frame(width: photoWidth)
+                            serviceInformation(note, condensed: condensed)
                         }
-                        .homeProductInformationRegion(.identity, enabled: isHomeFeedShelf && !isMeasuring)
-                        Spacer(minLength: 0)
-                        HStack(alignment: .center, spacing: PPSpace.sm) {
-                            Text(PPUniversalServiceNote.text("service_cell_explore"))
-                                .font(HomeFont.bold(14))
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                            Image(systemName: "arrow.forward")
-                                .font(.system(size: 13, weight: .semibold))
-                                .frame(width: 24, height: 28)
-                                .accessibilityHidden(true)
-                        }
-                        .foregroundStyle(Color.ppAccentText)
-                        .frame(minHeight: condensed ? 36 : 42)
-                        .padding(.top, 2)
-                        .overlay(alignment: .top) {
-                            Rectangle().fill(Color.ppSeparator).frame(height: 0.5)
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            artwork(note, condensed: condensed)
+                            serviceInformation(note, condensed: condensed)
                         }
                     }
-                    .padding(.horizontal, condensed ? PPSpace.sm : PPSpace.base)
-                    .padding(.top, 2)
-                    .padding(.bottom, condensed ? PPSpace.xs : PPSpace.sm)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(shape)
@@ -3117,18 +3192,67 @@ private struct PPUniversalServiceCard: View {
             .accessibilityHint(PPUniversalServiceNote.text("service_note_open_hint"))
             .accessibilityIdentifier("pp.universal.service.open.\(store.model.id)")
 
-            // Siblings, never buttons nested in the open-service Button. The
-            // solid surface keeps their contrast independent of the photograph.
+            // Sibling controls keep their own hit regions and accessibility.
             actionControls(note)
-                .background(Color.ppSurfaceRaised, in: RoundedRectangle(cornerRadius: PPUniversalCardMetrics.utilityCornerRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: PPUniversalCardMetrics.utilityCornerRadius, style: .continuous).strokeBorder(contrast == .increased ? Color.ppTextPrimary : Color.ppSeparator,
-                                           lineWidth: contrast == .increased ? 1 : 0.5)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, PPSpace.sm)
-                .padding(.bottom, PPSpace.sm)
+                .padding(.trailing, PPUniversalCardMetrics.informationInset)
+                .padding(.bottom, serviceActionHeight + 2 * PPUniversalCardMetrics.actionInset)
         }
+        .overlay(alignment: usesRow ? .topLeading : .topTrailing) {
+            if showsFavorite {
+                favoriteControl(note)
+                    .frame(width: usesRow ? photoWidth : nil, alignment: .trailing)
+            }
+        }
+        .padding(usesRow ? 6 : 0)
+    }
+
+    private func serviceInformation(_ note: PPUniversalServiceNote, condensed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: note.price)
+                    .font(.custom("Beiruti-Bold", size: 22, relativeTo: .title2))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .modifier(PPUniversalAnchorHeading(overlapsMedia: !usesRow, isPrice: true))
+                VStack(alignment: .leading, spacing: 3) {
+                    title(note, condensed: condensed)
+                    category(note)
+                    if showsDescription, (!condensed || store.isNovaPresentation),
+                       !note.description.isEmpty, note.description != note.title {
+                        Text(note.description)
+                            .font(HomeFont.regular(store.isNovaPresentation ? 12 : 14))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let reason = store.model.reasonText, !reason.isEmpty {
+                        Label(reason, systemImage: store.model.isOwner && !store.model.isPubliclyVisible ? "eye.slash" : "info.circle")
+                            .font(HomeFont.medium(12))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let badge = store.model.badgeText, !badge.isEmpty, badge != note.category {
+                        Text(badge)
+                            .font(HomeFont.medium(12))
+                            .foregroundStyle(Color.ppAccentText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        reviewSummary(note)
+                        availability(note)
+                    }
+                    .padding(.trailing, PPUniversalCardMetrics.minimumTouchTarget)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .padding(.horizontal, PPUniversalCardMetrics.informationInset)
+                .padding(.top, 4)
+            }
+            .homeProductInformationRegion(.identity, enabled: isHomeFeedShelf && !isMeasuring,
+                                          alignment: .topLeading)
+            PPUniversalActionLabel(title: PPUniversalServiceNote.text("service_cell_explore"),
+                                   symbol: "chevron.forward", height: serviceActionHeight)
+                .padding(PPUniversalCardMetrics.actionInset)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func category(_ note: PPUniversalServiceNote) -> some View {
@@ -3144,40 +3268,12 @@ private struct PPUniversalServiceCard: View {
 
     private func title(_ note: PPUniversalServiceNote, condensed: Bool = false) -> some View {
         Text(note.title)
-            .font(HomeFont.bold(expanded ? 26 : (condensed ? 17 : 20)))
+            .font(.custom("Beiruti-Bold", size: expanded ? 23 : (condensed ? 17 : 18), relativeTo: .headline))
             .foregroundStyle(Color.ppTextPrimary)
             .lineLimit(typeSize.isAccessibilitySize || expanded ? nil : (fullWidthServiceMedia ? 1 : 2))
             .truncationMode(.tail)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func terms(_ note: PPUniversalServiceNote) -> some View {
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                price(note)
-                availability(note)
-            }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
-                    price(note).fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
-                    availability(note).fixedSize(horizontal: true, vertical: false)
-                }
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    price(note)
-                    availability(note)
-                }
-            }
-        }
-    }
-
-    private func price(_ note: PPUniversalServiceNote) -> some View {
-        Text(note.price)
-            .font(HomeFont.bold(18)).foregroundStyle(Color.ppTextPrimary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -3235,7 +3331,6 @@ private struct PPUniversalServiceCard: View {
             placeholderSystemImage: symbol,
             topCornerRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
             bottomCornerRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
-            usesAspectFitContainment: false,
             contained: false,
             fillsEmptyAreaWithImageBackground: false,
             focusesPetFace: false,
@@ -3246,7 +3341,7 @@ private struct PPUniversalServiceCard: View {
     @ViewBuilder
     private func serviceArtworkBody(note: PPUniversalServiceNote, size: CGSize) -> some View {
         if !isMeasuring {
-            if let image = store.viewModel?.image {
+            if let image = store.viewModel?.image, !image.isSymbolImage {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
@@ -3261,16 +3356,15 @@ private struct PPUniversalServiceCard: View {
     }
 
     private func artwork(_ note: PPUniversalServiceNote, condensed: Bool) -> some View {
-        let height: CGFloat = condensed || compact ? 76 : (expanded || showsDescription ? 164 : 116)
+        let height: CGFloat = condensed ? 92 : (expanded ? 210 : 144)
         return Color.ppSurfaceElevated
             .overlay {
                 GeometryReader { geometry in
                     serviceArtworkBody(note: note, size: geometry.size)
                 }
             }
-            .homeDiscoverServiceMediaFrame(fullWidth: fullWidthServiceMedia,
-                                           cardWidth: homeDiscoverServiceCardWidth,
-                                           defaultHeight: height)
+            .modifier(PPUniversalServiceMediaSize(row: usesRow, fullWidth: fullWidthServiceMedia,
+                                                  cardWidth: homeDiscoverServiceCardWidth, height: height))
             .clipShape(PPUniversalMediaRoundedShape(
                 topRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
                 bottomRadius: PPUniversalCardMetrics.serviceMediaCornerRadius
@@ -3308,7 +3402,6 @@ private struct PPUniversalServiceCard: View {
 
     private func actionControls(_ note: PPUniversalServiceNote) -> some View {
         HStack(spacing: 4) {
-            if showsFavorite { favoriteControl(note) }
             Menu {
                 Button { perform(note) { store.tapCard() } } label: {
                     Label(PPUniversalServiceNote.text("Details"), systemImage: "arrow.up.right.square")
@@ -3318,7 +3411,7 @@ private struct PPUniversalServiceCard: View {
                         ($0.kind != .visibility || !store.showsOwnerMenu)
                 }) { action in
                     Button(role: action.attributes.contains(.destructive) ? .destructive : nil) {
-                        store.performContextAction(action.kind, expectedServiceID: note.id)
+                        store.performContextAction(action, expectedServiceID: note.id)
                     } label: {
                         Label(action.title, systemImage: action.systemImage)
                     }
@@ -3375,9 +3468,11 @@ private struct PPUniversalServiceCard: View {
             let selected = store.isFavoriteSelected
             Button { perform(note) { store.tapFavorite() } } label: {
                 Image(systemName: selected ? "heart.fill" : "heart")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(selected ? Color.ppBrandPrimary : Color.ppTextSecondary)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(selected ? Color.ppBrandPrimary : Color.ppTextPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(PPUniversalCardUtilitySurface(selected: selected))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PPUniversalServicePressStyle())
             .disabled(store.favoriteBusy)
@@ -3442,31 +3537,29 @@ private struct PPUniversalServiceCard: View {
     }
 
     private var loadingFolio: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            PPUniversalMediaRoundedShape(
-                topRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
-                bottomRadius: PPUniversalCardMetrics.serviceMediaCornerRadius
-            )
-                .fill(Color.ppSurfaceElevated)
-                .homeDiscoverServiceMediaFrame(fullWidth: fullWidthServiceMedia,
-                                               cardWidth: homeDiscoverServiceCardWidth,
-                                               defaultHeight: compact ? 76 : 116)
-            VStack(alignment: .leading, spacing: PPSpace.md) {
-                Capsule().fill(Color.ppSurfaceElevated).frame(width: 80, height: 12)
-                Capsule().fill(Color.ppSurfaceElevated).frame(height: 20)
-                Capsule().fill(Color.ppSurfaceElevated).frame(height: 20).padding(.trailing, PPSpace.xxl)
-                Capsule().fill(Color.ppSurfaceElevated).frame(width: 96, height: 20)
-                Capsule().fill(Color.ppSurfaceElevated).frame(width: 80, height: 12)
-                Divider()
-                Capsule().fill(Color.ppSurfaceElevated).frame(width: 96, height: 20)
-            }
-            .padding(.horizontal, PPSpace.sm).padding(.bottom, PPSpace.md)
+        PPUniversalSkeletonCard(
+            horizontal: usesRow, catalog: true,
+            cardRadius: PPUniversalCardMetrics.cornerRadius,
+            mediaTopRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
+            mediaBottomRadius: PPUniversalCardMetrics.serviceMediaCornerRadius
+        )
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PPUniversalServiceMediaSize: ViewModifier {
+    let row: Bool
+    let fullWidth: Bool
+    let cardWidth: CGFloat?
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if row {
+            content.frame(minHeight: 104, maxHeight: .infinity)
+        } else {
+            content.homeDiscoverServiceMediaFrame(fullWidth: fullWidth, cardWidth: cardWidth,
+                                                  defaultHeight: height)
         }
-        .padding(PPSpace.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppForeground, in: shape)
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
     }
 }
 
@@ -3647,7 +3740,7 @@ private struct PPUniversalDiscoveryLayout: Layout {
         let width = proposal.width.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 180
         guard subviews.count == 2 else { return CGSize(width: width, height: 0) }
         if horizontal {
-            let mediaWidth = min(144, max(88, width * 0.32))
+            let mediaWidth = PPUniversalCardMetrics.rowMediaWidth(for: width)
             let information = subviews[1].sizeThatFits(ProposedViewSize(width: max(1, width - mediaWidth), height: nil))
             return CGSize(width: width, height: max(minimumMediaHeight, max(mediaWidth * mediaRatio, information.height)))
         }
@@ -3659,7 +3752,7 @@ private struct PPUniversalDiscoveryLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { return }
         if horizontal {
-            let mediaWidth = min(144, max(88, bounds.width * 0.32))
+            let mediaWidth = PPUniversalCardMetrics.rowMediaWidth(for: bounds.width)
             let informationWidth = max(1, bounds.width - mediaWidth)
             subviews[0].place(
                 at: bounds.origin,
@@ -3705,6 +3798,8 @@ private struct PPUniversalCardRenderer: View {
     @Environment(\.ppUniversalHomeShelfEntrance) private var homeShelfEntrance
     @Environment(\.marketplaceThumbnailSize) private var marketplaceThumbnailSize
     @Environment(\.homeProductFacts) private var homeFacts
+    @AccessibilityFocusState(for: .voiceOver) private var optionsFocused: Bool
+    @State private var presentedOptionsItemID: String?
 
     private var boundHomeFacts: HomeProductFacts? {
         guard isHomeFeedShelf, let facts = homeFacts, facts.id == store.model.id else { return nil }
@@ -3721,8 +3816,6 @@ private struct PPUniversalCardRenderer: View {
 
     @Environment(\.homeProductInformationRegions) private var homeInformationRegions
     @State private var measuredHomeBodyHeight: CGFloat = 0
-    @ScaledMetric(relativeTo: .headline) private var homeTitleMinimumHeight: CGFloat = 26
-    @ScaledMetric(relativeTo: .caption) private var discoveryNoticeMinimumHeight: CGFloat = 32
     @ScaledMetric(relativeTo: .caption) private var providerCaptionFontSize: CGFloat = 10
 
     private var isCareMedicine: Bool {
@@ -3785,20 +3878,6 @@ private struct PPUniversalCardRenderer: View {
         return accessory
     }
 
-    private var isShowProductProvidersEnabled: Bool {
-        showProductProviders && userShowProductProviders
-    }
-
-    private var showsAddToCart: Bool {
-        store.context != .savedForLater && store.model.usesQuantityControl &&
-            !store.isOutOfStock && !store.requiresVariantSelection && store.quantity == 0 &&
-            showsBottomCTA && !store.isContextFocused
-    }
-
-    private var showsPriceToCTASeparator: Bool {
-        !showsAddToCart && !isShowProductProvidersEnabled
-    }
-
     private var showsProductProviderEntry: Bool {
         showProductProviders && userShowProductProviders && productProviderAccessory != nil
     }
@@ -3843,12 +3922,11 @@ private struct PPUniversalCardRenderer: View {
         self.isMeasuring = isMeasuring
     }
 
-    private var mediaOuterInset: CGFloat {
-        if store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize {
-            return isFoodPresentation || isProductCommercePresentation || isAdsMode ? 4 : 9
-        }
-        return store.model.prefersEdgeToEdgeMedia ? 0 : (store.isHomePresentation ? 3 : 4)
+    private var usesRow: Bool {
+        store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize
     }
+
+    private var mediaOuterInset: CGFloat { usesRow ? 6 : 0 }
 
     private var mediaTopRadius: CGFloat {
         // The media starts inside the card by mediaOuterInset. Subtracting
@@ -3858,16 +3936,6 @@ private struct PPUniversalCardRenderer: View {
         return showsCardIdentityEntry
             ? min(radius, PPUniversalCardMetrics.identityMediaCornerRadius)
             : radius
-    }
-
-    private var imageTopRadius: CGFloat {
-        max(0, mediaTopRadius - mediaContentInset)
-    }
-
-    private var imageBottomRadius: CGFloat {
-        showsCardIdentityEntry
-            ? imageTopRadius
-            : max(0, mediaBottomRadius - mediaContentInset)
     }
 
     var body: some View {
@@ -3883,8 +3951,8 @@ private struct PPUniversalCardRenderer: View {
                 .id(store.model.id)
             } else if store.model.isSkeleton {
                 PPUniversalSkeletonCard(
-                    horizontal: store.layout.isHorizontal,
-                    catalog: store.context.isCatalogCommerce,
+                    horizontal: usesRow,
+                    catalog: showsBottomCTA,
                     cardRadius: cardRadius,
                     mediaTopRadius: mediaTopRadius,
                     mediaBottomRadius: mediaBottomRadius
@@ -3916,11 +3984,11 @@ private struct PPUniversalCardRenderer: View {
                             )
                     }
 
-                    if usesIntrinsicDiscoveryHeight && store.layout != .focus && (isFoodPresentation || isAdsMode || isProductCommercePresentation || store.layout == .pinterest) {
+                    if usesIntrinsicDiscoveryHeight && store.layout != .focus {
                         intrinsicDiscoveryCard
                     } else {
                         GeometryReader { proxy in
-                            cardLayout(size: proxy.size)
+                            discoveryCardLayout(size: proxy.size)
                         }
                     }
                 }
@@ -3952,17 +4020,26 @@ private struct PPUniversalCardRenderer: View {
                 )
             }
         }
-        .padding(.horizontal, 3)
-        .padding(.vertical, 2)
+        .padding(.horizontal, PPUniversalCardMetrics.horizontalInset)
+        .padding(.vertical, PPUniversalCardMetrics.verticalInset)
         .environment(
             \.layoutDirection,
             store.isRightToLeft ? .rightToLeft : .leftToRight
         )
+        .environment(\.locale, Locale(identifier: store.isRightToLeft ? "ar_QA" : "en_QA"))
+        .multilineTextAlignment(.leading)
         .onDisappear {
             if !isMeasuring { store.cartVisibilityChanged(false) }
             store.collapseStepperAfterDisappearance()
         }
+        .onChange(of: store.variantSelection?.id) { selectionID in
+            if selectionID != nil { presentedOptionsItemID = store.model.id }
+        }
         .sheet(item: $store.variantSelection, onDismiss: {
+            if presentedOptionsItemID == store.model.id && store.requiresVariantSelection && UIAccessibility.isVoiceOverRunning {
+                optionsFocused = true
+            }
+            presentedOptionsItemID = nil
             store.refreshCartQuantity()
             NotificationCenter.default.post(name: NSNotification.Name("kCartUpdatedNotification"), object: nil)
             NotificationCenter.default.post(name: NSNotification.Name("CartUpdated"), object: nil)
@@ -4030,44 +4107,27 @@ private struct PPUniversalCardRenderer: View {
         }
     }
 
-    @ViewBuilder
-    private func cardLayout(size: CGSize) -> some View {
-        if isFoodPresentation || isAdsMode || isProductCommercePresentation || store.layout == .pinterest {
-            discoveryCardLayout(size: size)
-        } else {
-            legacyCardLayout(size: size)
-        }
+    private var saleBadge: String? {
+        store.discountStyle == .badge ? discoveryText(store.model.discountText) : nil
     }
 
-    private var hasMediaNotices: Bool {
-        store.model.badgeText?.isEmpty == false ||
-            store.model.reasonText?.isEmpty == false ||
-            (store.discountStyle == .badge && store.model.discountText?.isEmpty == false)
-    }
-
-    private var showsMediaMeasurement: Bool {
-        isProductCommercePresentation && !isAdsMode && !store.context.isServiceLike &&
-            PPUniversalMediaMeasurement.canOverlay(
-                text: productAvailability?.metaText,
-                symbol: productAvailability?.metaSystemImage,
-                dynamicTypeSize: dynamicTypeSize,
-                compact: store.layout.isHorizontal,
-                hasCompetingNotices: hasMediaNotices,
-                hasVideo: store.model.videoURL != nil
-            )
+    private var showsAvailability: Bool {
+        guard let text = commerceAvailabilityText else { return false }
+        let routine = PPUniversalCardStore.localized("Available", fallback: "Available")
+        return !(store.model.usesQuantityControl && !store.isOutOfStock &&
+                 store.context != .savedForLater && productAvailability?.tone == .available && text == routine)
     }
 
     private var discoveryMinimumMediaHeight: CGFloat {
-        // Leave the top controls and the bottom measurement in distinct lanes.
-        (showsMediaMeasurement ? 94 : 64) + (hasMediaNotices ? discoveryNoticeMinimumHeight : 0)
+        store.model.videoURL == nil ? 90 : 120
     }
 
     private var discoveryMediaRatio: CGFloat {
-        if isFoodPresentation {
-            return 0.90
-        }
         if isProductCommercePresentation {
-            return 0.90
+            if store.layout == .pinterest {
+                return min(max(store.model.preferredAspectRatio, 0.90), 1.24)
+            }
+            return 0.99
         }
         return min(max(store.model.preferredAspectRatio, 0.84), 1.20)
     }
@@ -4077,35 +4137,22 @@ private struct PPUniversalCardRenderer: View {
         if isMeasuring {
             Color.clear
         } else {
-            cardTapMedia
-        }
-    }
-
-    /// Provider-enabled product cards give the media canvas and its image the
-    /// same logical leading/trailing inset. The disabled branch deliberately
-    /// returns the original media view unchanged to preserve existing geometry.
-    @ViewBuilder
-    private var providerInsetDiscoveryMedia: some View {
-        if showsCardIdentityEntry {
-            discoveryMedia
-                .padding(.horizontal, PPUniversalCardMetrics.productProviderMediaHorizontalInset)
-        } else {
-            discoveryMedia
+            media
         }
     }
 
     private var intrinsicDiscoveryCard: some View {
         let discoveryContent = PPUniversalDiscoveryLayout(
-            horizontal: store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize,
+            horizontal: usesRow,
             mediaRatio: discoveryMediaRatio,
             minimumMediaHeight: discoveryMinimumMediaHeight,
             fixedMediaHeight: (isHomeFeedShelf || store.isNovaPresentation) ? homeMediaHeight + homeMediaCredit : nil
         ) {
-            providerInsetDiscoveryMedia
+            discoveryMedia
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             discoveryInformation.fixedSize(horizontal: false, vertical: true)
         }
-        .padding(store.model.prefersEdgeToEdgeMedia ? 0 : (isHomeFeedShelf ? mediaOuterInset : 4))
+        .padding(mediaOuterInset)
 
         // Provider identity belongs to the product card itself. Keeping it in
         // this surface makes the profile entry travel with its product during
@@ -4123,8 +4170,8 @@ private struct PPUniversalCardRenderer: View {
     // Fixed Home, focus and UIKit hosts allocate the photograph first. Only
     // those explicitly bounded hosts may scroll overflowing information.
     private func discoveryCardLayout(size: CGSize) -> some View {
-        let horizontal = store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize
-        let inset: CGFloat = store.model.prefersEdgeToEdgeMedia ? 0 : (store.isHomePresentation ? 3 : 4)
+        let horizontal = usesRow
+        let inset = mediaOuterInset
         let contentWidth = max(1, size.width - inset * 2)
         let providerHeaderHeight: CGFloat = showsCardIdentityEntry
             ? (dynamicTypeSize.isAccessibilitySize ? 64 : 48)
@@ -4133,40 +4180,32 @@ private struct PPUniversalCardRenderer: View {
         let desiredMediaHeight = store.isHomePresentation && store.layout != .focus
             ? homeMediaHeight
             : contentWidth * discoveryMediaRatio
-        let mediaHeight = store.layout == .focus
-            ? max(discoveryMinimumMediaHeight, min(desiredMediaHeight, contentHeight * 0.50))
-            : max(discoveryMinimumMediaHeight, desiredMediaHeight)
+        let minimumBody = (!isAdsMode && showsBottomCTA ? homeCartActionHeight : 0) + 68
+        let fraction: CGFloat = store.layout == .focus ? 0.50 : 1
+        let mediaLimit = min(contentHeight * fraction, max(0, contentHeight - minimumBody))
+        let mediaHeight = min(max(discoveryMinimumMediaHeight, desiredMediaHeight),
+                              max(discoveryMinimumMediaHeight, mediaLimit))
         let discoveryContent = Group {
             if horizontal {
                 HStack(alignment: .top, spacing: 0) {
-                    providerInsetDiscoveryMedia
-                        .frame(width: min(144, max(88, size.width * 0.32)))
+                    discoveryMedia
+                        .frame(width: PPUniversalCardMetrics.rowMediaWidth(for: contentWidth))
                         .frame(maxHeight: .infinity)
                     discoveryInformationViewport
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-                .padding(4)
+                .padding(inset)
             } else {
                 VStack(spacing: 0) {
-                    providerInsetDiscoveryMedia
+                    discoveryMedia
                         .frame(maxWidth: .infinity)
                         .frame(height: mediaHeight)
                         .modifier(PPUniversalHomeShelfMediaSettle(state: homeShelfEntrance))
-                    Group {
-                        if store.isHomePresentation && !isAdsMode &&
-                            (isFoodPresentation || isProductCommercePresentation) {
-                            homePinnedFoodInformation
-                        } else {
-                            discoveryInformationViewport
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: max(0, contentHeight - mediaHeight - inset - (store.isHomePresentation ? 2 : 4)), alignment: .topLeading)
+                    discoveryInformationViewport
+                        .frame(maxWidth: .infinity)
+                        .frame(height: max(0, contentHeight - mediaHeight), alignment: .topLeading)
                     .modifier(PPUniversalHomeShelfInformationDock(state: homeShelfEntrance))
                 }
-                .padding(.horizontal, inset)
-                .padding(.top, inset)
-                .padding(.bottom, store.isHomePresentation ? 2 : 4)
             }
         }
         let card = VStack(spacing: 0) {
@@ -4180,88 +4219,61 @@ private struct PPUniversalCardRenderer: View {
         return decoratedCard(card, size: size)
     }
 
-    /// Only the Home product shelf pins the purchase action. Descriptions,
-    /// prices and availability can vary without shifting the CTA between
-    /// neighboring cards; scrolling is limited to overflowing information.
-    private var homePinnedFoodInformation: some View {
+    // Fixed UIKit / focus hosts pin the action. Overflow uses a flat amount
+    // inside the scrolling area, so text can never scroll across the photo.
+    private var discoveryInformationViewport: some View {
         VStack(spacing: 0) {
             ViewThatFits(in: .vertical) {
-                foodInformation(showsAction: false)
+                discoveryBody(overlap: !usesRow)
                     .fixedSize(horizontal: false, vertical: true)
-                ScrollView(.vertical, showsIndicators: false) {
-                    foodInformation(showsAction: false)
+                ScrollView(.vertical) {
+                    discoveryBody(overlap: false)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: showsAddToCart ? .bottom : .top)
-
-            if showsBottomCTA && !store.isContextFocused {
-                VStack(spacing: 0) {
-                    if showsPriceToCTASeparator {
-                        PPUniversalFadedHairline(tint: Color.ppSeparator)
-                            .padding(.bottom, 7)
-                    }
-                    foodPrimaryAction
-                        .frame(height: homeCartActionHeight)
-                }
-                .padding(.horizontal, store.isHomePresentation ? 8 : 12)
-                .padding(.bottom, store.isHomePresentation ? 8 : 12)
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            discoveryAction
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var discoveryInformationViewport: some View {
-        Group {
-            if store.context == .savedForLater {
-                VStack(spacing: 0) {
-                    ViewThatFits(in: .vertical) {
-                        foodInformation(showsAction: false).fixedSize(horizontal: false, vertical: true)
-                        ScrollView(.vertical, showsIndicators: false) {
-                            foodInformation(showsAction: false).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    private var discoveryInformation: some View {
+        VStack(spacing: 0) {
+            discoveryBody(overlap: !usesRow)
+                .homeProductInformationRegion(.commerceBody, enabled: isHomeFeedShelf && !isMeasuring && isShoppingCard,
+                                              mediaCredit: homeMediaCredit, alignment: .topLeading,
+                                              onMeasure: { if measuredHomeBodyHeight != $0 { measuredHomeBodyHeight = $0 } })
+            discoveryAction
+        }
+    }
 
-                    // Reuse the universal commerce CTA so hit testing, accessibility,
-                    // visual treatment and action routing share one implementation.
-                    VStack(spacing: 0) {
-                        if showsPriceToCTASeparator {
-                            PPUniversalFadedHairline(tint: Color.ppSeparator)
-                                .padding(.bottom, 7)
-                        }
-                        foodPrimaryAction
-                            .frame(height: homeCartActionHeight)
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.bottom, 9)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private var isShoppingCard: Bool {
+        !isAdsMode && (isFoodPresentation || isProductCommercePresentation || isCareMedicine)
+    }
+
+    private func discoveryBody(overlap: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            anchorHeading(overlap: overlap)
+            if isShoppingCard {
+                foodInformation
             } else {
-                standardDiscoveryInformationViewport
+                petAdvertisementInformation
             }
         }
-    }
-
-    private var standardDiscoveryInformationViewport: some View {
-        ViewThatFits(in: .vertical) {
-            discoveryInformation
-                .fixedSize(horizontal: false, vertical: true)
-            ScrollView(.vertical) {
-                discoveryInformation
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private var discoveryInformation: some View {
-        if isCareMedicine {
-            careMedicineInformation
-        } else if (isFoodPresentation || isProductCommercePresentation) && !isAdsMode {
-            foodInformation
-        } else {
-            petAdvertisementInformation
+    private var discoveryAction: some View {
+        if showsBottomCTA && !store.isContextFocused {
+            Group {
+                if isShoppingCard {
+                    foodPrimaryAction
+                } else {
+                    detailsAction
+                }
+            }
+            .padding(.horizontal, PPUniversalCardMetrics.actionInset)
+            .padding(.bottom, usesRow ? 2 : PPUniversalCardMetrics.actionInset)
         }
     }
 
@@ -4280,21 +4292,6 @@ private struct PPUniversalCardRenderer: View {
             ownBody: measuredHomeBodyHeight,
             mediaHeight: homeMediaHeight
         )
-    }
-
-    private var commerceIdentity: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            discoveryTitle
-            if store.isNovaPresentation {
-                if let description = novaDescriptionText {
-                    novaCardDescriptionText(description)
-                }
-            } else if let subtitle = discoveryText(store.model.subtitle) {
-                discoverySecondaryText(subtitle)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     // Only the Pet Care catalogue supplies this field. Other medicine cards,
@@ -4323,7 +4320,6 @@ private struct PPUniversalCardRenderer: View {
             .overlay {
                 if !isMeasuring {
                     mediaContent
-                        .padding(12)
                         .blendMode(colorScheme == .light ? .multiply : .normal)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -4358,15 +4354,18 @@ private struct PPUniversalCardRenderer: View {
         let available = store.viewModel?.careListingAvailable == true
         let accessibility = dynamicTypeSize.isAccessibilitySize
         return Button(action: store.tapCard) {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 0) {
                 companionMedia
-                    .padding(.bottom, 3)
+                anchorHeading(overlap: true)
                 companionTitle
+                    .padding(.top, 5)
+                    .padding(.horizontal, PPUniversalCardMetrics.informationInset)
                 Text(verbatim: store.viewModel?.careListedSpeciesText ?? "")
                     .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
                     .foregroundStyle(discoverySecondaryInk)
                     .lineLimit(accessibility ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PPUniversalCardMetrics.informationInset)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Image(systemName: available ? "checkmark.circle" : "minus.circle")
                         .font(.footnote.weight(.medium))
@@ -4376,18 +4375,15 @@ private struct PPUniversalCardRenderer: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(available ? companionInk : store.palette.ink)
+                .padding(.horizontal, PPUniversalCardMetrics.informationInset)
+                .padding(.top, 4)
                 Spacer(minLength: 0)
-                HStack(spacing: 4) {
-                    discoveryPrimaryPriceCluster
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.forward")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(companionInk)
-                        .frame(width: 34, height: 34)
-                        .background(companionInk.opacity(0.11), in: Circle())
-                        .accessibilityHidden(true)
-                }
-                .frame(minHeight: 38)
+                PPUniversalActionLabel(
+                    title: PPUniversalCardStore.localized("pet_care_details_button", fallback: ""),
+                    symbol: "chevron.forward", height: homeCartActionHeight, tint: companionInk
+                )
+                .padding(PPUniversalCardMetrics.actionInset)
+                .accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, maxHeight: isMeasuring ? nil : .infinity, alignment: .topLeading)
@@ -4396,79 +4392,111 @@ private struct PPUniversalCardRenderer: View {
         .buttonStyle(PPUniversalScaleButtonStyle())
         .accessibilityHint(PPUniversalCardStore.localized("pet_care_details_button", fallback: ""))
         .accessibilityAddTraits(store.isSelected ? [.isSelected] : [])
-        .overlay(alignment: .topLeading) {
+        .background(cardSurface, in: cardShape)
+        .clipShape(cardShape)
+        .overlay(alignment: .topTrailing) {
             if store.canShowFavorite {
-                favoriteControl.padding(6)
+                favoriteControl.padding(PPUniversalCardMetrics.utilityCornerInset)
             }
         }
-    }
-
-    private var careMedicineInformation: some View {
-        foodInformation
     }
 
     private var foodInformation: some View {
-        foodInformation(showsAction: true)
+        let actions = secondaryActions
+        let reserveMenu = !actions.isEmpty || measuresMenu
+        let subtitle = store.isNovaPresentation ? novaDescriptionText : discoveryText(store.model.subtitle)
+        let hasFacts = subtitle != nil || hasCommerceFacts || showsAvailability
+        return ZStack(alignment: .bottomTrailing) {
+            scopedCardNavigationTarget(
+                VStack(alignment: .leading, spacing: 2) {
+                    discoveryTitle
+                        .accessibilityValue(showsAvailability ? "" : (commerceAvailabilityText ?? ""))
+                        .padding(.trailing, reserveMenu && !hasFacts ? 44 : 0)
+                    if hasFacts {
+                        VStack(alignment: .leading, spacing: 3) {
+                            if let subtitle {
+                                if store.isNovaPresentation {
+                                    novaCardDescriptionText(subtitle)
+                                } else {
+                                    discoverySecondaryText(subtitle)
+                                }
+                            }
+                            commerceFactsRegion
+                            if showsAvailability {
+                                commerceAvailabilityBadge(singleLine: false)
+                            }
+                        }
+                        .frame(minHeight: reserveMenu ? 44 : nil, alignment: .leading)
+                        .padding(.trailing, reserveMenu ? 44 : 0)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: reserveMenu ? 44 : nil, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            )
+            if !actions.isEmpty { secondaryMenu(actions) }
+        }
+        .padding(.horizontal, PPUniversalCardMetrics.informationInset)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
     }
 
-    private func foodInformation(showsAction: Bool) -> some View {
-        // The saved grid owns its action row. Keep pack, price and stock
-        // together without tightening the spacing at accessibility sizes.
-        let compact = store.context == .savedForLater && !dynamicTypeSize.isAccessibilitySize
-        return VStack(alignment: .leading, spacing: showsAddToCart ? 5 : (compact ? 6 : 8)) {
-            scopedCardNavigationTarget(
-                VStack(alignment: .leading, spacing: compact ? 4 : 6) {
-                    commerceIdentity
-                    foodPurchaseInformation
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            )
-            .homeProductInformationRegion(.commerceBody, enabled: isHomeFeedShelf && !isMeasuring,
-                                          mediaCredit: homeMediaCredit, alignment: .bottomLeading,
-                                          onMeasure: { if measuredHomeBodyHeight != $0 { measuredHomeBodyHeight = $0 } })
+    // Measurement hosts do not carry a delegate. Reserve the menu width so
+    // their estimates never assume a wider facts column than live cards.
+    private var measuresMenu: Bool {
+        guard isMeasuring, !store.model.isOwner, let object = store.viewModel?.modelObject else { return false }
+        return object is PetAccessory || object is PetAd || object is ServiceModel
+    }
 
-            if showsAction && showsBottomCTA && !store.isContextFocused {
-                foodPrimaryAction
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, showsPriceToCTASeparator ? 7 : 0)
-                    .overlay(alignment: .top) {
-                        if showsPriceToCTASeparator {
-                            PPUniversalFadedHairline(tint: Color.ppSeparator)
-                        }
-                    }
-            }
+    // Expose the host's secondary commands without duplicating the heart,
+    // primary action or owner menu. Long-press remains available everywhere.
+    private var secondaryActions: [PPUniversalCardContextAction] {
+        guard !store.showsOwnerMenu, !store.model.isOwner, !store.isContextFocused else { return [] }
+        guard let object = store.viewModel?.modelObject,
+              object is PetAccessory || object is PetAd || object is ServiceModel else { return [] }
+        return store.contextActions().filter {
+            $0.kind == .share || $0.kind == .saveForLater || $0.kind == .report
         }
-        .padding(.horizontal, store.isHomePresentation ? 7 : 9)
-        .padding(.top, 8)
-        .padding(.bottom, !showsAction && showsAddToCart ? 5 : (store.isHomePresentation ? 7 : 9))
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func secondaryMenu(_ actions: [PPUniversalCardContextAction]) -> some View {
+        let id = store.model.id
+        let context = store.context
+        return Menu {
+            ForEach(actions) { action in
+                Button(role: action.attributes.contains(.destructive) ? .destructive : nil) {
+                    guard store.model.id == id, store.context == context,
+                          secondaryActions.contains(where: { $0.kind == action.kind && $0.title == action.title }) else { return }
+                    store.performContextAction(action)
+                } label: {
+                    Label(action.title, systemImage: action.systemImage)
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(discoverySecondaryInk)
+                .frame(width: 44, height: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(String(format: PPUniversalCardStore.localized("pet_folio_actions_format", fallback: "%@"), store.model.title))
     }
 
     @ViewBuilder
     private var foodPrimaryAction: some View {
         Group {
             if isMeasuring {
-                if usesProductCardActionStyle {
-                    commerceActionLabel
-                } else {
-                    standardPrimaryActionLabel
-                }
+                commerceActionLabel
             } else {
                 primaryAction
             }
         }
-        .frame(minHeight: (isHomeFeedShelf || store.isNovaPresentation) ? homeCartActionHeight : (store.isHomePresentation ? 36 : 44))
+        .frame(minHeight: homeCartActionHeight)
     }
 
-    /// The product information follows direction F (Cohesive Value Bar): identity
-    /// first, optional secondary specs (variants / non-overlaid measurement) second,
-    /// and a single-row closing value bar pairing Price (leading) with the Stock
-    /// Availability Badge (trailing), cleanly separated by a 0.5pt hairline.
-    /// This region contains labels only; the action slot below remains separate.
     private var hasCommerceFacts: Bool {
         boundHomeFacts?.compatibility != nil ||
             discoveryText(store.model.variantInfoText) != nil ||
-            (!showsMediaMeasurement && discoveryText(productAvailability?.metaText) != nil)
+            discoveryText(productAvailability?.metaText) != nil
     }
 
     private var commerceAvailabilityText: String? {
@@ -4518,73 +4546,7 @@ private struct PPUniversalCardRenderer: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 7)
-            .overlay(alignment: .top) {
-                PPUniversalFadedHairline(tint: Color.ppSeparator)
-            }
         }
-    }
-
-    @ViewBuilder
-    private var foodPurchaseInformation: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            commerceFactsRegion
-            if hasPrice || commerceAvailabilityText != nil {
-                commercePriceAndAvailabilityRow
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Unified single-row value bar: dominant price at logical leading and the
-    /// high-contrast stock availability badge at logical trailing, with elastic
-    /// ViewThatFits stacking when narrow widths or accessibility type require it.
-    private var commercePriceAndAvailabilityRow: some View {
-        VStack(alignment: .leading, spacing: store.isHomePresentation ? 2 : 3) {
-            if hasPrice, commerceAvailabilityText != nil {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 5) {
-                        discoveryPrice
-                        commerceAvailabilityLine
-                    }
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .center, spacing: 6) {
-                            discoveryPrimaryPriceCluster
-                                .fixedSize(horizontal: true, vertical: false)
-                            Spacer(minLength: 4)
-                            commerceAvailabilityBadge(singleLine: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            discoveryPrimaryPriceCluster
-                            commerceAvailabilityLine
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    discoverySupportingPriceDetails
-                }
-            } else if hasPrice {
-                discoveryPrice
-            } else {
-                commerceAvailabilityLine
-            }
-        }
-        .padding(.top, 7)
-        .overlay(alignment: .top) {
-            PPUniversalFadedHairline(tint: Color.ppSeparator)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: productAvailability?.text ?? "")
-    }
-
-    /// Availability is a factual state rendered as a high-contrast semantic badge
-    /// paired with price in the unified value bar (or stacked cleanly on reflow).
-    @ViewBuilder
-    private var commerceAvailabilityLine: some View {
-        commerceAvailabilityBadge(singleLine: false)
     }
 
     @ViewBuilder
@@ -4606,11 +4568,9 @@ private struct PPUniversalCardRenderer: View {
         PPUniversalStockAvailabilityBadge.symbol(for: tone)
     }
 
-    /// Long or accessibility-size package metadata stays in the body; the
-    /// compact measurement badge otherwise owns this fact on the media.
     @ViewBuilder
     private var commerceMetadataLine: some View {
-        if !showsMediaMeasurement, let metadata = discoveryText(productAvailability?.metaText) {
+        if let metadata = discoveryText(productAvailability?.metaText) {
             discoveryFact(
                 metadata,
                 symbol: discoveryText(productAvailability?.metaSystemImage) ?? "info.circle",
@@ -4625,51 +4585,46 @@ private struct PPUniversalCardRenderer: View {
         if isAdsMode {
             scopedCardNavigationTarget(adsPetAdvertisementInformation)
         } else {
-            // Keep adoption and other non-Ads pet cards on their existing layout.
-            scopedCardNavigationTarget(
-                VStack(alignment: .leading, spacing: store.isHomePresentation ? 4 : 8) {
-                    discoveryTitle
-                    if let identity = discoveryText(store.model.availability?.text) {
-                        discoverySecondaryText(identity)
-                    }
-                    if store.isNovaPresentation, let description = novaDescriptionText {
-                        novaCardDescriptionText(description)
-                    }
-                    if let location = discoveryText(store.model.subtitle),
-                       !(store.isNovaPresentation && location == novaDescriptionText) {
-                        let unspecified = location == PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified")
-                        discoveryFact(location, symbol: unspecified ? "mappin.slash" : "mappin.and.ellipse", color: store.palette.secondaryInk)
-                            .accessibilityLabel("\(PPUniversalCardStore.localized("location", fallback: "Location")): \(location)")
-                    }
-                    if store.model.gender != nil || petAdvertisementIsSold {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .firstTextBaseline, spacing: store.isHomePresentation ? 6 : 12) {
-                                petAdvertisementFacts
-                            }
-                            .fixedSize(horizontal: true, vertical: false)
-                            VStack(alignment: .leading, spacing: store.isHomePresentation ? 2 : 4) {
-                                petAdvertisementFacts
+            let actions = secondaryActions
+            let subtitle = discoveryText(store.model.subtitle)
+            let description = store.isNovaPresentation ? novaDescriptionText : nil
+            HStack(alignment: .bottom, spacing: 2) {
+                scopedCardNavigationTarget(
+                    VStack(alignment: .leading, spacing: 3) {
+                        discoveryTitle
+                        if let description { novaCardDescriptionText(description) }
+                        if let subtitle, subtitle != description {
+                            if store.context == .adopt {
+                                let missing = subtitle == PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified")
+                                discoveryFact(subtitle, symbol: missing ? "mappin.slash" : "mappin.and.ellipse",
+                                              color: discoverySecondaryInk, maximumLines: 2)
+                                    .accessibilityLabel("\(PPUniversalCardStore.localized("location", fallback: "Location")): \(subtitle)")
+                            } else {
+                                discoverySecondaryText(subtitle)
                             }
                         }
+                        if hasBottomBadges { bottomBadgesRow }
+                        if let ad = store.viewModel?.modelObject as? PetAd, ad.isSold {
+                            discoveryFact(PPUniversalCardStore.localized("Sold", fallback: "Sold"),
+                                          symbol: "checkmark.circle", color: discoverySecondaryInk)
+                        }
                     }
-                    if let metadata = discoveryText(store.model.availability?.metaText) {
-                        discoveryFact(metadata, symbol: store.model.availability?.metaSystemImage ?? "info.circle", color: store.palette.secondaryInk)
-                    }
-                    if hasPrice {
-                        discoveryPrice
-                            .padding(.top, 2)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                )
+                if !actions.isEmpty {
+                    secondaryMenu(actions)
+                } else if measuresMenu {
+                    Color.clear.frame(width: 44, height: 44)
                 }
-                .padding(store.isHomePresentation ? 8 : 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-            )
+            }
+            .padding(.horizontal, PPUniversalCardMetrics.informationInset)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
+            .homeProductInformationMeasurement(enabled: store.isHomePresentation && !isMeasuring)
         }
     }
 
-    /// Ads mode follows the approved pet-ad ledger: name and identity first,
-    /// location/gender/status facts together, and the asking price last.
-    /// No buttons, media views or cart controls are owned by this information view.
     private var adsPetAdvertisementInformation: some View {
         VStack(alignment: .leading, spacing: store.isHomePresentation ? 5 : 7) {
             discoveryTitle
@@ -4680,17 +4635,10 @@ private struct PPUniversalCardRenderer: View {
                 novaCardDescriptionText(description)
             }
             adsPetAdvertisementFactsRegion
-            if hasPrice {
-                // Market value-bar rhythm: the closing price owns its own
-                // edge-faded top hairline instead of a hard rule under the facts.
-                discoveryPrice
-                    .padding(.top, 7)
-                    .overlay(alignment: .top) {
-                        PPUniversalFadedHairline(tint: Color.ppSeparator)
-                    }
-            }
         }
-        .padding(store.isHomePresentation ? 8 : 12)
+        .padding(.horizontal, PPUniversalCardMetrics.informationInset)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
@@ -4756,21 +4704,6 @@ private struct PPUniversalCardRenderer: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 7)
-            .overlay(alignment: .top) {
-                PPUniversalFadedHairline(tint: Color.ppSeparator)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var petAdvertisementFacts: some View {
-        if let gender = store.model.gender {
-            discoveryFact(genderTitle(gender), symbol: "pawprint", color: store.palette.secondaryInk)
-                .accessibilityLabel("\(PPUniversalCardStore.localized("Gender", fallback: "Gender")): \(genderTitle(gender))")
-        }
-        if petAdvertisementIsSold {
-            discoveryFact(PPUniversalCardStore.localized("Sold", fallback: "Sold"), symbol: "checkmark.circle", color: store.palette.secondaryInk)
         }
     }
 
@@ -4786,15 +4719,12 @@ private struct PPUniversalCardRenderer: View {
             .font(
                 .custom(
                     "Beiruti-Bold",
-                    size: store.isHomePresentation
-                        ? (isAdsMode ? 14.5 : 16.0)
-                        : (isAdsMode ? 20 : 17),
+                    size: store.layout == .focus ? 23 : (isHomeFeedShelf ? 17 : 18),
                     relativeTo: .headline
                 )
             )
             .foregroundStyle(store.palette.ink)
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-            .minimumScaleFactor(isHomeFeedShelf ? 1.0 : (store.isHomePresentation ? 0.85 : 1.0))
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (store.layout == .focus ? 3 : 2))
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(store.model.title)
@@ -4831,7 +4761,7 @@ private struct PPUniversalCardRenderer: View {
 
     private func discoverySecondaryText(_ text: String) -> some View {
         Text(text)
-            .font(.custom("Beiruti-Medium", size: store.isHomePresentation ? 12 : 14, relativeTo: .subheadline))
+            .font(.custom("Beiruti-Medium", size: isHomeFeedShelf ? 14 : 15, relativeTo: .subheadline))
             .foregroundStyle(discoverySecondaryInk)
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             .fixedSize(horizontal: false, vertical: true)
@@ -4856,102 +4786,98 @@ private struct PPUniversalCardRenderer: View {
         colorSchemeContrast == .increased ? store.palette.ink : .ppTextSecondary
     }
 
-    private var discoveryPrice: some View {
-        VStack(alignment: .leading, spacing: store.isHomePresentation ? 1 : 2) {
-            if let price = store.model.price {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: store.isHomePresentation ? 2 : 4) {
-                        discoveryAmount(price)
-                        discoveryCurrency
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 0) {
-                        discoveryAmount(price)
-                        discoveryCurrency
-                    }
-                }
-            } else {
-                Text(displayPrice)
-                    .font(
-                        .custom(
-                            "Beiruti-Bold",
-                            size: store.isHomePresentation ? 22 : 25,
-                            relativeTo: .title2
-                        )
-                    )
-                    .foregroundStyle(store.palette.ink)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .multilineTextAlignment(.leading)
-            }
-            discoverySupportingPriceDetails
+    @ViewBuilder
+    private func anchorHeading(overlap: Bool) -> some View {
+        if hasPrice {
+            discoveryPrice
+                .modifier(PPUniversalAnchorHeading(overlapsMedia: overlap && !store.isVideoPlaying, isPrice: true))
+        } else if store.context == .adopt || store.context == .vets {
+            let key = store.context == .adopt ? "adopt_list_eyebrow" : "Veterinary"
+            Text(verbatim: PPUniversalCardStore.localized(key, fallback: ""))
+                .font(.custom("Beiruti-Bold", size: 16, relativeTo: .callout))
+                .foregroundStyle(colorSchemeContrast == .increased ? store.palette.ink : semanticAccent)
+                .modifier(PPUniversalAnchorHeading(overlapsMedia: overlap && !store.isVideoPlaying))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+    }
+
+    private var usesGridPriceStyle: Bool {
+        !store.layout.isHorizontal && store.layout != .focus
+    }
+
+    private var amountPointSize: CGFloat {
+        if store.layout == .focus { return 28 }
+        return usesGridPriceStyle ? 21 : 23
+    }
+
+    private var amountInk: Color {
+        if colorSchemeContrast == .increased { return store.palette.ink }
+        let discounted = store.model.originalPrice != nil || discoveryText(store.model.discountText) != nil
+        if discounted { return .ppAccentText }
+        return usesGridPriceStyle ? store.palette.ink.opacity(0.88) : store.palette.ink
+    }
+
+    private var discoveryPrice: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                discoveryPrimaryPriceCluster
+                supportingPrice
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 2) {
+                discoveryPrimaryPriceCluster
+                supportingPrice
+            }
+        }
     }
 
     @ViewBuilder
     private var discoveryPrimaryPriceCluster: some View {
         if let price = store.model.price {
-            HStack(alignment: .firstTextBaseline, spacing: store.isHomePresentation ? 2 : 4) {
-                discoveryAmount(price)
-                discoveryCurrency
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    discoveryAmount(discoveryFormattedNumber(price))
+                    discoveryCurrency
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 0) {
+                    discoveryAmount(discoveryFormattedNumber(price))
+                    discoveryCurrency
+                }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(discoveryFormattedPrice(price))
         } else {
-            Text(displayPrice)
-                .font(
-                    .custom(
-                        "Beiruti-Bold",
-                        size: store.isHomePresentation ? 22 : 25,
-                        relativeTo: .title2
-                    )
-                )
-                .foregroundStyle(store.palette.ink)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .multilineTextAlignment(.leading)
+            discoveryAmount(displayPrice)
         }
     }
 
     @ViewBuilder
-    private var discoverySupportingPriceDetails: some View {
-        let original = store.model.originalPrice
-        let inlineDiscount = store.discountStyle == .inline ? discoveryText(store.model.discountText) : nil
-        if original != nil || inlineDiscount != nil {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let original {
-                    Text(discoveryFormattedPrice(original))
-                        .font(.custom("Beiruti-Medium", size: store.isHomePresentation ? 12 : 13, relativeTo: .caption))
-                        .foregroundStyle(discoverySecondaryInk)
-                        .strikethrough()
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                }
-                if let inlineDiscount {
-                    PPDiscountBadge(localizedText: inlineDiscount, style: .inline)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var supportingPrice: some View {
+        if let original = store.model.originalPrice {
+            let label = PPUniversalCardStore.localized("bb_dataview_full_details_original_price", fallback: "Original price")
+            Text(verbatim: HomeModelAdapter.isolated(discoveryFormattedNumber(original)))
+                .font(.custom("Beiruti-Medium", size: 14, relativeTo: .caption))
+                .foregroundStyle(discoverySecondaryInk)
+                .strikethrough()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("\(label) \(discoveryFormattedPrice(original))")
+        }
+        if store.discountStyle == .inline, let discount = discoveryText(store.model.discountText) {
+            PPDiscountBadge(localizedText: discount, style: .inline)
         }
     }
 
-    private func discoveryAmount(_ price: Decimal) -> some View {
-        Text(HomeModelAdapter.isolated(discoveryFormattedNumber(price)))
-            .font(
-                .custom(
-                    "Beiruti-Bold",
-                    size: store.isHomePresentation
-                        ? (isAdsMode ? 19 : 22)
-                        : (isAdsMode ? 27 : 25),
-                    relativeTo: .title2
-                )
-            )
-            .foregroundStyle(store.palette.ink)
-            .multilineTextAlignment(.leading)
+    private func discoveryAmount(_ value: String) -> some View {
+        Text(verbatim: HomeModelAdapter.isolated(value))
+            .font(.custom("Beiruti-Bold", size: amountPointSize, relativeTo: .title2))
+            .foregroundStyle(amountInk)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private var discoveryCurrency: some View {
-        Text(HomeModelAdapter.isolated(normalizedCurrency))
-            .font(.custom("Beiruti-Bold", size: store.isHomePresentation ? 10.5 : 12, relativeTo: .caption))
-            .foregroundStyle(discoverySecondaryInk)
+        Text(verbatim: HomeModelAdapter.isolated(normalizedCurrency))
+            .font(.custom("Beiruti-Bold", size: 13, relativeTo: .caption))
+            .foregroundStyle(amountInk)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -4968,122 +4894,6 @@ private struct PPUniversalCardRenderer: View {
     private func discoveryText(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
-    }
-
-    @ViewBuilder
-    private func legacyCardLayout(size: CGSize) -> some View {
-        let focusAvailableWidth = max(220, size.width - 8)
-        let focusPreferredRatio = min(
-            max(store.model.preferredAspectRatio, 0.74),
-            0.88
-        )
-        let focusPreferredHeight = focusAvailableWidth * focusPreferredRatio
-        let focusMaximumFraction: CGFloat = dynamicTypeSize.isAccessibilitySize
-            ? 0.48
-            : 0.55
-        let focusMaximumHeight = max(228, size.height * focusMaximumFraction)
-        let focusMediaHeight = min(
-            max(228, focusPreferredHeight),
-            focusMaximumHeight
-        )
-        let card = Group {
-            if store.layout == .focus {
-                VStack(spacing: 0) {
-                    cardTapMedia
-                        .frame(maxWidth: .infinity)
-                        .frame(height: focusMediaHeight)
-                    focusInformation
-                        .layoutPriority(1)
-                        .padding(.horizontal, 14)
-                        .padding(
-                            .top,
-                            dynamicTypeSize.isAccessibilitySize ? 14 : 12
-                        )
-                        .padding(
-                            .bottom,
-                            dynamicTypeSize.isAccessibilitySize ? 14 : 12
-                        )
-                }
-                .padding(
-                    .horizontal,
-                    store.model.prefersEdgeToEdgeMedia ? 0 : 4
-                )
-                .padding(
-                    .top,
-                    store.model.prefersEdgeToEdgeMedia ? 0 : 4
-                )
-                .padding(.bottom, 4)
-            } else if store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize {
-                HStack(spacing: 11) {
-                    cardTapMedia
-                        .frame(
-                            width: min(
-                                store.layout == .fullWidth ? 148 : 134,
-                                max(112, size.width * 0.35)
-                            )
-                        )
-                        .frame(maxHeight: .infinity)
-                    information
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .padding(9)
-            } else {
-                VStack(spacing: 0) {
-                    cardTapMedia
-                        .frame(
-                            maxWidth: .infinity,
-                            minHeight: store.isHomePresentation && !store.isContextFocused ? homeMediaHeight : nil,
-                            maxHeight: store.isHomePresentation && !store.isContextFocused ? homeMediaHeight : .infinity
-                        )
-                        .modifier(
-                            PPUniversalHomeShelfMediaSettle(
-                                state: homeShelfEntrance
-                            )
-                        )
-                    if store.isHomePresentation {
-                        homeVerticalInformation
-                            .frame(
-                                maxWidth: .infinity,
-                                maxHeight: store.isContextFocused ? nil : .infinity,
-                                alignment: .top
-                            )
-                            .padding(.horizontal, 8)
-                            .padding(.top, 6)
-                            .padding(.bottom, 8)
-                            .modifier(
-                                PPUniversalHomeShelfInformationDock(
-                                    state: homeShelfEntrance
-                                )
-                            )
-                    } else {
-                        bottomAnchoredInformation
-                            .frame(
-                                maxWidth: .infinity,
-                                maxHeight: store.isContextFocused ? nil : .infinity,
-                                alignment: .bottomLeading
-                            )
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 12)
-                    }
-                }
-                .padding(
-                    .horizontal,
-                    store.model.prefersEdgeToEdgeMedia ? 0 : (store.isHomePresentation ? 3 : 4)
-                )
-                .padding(
-                    .top,
-                    store.model.prefersEdgeToEdgeMedia ? 0 : (store.isHomePresentation ? 3 : 4)
-                )
-                .padding(.bottom, store.isHomePresentation ? 2 : 4)
-            }
-        }
-
-        decoratedCard(card, size: size)
-    }
-
-    @ViewBuilder
-    private var cardTapMedia: some View {
-        media
     }
 
     /// Every non-skeleton card exposes its passive information and media as
@@ -5161,8 +4971,22 @@ private struct PPUniversalCardRenderer: View {
         decorated
     }
 
+    // Stable light mounts for transparent pack shots in both appearances.
+    // Opaque photos retain their original pixels and the existing image loader.
+    private var productMat: Color {
+        let color: UIColor
+        switch (store.model.id.utf8.last ?? 0) % 4 {
+        case 0: color = .ppWarmPorcelain
+        case 1: color = .ppCareSoftSurface
+        case 2: color = .ppQuietLilac
+        default: color = .ppSoftRose
+        }
+        return Color(uiColor: color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)))
+    }
+
     private var media: some View {
-        store.palette.groupedSurface
+        let backing = isProductImagePresentation && !isAdsMode ? productMat : store.palette.groupedSurface
+        return backing
             .overlay(alignment: .center) {
                 Group {
                     if store.isVideoPlaying {
@@ -5175,78 +4999,46 @@ private struct PPUniversalCardRenderer: View {
             }
             .overlay(alignment: .center) {
                 mediaOverlay
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
         .clipShape(imageShape)
-        .overlay(
-            imageShape.strokeBorder(
-                colorScheme == .dark ? store.palette.diffColor.opacity(0.12) : Color.clear,
-                lineWidth: 0.75
-            )
-        )
         .clipped()
         .accessibilityElement(children: .contain)
     }
 
+    // Each host supplies the final viewport. The photo, video and overlays
+    // share those bounds regardless of the price, badges or language.
     private var mediaContent: some View {
-        ZStack(alignment: .center) {
-            Color.clear
+        GeometryReader { canvas in
             if store.model.imageURL == nil && store.model.videoURL == nil {
                 emptyMedia
+                    .frame(width: canvas.size.width, height: canvas.size.height)
+                    .clipped()
             } else {
-                let artwork = PPUniversalImageRepresentable(
+                PPUniversalImageRepresentable(
                     references: store.uiReferences,
                     signature: store.imageSignature,
                     imageURL: store.model.imageURL?.absoluteString,
                     cacheKey: store.model.id,
                     placeholder: store.imagePlaceholder,
                     placeholderSystemImage: store.model.placeholderSystemImage,
-                    topCornerRadius: imageTopRadius,
-                    bottomCornerRadius: imageBottomRadius,
-                    usesAspectFitContainment:
-                        isAdsMode ? false : (isProductImagePresentation ? true : store.isHomePresentation),
-                    contained:
-                        !isAdsMode &&
-                        store.model.prefersContainedImage &&
-                        !shouldFillMediaImage,
-                    fillsEmptyAreaWithImageBackground:
-                        !isAdsMode &&
-                        !isProductImagePresentation &&
-                        !store.isHomePresentation &&
-                        store.model.prefersContainedImage &&
-                        !shouldFillMediaImage,
+                    topCornerRadius: mediaTopRadius,
+                    bottomCornerRadius: mediaBottomRadius,
+                    contained: false,
+                    fillsEmptyAreaWithImageBackground: false,
                     focusesPetFace: !isProductImagePresentation && !store.isHomePresentation && mediaFocusesPetFace,
                     adaptiveProductMedia: isProductImagePresentation && !isAdsMode,
                     imageLoader: store.imageLoader
                 )
-                if isHomeFeedShelf {
-                    GeometryReader { canvas in
-                        artwork
-                            .frame(width: canvas.size.width, height: canvas.size.height)
-                            .clipped()
-                    }
-                    .padding((isProductImagePresentation || isAdsMode) ? 0 : mediaContentInset)
-                } else {
-                    artwork
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                        .padding((isProductImagePresentation || isAdsMode) ? 0 : mediaContentInset)
-                }
+                .frame(width: canvas.size.width, height: canvas.size.height)
+                .clipped()
             }
 
             if store.isVideoPlaying, let player = store.player {
                 VideoPlayer(player: player)
+                    .frame(width: canvas.size.width, height: canvas.size.height)
                     .transition(.opacity)
             }
-
-            LinearGradient(
-                colors: [
-                    .clear,
-                    .black.opacity(colorScheme == .dark ? 0.08 : 0.025)
-                ],
-                startPoint: .center,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
         }
     }
 
@@ -5258,13 +5050,12 @@ private struct PPUniversalCardRenderer: View {
         ZStack {
             store.palette.groupedSurface
 
-            if store.model.placeholderImageName != nil,
-               let image = store.imagePlaceholder {
+            let localImage = store.viewModel?.image
+            if let image = localImage ?? store.imagePlaceholder, !image.isSymbolImage {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFit()
-                    .padding(22)
-                    .opacity(0.72)
+                    .scaledToFill()
+                    .opacity(localImage == nil ? 0.72 : 1)
                     .accessibilityHidden(true)
             } else {
                 Image(systemName: store.model.placeholderSystemImage)
@@ -5279,39 +5070,28 @@ private struct PPUniversalCardRenderer: View {
     private var mediaOverlay: some View {
         ZStack {
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 6) {
-                    if store.canShowFavorite {
-                        favoriteControl
-                    }
-                    Spacer(minLength: 0)
-                    if store.showsOwnerMenu {
-                        ownerMenu
-                    }
-                }
-                .padding(.top, PPUniversalCardMetrics.utilityCornerInset)
-                .padding(.horizontal, PPUniversalCardMetrics.utilityCornerInset)
-
-                Spacer(minLength: 0)
-
-                VStack(alignment: .trailing, spacing: 4) {
-                    if hasMediaNotices {
-                        mediaNoticeRow
-                    }
-                    if showsMediaMeasurement,
-                       let text = discoveryText(productAvailability?.metaText),
-                       let symbol = productAvailability?.metaSystemImage {
-                        PPUniversalMediaMeasurementBadge(text: text, symbol: symbol)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                HStack(alignment: .top, spacing: 0) {
+                    if let saleBadge {
+                        PPDiscountBadge(localizedText: saleBadge)
+                            .padding(.top, 8)
+                            .padding(.leading, 6)
                             .allowsHitTesting(false)
                     }
+                    Spacer(minLength: 0)
+                    if store.showsOwnerMenu { ownerMenu }
+                    if store.canShowFavorite { favoriteControl }
                 }
-                .padding(
-                    store.isHomePresentation
-                        ? HomeVisualTokens.productDiscountInset
-                        : 6
-                )
-            }
+                .padding(.horizontal, PPUniversalCardMetrics.utilityCornerInset)
+                .padding(.top, PPUniversalCardMetrics.utilityCornerInset)
 
+                Spacer(minLength: 0)
+                if store.model.badgeText?.isEmpty == false || store.model.reasonText?.isEmpty == false {
+                    mediaNoticeRow
+                        .padding(.horizontal, 6)
+                        .padding(.bottom, usesRow ? 6 : PPUniversalCardMetrics.anchorDepth + 5)
+                        .allowsHitTesting(false)
+                }
+            }
             if store.model.videoURL != nil && !store.isVideoPlaying {
                 mediaPlayControl
             }
@@ -5340,17 +5120,6 @@ private struct PPUniversalCardRenderer: View {
                 )
             }
             Spacer(minLength: 0)
-            if store.discountStyle == .badge,
-               let discount = store.model.discountText,
-               !discount.isEmpty {
-                PPDiscountBadge(localizedText: discount)
-                    .scaleEffect(
-                        store.isHomePresentation
-                            ? HomeVisualTokens.productDiscountVisualScale
-                            : 1,
-                        anchor: .bottomTrailing
-                    )
-            }
         }
     }
 
@@ -5380,529 +5149,6 @@ private struct PPUniversalCardRenderer: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    private var information: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            scopedCardNavigationTarget(
-                VStack(alignment: .leading, spacing: 0) {
-                    Spacer()
-                        .frame(height: 6)
-                    titleContent
-                    subtitleContent
-
-                    if hasPrice {
-                        priceRow
-                            .padding(.top, store.model.subtitle == nil ? 4 : 2)
-                    }
-
-                    if hasBottomBadges {
-                        bottomBadgesRow
-                            .padding(.top, 6)
-                    }
-                }
-            )
-
-            if !isAdsMode {
-                Spacer(minLength: store.layout.isHorizontal ? 6 : 5)
-
-                if store.model.usesQuantityControl || store.context.isAdvertisement || store.context.isServiceLike {
-                    if !store.isNearbyAdsSection && !store.isContextFocused {
-                        bottomCTA
-                            .padding(.bottom, 2)
-                    }
-                } else {
-                    detailsFooter
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: isAdsMode ? nil : .infinity)
-    }
-
-    private var bottomAnchoredInformation: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            scopedCardNavigationTarget(
-                VStack(alignment: .leading, spacing: 0) {
-                    titleContent
-                    subtitleContent
-
-                    if hasPrice {
-                        priceRow
-                            .padding(.top, store.model.subtitle == nil ? 5 : 3)
-                    }
-                }
-            )
-
-            if showsBottomCTA && !store.isContextFocused && !isAdsMode {
-                if !store.model.usesQuantityControl {
-                    Spacer(minLength: 8)
-                }
-                bottomCTA
-                    .padding(.top, store.model.usesQuantityControl ? 4 : 0)
-                    .padding(.bottom, 8)
-            }
-
-            if hasBottomBadges {
-                scopedCardNavigationTarget(bottomBadgesRow)
-                    .padding(.top, 8)
-                    .padding(.bottom, 2)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: store.isContextFocused ? nil : .infinity, alignment: .bottomLeading)
-    }
-
-    /// Focus is an editorial spotlight, not a stretched list row. Media owns
-    /// the upper field while the complete action stack stays dense below it.
-    private var focusInformation: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            scopedCardNavigationTarget(
-                VStack(alignment: .leading, spacing: 0) {
-                    titleContent
-                    subtitleContent
-
-                    if hasPrice {
-                        priceRow
-                            .padding(.top, store.model.subtitle == nil ? 7 : 5)
-                    }
-                }
-            )
-
-            if !isAdsMode {
-                if store.model.usesQuantityControl ||
-                    store.context.isAdvertisement ||
-                    store.context.isServiceLike {
-                    if !store.isNearbyAdsSection && !store.isContextFocused {
-                        bottomCTA
-                            .padding(.top, 8)
-                            .padding(.bottom, hasBottomBadges ? 0 : 2)
-                    }
-                } else {
-                    detailsFooter
-                        .padding(.top, 8)
-                        .padding(.bottom, hasBottomBadges ? 0 : 2)
-                }
-            }
-
-            Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 12 : 8)
-
-            if hasBottomBadges {
-                scopedCardNavigationTarget(bottomBadgesRow)
-                    .padding(.bottom, 2)
-            }
-        }
-        .frame(
-            maxWidth: .infinity,
-            maxHeight: .infinity,
-            alignment: .topLeading
-        )
-    }
-
-    private var hasHomeMetadata: Bool {
-        if let availability = productAvailability {
-            if !availability.text.isEmpty || (!showsMediaMeasurement && availability.metaText?.isEmpty == false) {
-                return true
-            }
-        }
-        if let variant = store.model.variantInfoText, !variant.isEmpty {
-            return true
-        }
-        if store.model.gender != nil {
-            return true
-        }
-        if let badge = store.model.badgeText, !badge.isEmpty {
-            return true
-        }
-        return false
-    }
-
-    /// Keep product information compact above one full-width action. Add,
-    /// progress and quantity states use the same control footprint.
-    private var homeVerticalInformation: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 4) {
-                scopedCardNavigationTarget(
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        titleContent
-                            .frame(minHeight: isAdsMode ? homeTitleMinimumHeight : nil, alignment: .topLeading)
-                        subtitleContent
-                        if hasPrice {
-                            homePriceRow
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityElement(children: .combine)
-                )
-                if !isAdsMode && hasHomeMetadata {
-                    scopedCardNavigationTarget(homeMetadata)
-                }
-            }
-            .homeProductInformationRegion(.commerceBody, enabled: !isAdsMode)
-
-            if isAdsMode { Spacer(minLength: 0) }
-
-            if !isAdsMode {
-                if showsBottomCTA && !store.isContextFocused {
-                    Spacer(minLength: 2)
-                    primaryAction
-                }
-            } else {
-                HStack(alignment: .bottom, spacing: 4) {
-                    scopedCardNavigationTarget(homeMetadata)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if showsBottomCTA && !store.isContextFocused {
-                        homeCompactAction
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: store.isContextFocused ? nil : .infinity, alignment: .leading)
-        .homeProductInformationMeasurement(enabled: !isAdsMode)
-    }
-
-    private var homePriceRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                homeCurrentPrice
-                homeOriginalPrice
-            }
-            VStack(alignment: .leading, spacing: 1.5) {
-                homeCurrentPrice
-                homeOriginalPrice
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var homeCurrentPrice: some View {
-        Text(displayPrice)
-            .font(.custom("Beiruti-Bold", size: store.isHomePresentation ? 18 : 20, relativeTo: store.isHomePresentation ? .body : .title3))
-            .foregroundStyle(store.palette.ink)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    private var homeOriginalPrice: some View {
-        if let originalPrice = store.model.originalPrice {
-            Text(formattedPrice(originalPrice))
-                .font(.custom("Beiruti-Medium", size: store.isHomePresentation ? 12 : 12, relativeTo: .caption))
-                .strikethrough()
-                .foregroundStyle(store.palette.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private var homeAvailabilityAndOptionsRow: some View {
-        let availabilityText = discoveryText(productAvailability?.text)
-        let variantText = discoveryText(store.model.variantInfoText)
-        let metaText = showsMediaMeasurement ? nil : discoveryText(productAvailability?.metaText)
-
-        if availabilityText != nil || variantText != nil || metaText != nil {
-            VStack(alignment: .leading, spacing: isHomeFeedShelf ? 2 : 3) {
-                commerceAvailabilityLine
-
-                if let variant = variantText {
-                    discoveryFact(
-                        variant,
-                        symbol: discoveryText(store.model.variantInfoIconName) ?? "square.2.layers.3d",
-                        color: store.palette.secondaryInk
-                    )
-                }
-
-                commerceMetadataLine
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    private var homeMetadata: some View {
-        bottomBadgesRow
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var homeCompactAction: some View {
-        Button {
-            PPUniversalHaptics.light()
-            // This preserves authentication, exact-variant selection, stock
-            // notifications and the delegate-owned add success confirmation.
-            store.handlePrimaryAction()
-        } label: {
-            Group {
-                if store.isNotifyInFlight || store.isSavedForLaterMoveInFlight {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: homeCompactActionIcon)
-                        .font(.system(size: store.isHomePresentation ? 15 : 17, weight: .semibold))
-                }
-            }
-            .foregroundStyle(store.notifySucceeded ? store.palette.success : store.palette.ink)
-            .frame(
-                width: store.isHomePresentation ? 38 : 44,
-                height: store.isHomePresentation ? 38 : 44
-            )
-            .background(
-                store.palette.groupedSurface,
-                in: RoundedRectangle(
-                    cornerRadius: store.isHomePresentation ? 10 : 12,
-                    style: .continuous
-                )
-            )
-            .overlay {
-                RoundedRectangle(
-                    cornerRadius: store.isHomePresentation ? 10 : 12,
-                    style: .continuous
-                )
-                .strokeBorder(Color(uiColor: .separator).opacity(0.45), lineWidth: 0.5)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPUniversalScaleButtonStyle())
-        .disabled(store.isNotifyInFlight || store.isSavedForLaterActionBlocked)
-        .accessibilityLabel(primaryActionTitle)
-        .accessibilityValue(store.quantity > 0 ? cartQuantityAccessibilityValue(store.quantity) : "")
-        .accessibilityHint(store.requiresVariantSelection
-            ? PPAccessoryViewerL10n.text("accessory_view_options_title") : "")
-    }
-
-    private var homeCompactActionIcon: String {
-        if store.model.usesQuantityControl {
-            return !store.requiresVariantSelection && store.isOutOfStock
-                ? primaryActionIcon
-                : "plus"
-        }
-        return "arrow.forward"
-    }
-
-    private var titleContent: some View {
-        Text(store.model.title)
-            .font(
-                .custom(
-                    "Beiruti-Bold",
-                    size: store.isHomePresentation
-                        ? 15
-                        : (store.layout == .focus
-                            ? 18
-                            : (store.layout.isHorizontal ? 17 : 15.5)),
-                    relativeTo: .headline
-                )
-            )
-            .foregroundStyle(store.palette.ink)
-            .lineLimit(
-                dynamicTypeSize.isAccessibilitySize
-                    ? nil
-                    : (store.layout == .focus ? 3 : 2)
-            )
-            .multilineTextAlignment(.leading)
-            .minimumScaleFactor(1.0)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(store.model.title)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder
-    private var subtitleContent: some View {
-        if let subtitle = store.model.subtitle,
-           !subtitle.isEmpty,
-           !usesCompressedAccessibilityLayout {
-            if store.context.isAdvertisement || store.isSuggestionsAd {
-                let isPlaceholder = (subtitle == PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified"))
-                HStack(spacing: 4) {
-                    Image(systemName: isPlaceholder ? "mappin.slash" : "mappin.and.ellipse")
-                        .font(.system(size: store.isHomePresentation ? 10.5 : 11, weight: .bold))
-                        .foregroundColor(isPlaceholder ? Color(uiColor: .secondaryLabel) : semanticAccent)
-
-                    Text(isPlaceholder ? subtitle : "\(PPUniversalCardStore.localized("location", fallback: "Location")): \(subtitle)")
-                        .font(
-                            .custom(
-                                "Beiruti-Medium",
-                                size: store.isHomePresentation ? 12 : (store.layout.isHorizontal ? 13 : 12),
-                                relativeTo: .subheadline
-                            )
-                        )
-                        .foregroundColor(isPlaceholder ? Color(uiColor: .secondaryLabel) : store.palette.secondaryInk)
-                        .lineLimit(
-                            store.isHomePresentation
-                                ? 1
-                                : (dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        )
-                        .multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, store.isHomePresentation ? 2 : 5)
-            } else {
-                Text(subtitle)
-                    .font(
-                        .custom(
-                            "Beiruti-Medium",
-                            size: store.isHomePresentation ? 12 : (store.layout.isHorizontal ? 14 : 13),
-                            relativeTo: .subheadline
-                        )
-                    )
-                    .foregroundStyle(store.palette.secondaryInk)
-                    .lineLimit(store.isNovaPresentation ? 2 : (dynamicTypeSize.isAccessibilitySize ? nil : 2))
-                    .truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, store.isHomePresentation ? 2 : 5)
-            }
-        }
-    }
-
-    private var priceRow: some View {
-        HStack(
-            alignment: .firstTextBaseline,
-            spacing: store.isHomePresentation
-                ? HomeVisualTokens.productPriceRowSpacing
-                : 5
-        ) {
-            if let price = store.model.price {
-                Text(formattedNumber(price))
-                    .font(
-                        .custom(
-                            "Beiruti-Black",
-                            size: priceFontSize,
-                            relativeTo: .title3
-                        )
-                    )
-                    .foregroundStyle(priceForeground)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.92)
-
-                Text(normalizedCurrency)
-                    .font(
-                        .custom(
-                            "Beiruti-Bold",
-                            size: 11.5,
-                            relativeTo: .caption
-                        )
-                    )
-                    .foregroundStyle(priceCurrencyForeground)
-                    .lineLimit(1)
-            } else {
-                Text(displayPrice)
-                    .font(
-                        .custom(
-                            "Beiruti-Black",
-                            size: priceFontSize,
-                            relativeTo: .title3
-                        )
-                    )
-                    .foregroundStyle(priceForeground)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.88)
-            }
-
-            if let originalPrice = store.model.originalPrice {
-                Text(formattedPrice(originalPrice))
-                    .font(
-                        .custom(
-                            "Beiruti-Medium",
-                            size: store.isHomePresentation ? 12 : 17,
-                            relativeTo: .caption
-                        )
-                    )
-                    .strikethrough()
-                    .foregroundStyle(Color.ppTextTertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-
-            Spacer(minLength: 0)
-
-            if store.discountStyle == .inline,
-               let discount = store.model.discountText,
-               !discount.isEmpty {
-                PPDiscountBadge(
-                    localizedText: discount,
-                    style: .inline
-                )
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var priceForeground: Color {
-        store.palette.ink
-    }
-
-    private var priceCurrencyForeground: Color {
-        store.palette.secondaryInk
-    }
-
-    private var priceFontSize: CGFloat {
-        if store.isHomePresentation {
-            return (store.context.isAdvertisement || store.isSuggestionsAd) ? 19 : 18
-        }
-        let baseSize: CGFloat = store.layout.isHorizontal ? 24 : 22
-        return (store.context.isAdvertisement || store.isSuggestionsAd) ? (baseSize + 4) : baseSize
-    }
-
-    private var detailsFooter: some View {
-        HStack(spacing: detailsFooterSpacing) {
-            if let availability = store.model.availability,
-               !usesCompressedAccessibilityLayout,
-               !showsMediaMeasurement || !availability.text.isEmpty {
-                compactMetadata(availability)
-            }
-
-            detailsFooterGap
-
-            if store.isSuggestionsAd {
-                let location = store.viewModel?.location ?? ""
-                if !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    HStack(spacing: 4) {
-                        Image(systemName: "mappin.and.ellipse")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(location)
-                            .font(
-                                .custom(
-                                    "Beiruti-Bold",
-                                    size: 12.5,
-                                    relativeTo: .callout
-                                )
-                            )
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(store.palette.secondaryInk)
-                } else {
-                    HStack(spacing: 4) {
-                        Image(systemName: "mappin.slash")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified"))
-                            .font(
-                                .custom(
-                                    "Beiruti-Bold",
-                                    size: 12.5,
-                                    relativeTo: .callout
-                                )
-                            )
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(Color(uiColor: .secondaryLabel))
-                }
-            } else if showsBottomCTA {
-                detailsAction
-            }
-        }
-        .frame(minHeight: 34)
-    }
-
-    @ViewBuilder
-    private var bottomCTA: some View {
-        if showsBottomCTA && !isAdsMode {
-            if usesPrimaryActionForBottomStack {
-                if !store.isNearbyAdsSection {
-                    primaryAction
-                }
-            } else {
-                detailsAction
-            }
-        }
-    }
-
     private var showsBottomCTA: Bool {
         if isAdsMode {
             return false
@@ -5924,153 +5170,12 @@ private struct PPUniversalCardRenderer: View {
             PPUniversalHaptics.light()
             store.handlePrimaryAction()
         } label: {
-            Group {
-                if store.context.isServiceLike || store.context == .adopt {
-                    HStack(spacing: 7) {
-                        Text(primaryActionTitle)
-                            .font(
-                                .custom(
-                                    "Beiruti-Bold",
-                                    size: 14,
-                                    relativeTo: .callout
-                                )
-                            )
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.76)
-                        
-                        detailsArrow
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: standardActionHeight)
-                    .background(adsModeCTAGradient, in: actionShape)
-                    .overlay(
-                        actionShape.stroke(Color.white.opacity(colorScheme == .dark ? 0.16 : 0.12), lineWidth: 0.75)
-                    )
-                } else if store.layout.isHorizontal {
-                    HStack(spacing: 5) {
-                        Text(primaryActionTitle)
-                            .font(
-                                .custom(
-                                    "Beiruti-Bold",
-                                    size: 12.5,
-                                    relativeTo: .callout
-                                )
-                            )
-                            .lineLimit(1)
-
-                        detailsArrow
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 34)
-                    .background(
-                        store.palette.primary.opacity(
-                            colorScheme == .dark ? 0.16 : 0.075
-                        ),
-                        in: Capsule()
-                    )
-                } else {
-                    detailsArrow
-                        .frame(
-                            width: detailsActionCircleSize,
-                            height: detailsActionCircleSize
-                        )
-                        .background(detailsActionCircleFill, in: Circle())
-                        .overlay {
-                            Circle()
-                                .stroke(detailsActionCircleStroke, lineWidth: 0.8)
-                        }
-                        .contentShape(Circle())
-                }
-            }
-            .foregroundStyle(detailsActionForeground)
-            .frame(minWidth: 44, minHeight: 44)
+            PPUniversalActionLabel(title: primaryActionTitle, symbol: "chevron.forward",
+                                   height: homeCartActionHeight)
         }
         .buttonStyle(PPUniversalScaleButtonStyle())
         .accessibilityLabel(primaryActionTitle)
-    }
-
-    private var detailsActionForeground: Color {
-        if isAdAction || store.context.isServiceLike || store.context == .adopt {
-            return .white
-        }
-        return store.palette.primary
-    }
-
-    private var detailsActionCircleSize: CGFloat {
-        store.model.prefersNavigationChevron ? 38 : 34
-    }
-
-    private var detailsActionCircleFill: Color {
-        let emphasized = store.model.prefersNavigationChevron
-        let opacity: Double
-
-        if emphasized {
-            opacity = colorScheme == .dark ? 0.22 : 0.12
-        } else {
-            opacity = colorScheme == .dark ? 0.16 : 0.075
-        }
-
-        return store.palette.primary.opacity(opacity)
-    }
-
-    private var detailsActionCircleStroke: Color {
-        guard store.model.prefersNavigationChevron else { return Color.clear }
-
-        return store.palette.primary.opacity(colorScheme == .dark ? 0.28 : 0.20)
-    }
-
-    @ViewBuilder
-    private var detailsFooterGap: some View {
-        if store.context.isAdvertisement || store.isSuggestionsAd {
-            Color.clear.frame(width: 2)
-        } else {
-            Spacer(minLength: 4)
-        }
-    }
-
-    private var detailsFooterSpacing: CGFloat {
-        store.context.isAdvertisement || store.isSuggestionsAd ? 4 : 7
-    }
-
-    private var detailsArrow: some View {
-        Image(
-            systemName: store.model.prefersNavigationChevron
-                ? "chevron.forward"
-                : (store.isRightToLeft
-                    ? "arrow.up.left"
-                    : "arrow.up.right")
-        )
-        .font(.system(size: 10.5, weight: .bold))
-    }
-
-    private func compactMetadata(
-        _ availability: PPUniversalAvailability
-    ) -> some View {
-        let metadata = showsMediaMeasurement ? nil : availability.metaText.flatMap {
-            $0.isEmpty ? nil : $0
-        }
-        let text = metadata ?? availability.text
-        let foreground = metadata != nil
-            ? metaForeground(availability)
-            : availabilityForeground(availability.tone)
-
-        return PPUniversalPill(
-            text: text,
-            systemImage: metadata != nil
-                ? availability.metaSystemImage
-                : nil,
-            foreground: foreground,
-            background: metadataPillBackground(
-                foreground,
-                darkOpacity: 0.16,
-                lightOpacity: 0.09
-            ),
-            border: metadataPillBorder(
-                foreground,
-                semanticOpacity: 0.14
-            ),
-            calm: store.context.isCatalogCommerce
-        )
+        .accessibilityValue(store.model.title)
     }
 
     @ViewBuilder
@@ -6090,6 +5195,7 @@ private struct PPUniversalCardRenderer: View {
 
     private var animatedCartAction: some View {
         PPUniversalCartControl(
+            itemTitle: store.model.title,
             quantity: store.quantity,
             canIncrease: store.canIncreaseQuantity,
             phase: store.cartPhase,
@@ -6118,15 +5224,22 @@ private struct PPUniversalCardRenderer: View {
             : Color(red: 0.10, green: 0.39, blue: 0.36)
     }
 
+    private var isSavedMove: Bool {
+        switch store.model.availability?.tone ?? .neutral {
+        case .neutral, .unavailable: return false
+        default: return true
+        }
+    }
+
     private var commerceActionLabel: some View {
         PPUniversalActionLabel(
             title: primaryActionTitle,
             symbol: primaryActionIcon,
             height: homeCartActionHeight,
             busy: store.isNotifyInFlight || store.isSavedForLaterMoveInFlight,
-            filled: store.requiresVariantSelection,
+            filled: store.context == .savedForLater && isSavedMove,
             success: stockAlertSaved,
-            savedTint: store.context == .savedForLater ? savedActionTint : nil
+            tint: store.context == .savedForLater ? savedActionTint : .ppAccentText
         )
         .frame(height: homeCartActionHeight)
     }
@@ -6136,11 +5249,7 @@ private struct PPUniversalCardRenderer: View {
             PPUniversalHaptics.medium()
             store.handlePrimaryAction()
         } label: {
-            if usesProductCardActionStyle {
-                commerceActionLabel
-            } else {
-                standardPrimaryActionLabel
-            }
+            commerceActionLabel
         }
         .buttonStyle(PPUniversalScaleButtonStyle(
             isProductCart: usesProductCardActionStyle
@@ -6148,49 +5257,10 @@ private struct PPUniversalCardRenderer: View {
         .disabled(store.model.isSkeleton || store.cartPhase.pending || store.isNotifyInFlight || stockAlertSaved ||
                   store.isSavedForLaterMoveInFlight || store.isSavedForLaterActionBlocked)
         .accessibilityLabel(primaryActionTitle)
+        .accessibilityValue(store.model.title)
+        .accessibilityFocused($optionsFocused)
         .accessibilityHint(store.requiresVariantSelection
             ? PPAccessoryViewerL10n.text("accessory_view_options_title") : "")
-    }
-
-    private var standardPrimaryActionLabel: some View {
-        HStack(spacing: 7) {
-                if store.isNotifyInFlight || store.isSavedForLaterMoveInFlight {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(primaryActionForeground)
-                } else {
-                    Image(systemName: primaryActionIcon)
-                        .font(.system(size: 13, weight: .bold))
-                }
-                Text(primaryActionTitle)
-                    .font(
-                        .custom(
-                            "Beiruti-Bold",
-                            size: 14,
-                            relativeTo: .callout
-                        )
-                    )
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.76)
-            }
-            .foregroundStyle(primaryActionForeground)
-            .frame(maxWidth: .infinity)
-            .frame(
-                minHeight: standardActionVisualHeight,
-                maxHeight: store.isHomePresentation ? standardActionVisualHeight : nil
-            )
-            .background(
-                primaryActionBackground
-                    .clipShape(actionShape)
-            )
-            .overlay(
-                actionShape.stroke(primaryActionBorder, lineWidth: 0.75)
-            )
-            .frame(
-                minHeight: standardActionHeight,
-                maxHeight: store.isHomePresentation ? standardActionHeight : nil
-            )
-            .contentShape(Rectangle())
     }
 
     private func cartQuantityAccessibilityValue(
@@ -6215,10 +5285,8 @@ private struct PPUniversalCardRenderer: View {
         if let variantInfo = store.model.variantInfoText, !variantInfo.isEmpty { return true }
         let availability = store.model.availability
         let hasAvailability =
-            availability?.text.isEmpty == false ||
-            (!showsMediaMeasurement && availability?.metaText?.isEmpty == false)
-        return store.model.gender != nil ||
-            (hasAvailability && !usesCompressedAccessibilityLayout)
+            availability?.text.isEmpty == false || availability?.metaText?.isEmpty == false
+        return store.model.gender != nil || hasAvailability
     }
 
     /// Adaptive Editorial Ledger: facts are presented as readable information,
@@ -6226,10 +5294,8 @@ private struct PPUniversalCardRenderer: View {
     /// and optional fields collapse without leaving empty slots.
     private var bottomBadgesRow: some View {
         let availability = store.model.availability
-        let meta = !showsMediaMeasurement && !usesCompressedAccessibilityLayout
-            ? discoveryText(availability?.metaText) : nil
-        let status = !usesCompressedAccessibilityLayout
-            ? discoveryText(availability?.text) : nil
+        let meta = discoveryText(availability?.metaText)
+        let status = discoveryText(availability?.text)
         let variant = discoveryText(store.model.variantInfoText)
         let gender = store.model.gender.map(genderTitle)
         let badge = discoveryText(store.model.badgeText)
@@ -6333,35 +5399,6 @@ private struct PPUniversalCardRenderer: View {
         .transition(reduceMotion ? .identity : .opacity)
     }
 
-    private func metadataPillBackground(
-        _ semanticColor: Color,
-        darkOpacity: Double,
-        lightOpacity: Double
-    ) -> Color {
-        guard store.context.isCatalogCommerce else {
-            return semanticColor.opacity(
-                colorScheme == .dark ? darkOpacity : lightOpacity
-            )
-        }
-
-        return Color.ppSecondarySurface.opacity(
-            colorScheme == .dark ? 0.72 : 0.82
-        )
-    }
-
-    private func metadataPillBorder(
-        _ semanticColor: Color,
-        semanticOpacity: Double
-    ) -> Color {
-        guard store.context.isCatalogCommerce else {
-            return semanticColor.opacity(semanticOpacity)
-        }
-
-        return Color.ppBorder.opacity(
-            colorScheme == .dark ? 0.58 : 0.72
-        )
-    }
-
     private func genderTitle(_ gender: PPUniversalCardGender) -> String {
         switch gender {
         case .male:
@@ -6414,8 +5451,7 @@ private struct PPUniversalCardRenderer: View {
                 )
                 .frame(
                     width: PPUniversalCardMetrics.minimumTouchTarget,
-                    height: PPUniversalCardMetrics.minimumTouchTarget,
-                    alignment: .topLeading
+                    height: PPUniversalCardMetrics.minimumTouchTarget
                 )
                 .contentShape(Rectangle())
             }
@@ -6424,51 +5460,8 @@ private struct PPUniversalCardRenderer: View {
             .accessibilityLabel(PPUniversalCardStore.localized(
                 selected ? "myitems_orion_remove" : "universal_favorite_add",
                 fallback: selected ? "Remove from favorites" : "Add to favorites"))
+            .accessibilityValue(store.model.title)
         }
-    }
-
-    private var saveForLaterControl: some View {
-        Button {
-            if store.isSavedForLater {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            } else {
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-            }
-            store.tapSaveForLater()
-        } label: {
-            Image(systemName: saveForLaterSystemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(store.isSavedForLater ? primaryActionAccent : Color.ppTextPrimary)
-                .frame(width: PPUniversalCardMetrics.minimumTouchTarget, height: PPUniversalCardMetrics.minimumTouchTarget)
-                .background(PPUniversalCardUtilitySurface(selected: store.isSavedForLater, tint: primaryActionAccent))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PPUniversalScaleButtonStyle())
-        .animation(
-            reduceMotion
-                ? nil
-                : .easeOut(duration: 0.16),
-            value: store.isSavedForLater
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            PPUniversalCardStore.localized(
-                "saved_for_later",
-                fallback: "Save for later"
-            )
-        )
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private var saveForLaterSystemImage: String {
-        store.isSavedForLater ? "bookmark.fill" : "bookmark"
-    }
-
-    private var saveForLaterIconColor: Color {
-        if store.isSavedForLater {
-            return primaryActionAccent
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.78)
     }
 
     private var ownerMenu: some View {
@@ -6515,10 +5508,8 @@ private struct PPUniversalCardRenderer: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(store.palette.ink)
                 .frame(width: 44, height: 44)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(
-                    Circle().stroke(.white.opacity(0.20), lineWidth: 0.75)
-                )
+                .background(PPUniversalCardUtilitySurface())
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(
             PPUniversalCardStore.localized(
@@ -6562,46 +5553,14 @@ private struct PPUniversalCardRenderer: View {
 
     @ViewBuilder
     private var cardBorder: some View {
-        if store.usesCarePalette && !store.isSelected && colorSchemeContrast != .increased {
-            cardShape.strokeBorder(store.palette.accent.opacity(0.14), lineWidth: 0.5)
-        } else {
-        switch store.borderMode {
-        case .pordersDefault:
-            if store.isSelected || colorSchemeContrast == .increased {
-                cardShape.strokeBorder(
-                    store.isSelected
-                        ? store.palette.primary.opacity(0.30)
-                        : store.palette.ink.opacity(
-                            colorScheme == .dark ? 0.15 : 0.10
-                        ),
-                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.75
-                )
-            } else {
-                cardShape.strokeBorder(store.palette.secondaryInk.opacity(colorScheme == .dark ? 0.22 : 0.13), lineWidth: 0.75)
-            }
-
-        case .pordersDataView, .pordersForHomeView:
-            if store.isSelected {
-                cardShape.strokeBorder(
-                    store.palette.primary.opacity(
-                        colorSchemeContrast == .increased ? 0.64 : 0.36
-                    ),
-                    lineWidth:
-                        colorSchemeContrast == .increased ? 2.5 : 2
-                )
-            } else {
-                cardShape.strokeBorder(
-                    HomeVisualTokens.cardBorder(
-                        colorScheme: colorScheme,
-                        contrast: colorSchemeContrast
-                    ),
-                    lineWidth: HomeVisualTokens.cardBorderWidth(
-                        contrast: colorSchemeContrast
-                    )
-                )
-            }
+        if store.isSelected || colorSchemeContrast == .increased {
+            cardShape.strokeBorder(
+                colorSchemeContrast == .increased ? store.palette.ink : store.palette.primary,
+                lineWidth: store.isSelected ? 2 : 1.5
+            )
+        } else if store.borderMode == .pordersDefault || store.usesCarePalette {
+            cardShape.strokeBorder(store.palette.ink.opacity(0.07), lineWidth: 0.5)
         }
-    }
     }
 
     private var ownerID: String? {
@@ -6695,7 +5654,7 @@ private struct PPUniversalCardRenderer: View {
             if isOpeningProviderProfile && !isMeasuring {
                 ProgressView().controlSize(.small).tint(store.palette.primary)
             } else {
-                Image(systemName: store.isRightToLeft ? "chevron.left" : "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.ppTextTertiary)
             }
@@ -6930,8 +5889,7 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var productProviderHeaderHorizontalInset: CGFloat {
-        (store.model.prefersEdgeToEdgeMedia ? 0 : (isHomeFeedShelf ? mediaOuterInset : 4)) +
-            PPUniversalCardMetrics.productProviderMediaHorizontalInset
+        mediaOuterInset + PPUniversalCardMetrics.providerHeaderInset
     }
 
     private var productProviderDisclosureAffordance: some View {
@@ -6958,7 +5916,7 @@ private struct PPUniversalCardRenderer: View {
                     .controlSize(.mini)
                     .tint(iconColor)
             } else {
-                Image(systemName: store.isRightToLeft ? "arrow.up.left" : "arrow.up.right")
+                Image(systemName: "arrow.up.forward")
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(iconColor)
             }
@@ -7200,72 +6158,10 @@ private struct PPUniversalCardRenderer: View {
             .foregroundStyle(.gray.opacity(0.3))
     }
 
-    private func verticalMediaHeight(for size: CGSize) -> CGFloat {
-        if store.layout == .vertical {
-            return max(112, size.width - 8)
-        }
-
-        let maximumFraction: CGFloat
-        let preferredRatio: CGFloat
-
-        if store.context.isAdvertisement {
-            maximumFraction = 0.44
-            preferredRatio = min(
-                max(store.model.preferredAspectRatio, 0.78),
-                0.92
-            )
-        } else if store.context == .adopt {
-            maximumFraction = 0.46
-            preferredRatio = 0.88
-        } else if store.context.isServiceLike {
-            maximumFraction = 0.43
-            preferredRatio = 0.72
-        } else {
-            maximumFraction = 0.43
-            preferredRatio = min(
-                max(store.model.preferredAspectRatio, 0.70),
-                0.82
-            )
-        }
-
-        let preferred = max(112, (size.width - 8) * preferredRatio)
-        let maximum = max(112, size.height * maximumFraction)
-        return min(preferred, maximum)
-    }
-
     private var homeMediaHeight: CGFloat {
         isAdsMode
             ? HomeUniversalCardSizing.advertisementMediaHeight
             : HomeUniversalCardSizing.productMediaHeight
-    }
-
-    private var mediaContentInset: CGFloat {
-        // Product and advertisement photography occupy the complete media container with zero inset.
-        if isProductImagePresentation || isAdsMode {
-            return 0
-        }
-        if store.isHomePresentation {
-            return 6
-        }
-        // No inset for market cards – they should fill the container edge‑to‑edge.
-        if store.context == .market {
-            return 0
-        }
-        guard store.model.prefersContainedImage,
-              !shouldFillMediaImage else {
-            return 0
-        }
-        return 9
-    }
-
-    private var shouldFillMediaImage: Bool {
-        if isFoodPresentation || isProductCommercePresentation || isAdsMode {
-            return true
-        }
-        if store.model.prefersContainedImage {
-            return false
-        }
-        return true
     }
 
     private var hasPrice: Bool {
@@ -7394,7 +6290,7 @@ private struct PPUniversalCardRenderer: View {
             if store.model.prefersNavigationChevron {
                 return "chevron.forward"
             }
-            return store.isRightToLeft ? "arrow.up.left" : "arrow.up.right"
+            return "arrow.up.forward"
         }
         if store.requiresVariantSelection {
             return "slider.horizontal.3"
@@ -7407,64 +6303,12 @@ private struct PPUniversalCardRenderer: View {
         return store.quantity > 0 ? "cart.fill" : "cart"
     }
 
-    private var primaryActionForeground: Color {
-        if isAdAction {
-            return .white
-        }
-        if store.model.usesQuantityControl &&
-            store.quantity > 0 &&
-            !store.isOutOfStock {
-            return primaryActionAccent
-        }
-        return store.isOutOfStock ? .white : store.palette.onPrimary
-    }
-
-    @ViewBuilder
-    private var primaryActionBackground: some View {
-        if store.isOutOfStock {
-            Color(uiColor: .secondaryLabel)
-        } else if usesAdsModeCTAGradient {
-            adsModeCTAGradient
-        } else if store.model.usesQuantityControl && store.quantity > 0 {
-            primaryActionAccent.opacity(
-                colorScheme == .dark ? 0.18 : 0.09
-            )
-        } else {
-            primaryActionAccent
-        }
-    }
-
-    private var primaryActionBorder: Color {
-        if isAdAction {
-            return .clear
-        }
-        if store.model.usesQuantityControl && store.quantity > 0 {
-            return primaryActionAccent.opacity(0.20)
-        }
-        return .clear
-    }
-
     private var isAdsMode: Bool {
         store.context.isAdvertisement || store.isSuggestionsAd
     }
 
     private var isAdAction: Bool {
         isAdsMode && !store.model.usesQuantityControl
-    }
-
-    private var usesAdsModeCTAGradient: Bool {
-        (store.context.isAdvertisement || store.isSuggestionsAd) && !store.model.usesQuantityControl
-    }
-
-    private var adsModeCTAGradient: LinearGradient {
-        LinearGradient(
-            gradient: Gradient(colors: [
-                primaryActionAccent,
-                primaryActionAccent
-            ]),
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
     }
 
     private func availabilityForeground(
@@ -7499,43 +6343,9 @@ private struct PPUniversalCardRenderer: View {
         }
     }
 
-    private var usesCompressedAccessibilityLayout: Bool {
-        false
-    }
-
-    private var universalCardActionHeight: CGFloat {
-        if isHomeFeedShelf {
-            return PPProductCardActionMetrics.height(for: dynamicTypeSize)
-        }
-        if store.isHomePresentation {
-            return dynamicTypeSize.isAccessibilitySize ? 50 : 38
-        }
-        return usesProductCardActionStyle
-            ? PPProductCardActionMetrics.height(for: dynamicTypeSize)
-            : (dynamicTypeSize.isAccessibilitySize ? 52 : 44)
-    }
-
-    private var standardActionHeight: CGFloat {
-        guard usesProductCardActionStyle || store.isHomePresentation else {
-            return dynamicTypeSize.isAccessibilitySize ? 52 : (isCareMedicine ? 44 : HomeVisualTokens.minimumTouchTarget - 4)
-        }
-        return universalCardActionHeight
-    }
-
-    /// On Home presentation, all cart and action states maintain uniform geometry.
+    // One footprint across all hosts, including Marketplace's Home styling.
     private var homeCartActionHeight: CGFloat {
-        guard usesProductCardActionStyle || store.isHomePresentation else {
-            return standardActionHeight
-        }
-        return universalCardActionHeight
-    }
-
-    /// Ads and standard actions maintain uniform action geometry on Home presentation.
-    private var standardActionVisualHeight: CGFloat {
-        guard usesProductCardActionStyle || store.isHomePresentation else {
-            return standardActionHeight
-        }
-        return universalCardActionHeight
+        PPProductCardActionMetrics.height(for: dynamicTypeSize)
     }
 
     private var cardShape: RoundedRectangle {
@@ -7546,13 +6356,6 @@ private struct PPUniversalCardRenderer: View {
         PPUniversalMediaRoundedShape(
             topRadius: mediaTopRadius,
             bottomRadius: mediaBottomRadius
-        )
-    }
-
-    private var actionShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: PPUniversalCardMetrics.actionCornerRadius,
-            style: .continuous
         )
     }
 }
@@ -7590,9 +6393,7 @@ enum PPUniversalProductMediaGeometry {
     }
 }
 
-/// Shared by the UIKit-hosted Universal Cell and the older SwiftUI fallbacks.
-/// Two reusable edge layers sample the existing decoded bitmap: no additional
-/// network request, full-size image generation, or per-scroll animation.
+/// The product detail viewer retains its aspect-fit canvas and edge samples.
 class PPUniversalAdaptiveProductImageView: UIImageView {
     var adaptiveProductMedia = false {
         didSet {
@@ -7713,27 +6514,27 @@ class PPUniversalAdaptiveProductImageView: UIImageView {
     }
 }
 
-@available(iOS 16.0, *)
-private final class PPUniversalMirroredImageView: PPUniversalAdaptiveProductImageView {
-    weak var mirroredBackgroundImageView: UIImageView?
-    var mirrorsWithoutTransition = false
-    var usesAspectFitContainment = false {
-        didSet {
-            if usesAspectFitContainment {
-                super.contentMode = .scaleAspectFit
-                layer.contentsGravity = CALayerContentsGravity.resizeAspect
-            }
-        }
+/// The media viewport owns the size, including while the thumbnail loads.
+/// Center SF Symbols at their intrinsic size, then restore fill on reuse.
+class PPUniversalCardPhotoView: UIImageView {
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
     }
 
-    override var contentMode: UIView.ContentMode {
-        get {
-            usesAspectFitContainment ? .scaleAspectFit : super.contentMode
-        }
-        set {
-            super.contentMode = usesAspectFitContainment ? .scaleAspectFit : newValue
-        }
+    override var image: UIImage? {
+        didSet { applyPhotoMode() }
     }
+
+    func applyPhotoMode() {
+        let mode: UIView.ContentMode = image?.isSymbolImage == true ? .center : .scaleAspectFill
+        if contentMode != mode { contentMode = mode }
+    }
+}
+
+@available(iOS 16.0, *)
+private final class PPUniversalMirroredImageView: PPUniversalCardPhotoView {
+    weak var mirroredBackgroundImageView: UIImageView?
+    var mirrorsWithoutTransition = false
     private var petFaceFocusEnabled = false
     private var petFaceFocusSignature: String?
     private var petFaceFocusPlaceholder: UIImage?
@@ -7765,12 +6566,7 @@ private final class PPUniversalMirroredImageView: PPUniversalAdaptiveProductImag
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if usesAspectFitContainment {
-            layer.contentsGravity = .resizeAspect
-            layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-        } else {
-            applyPetFaceFocusIfPossible()
-        }
+        applyPetFaceFocusIfPossible()
     }
 
     func configurePetFaceFocus(
@@ -7798,7 +6594,7 @@ private final class PPUniversalMirroredImageView: PPUniversalAdaptiveProductImag
 
     private func requestPetFaceFocus(for image: UIImage?) {
         guard petFaceFocusEnabled,
-              let image
+              let image, !image.isSymbolImage
         else {
             resetPetFaceFocusCrop()
             return
@@ -7898,9 +6694,7 @@ private final class PPUniversalMirroredImageView: PPUniversalAdaptiveProductImag
 
     private func resetPetFaceFocusCrop() {
         let fullImageRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-        layer.contentsGravity = usesAspectFitContainment
-            ? CALayerContentsGravity.resizeAspect
-            : CALayerContentsGravity.resizeAspectFill
+        layer.contentsGravity = image?.isSymbolImage == true ? .center : .resizeAspectFill
         layer.contentsRect = fullImageRect
         mirroredBackgroundImageView?.layer.contentsGravity = CALayerContentsGravity.resizeAspectFill
         mirroredBackgroundImageView?.layer.contentsRect = fullImageRect
@@ -8099,7 +6893,6 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
     let placeholderSystemImage: String
     let topCornerRadius: CGFloat
     let bottomCornerRadius: CGFloat
-    let usesAspectFitContainment: Bool
     let contained: Bool
     let fillsEmptyAreaWithImageBackground: Bool
     let focusesPetFace: Bool
@@ -8163,6 +6956,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         imageView.translatesAutoresizingMaskIntoConstraints = isHomeFeedShelf
         imageView.clipsToBounds = true
         imageView.backgroundColor = .clear
+        imageView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
         imageView.mirroredBackgroundImageView = backgroundImageView
         container.addSubview(imageView)
 
@@ -8246,7 +7040,6 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         let requestSignature = requestScope.map { "\($0.utf8.count):\($0)|\(baseRequestSignature)" } ?? baseRequestSignature
         let appearance = Coordinator.Appearance(
             signature: signature,
-            aspectFit: usesAspectFitContainment,
             fillsBackground: fillsEmptyArea,
             faceFocus: focusesPetFace,
             adaptiveProductMedia: adaptiveProductMedia,
@@ -8269,11 +7062,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                 imageView.image === context.coordinator.placeholder
             context.coordinator.appearance = appearance
             context.coordinator.placeholder = resolvedPlaceholder
-            // Product placeholders use the same aspect-fit edge fill as loaded photos.
-            imageView.adaptivePlaceholder = adaptiveProductMedia ? nil : resolvedPlaceholder
-            imageView.adaptiveProductMedia = adaptiveProductMedia
-            imageView.usesAspectFitContainment = usesAspectFitContainment
-            imageView.contentMode = usesAspectFitContainment ? .scaleAspectFit : .scaleAspectFill
+            imageView.applyPhotoMode()
             imageView.configurePetFaceFocus(
                 enabled: focusesPetFace,
                 signature: signature,
@@ -8301,7 +7090,6 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
            let warm = AppRemoteImagePipeline.cachedThumbnail(urlString: imageURL, displaySize: targetSize),
            requestScope == AppRemoteImagePipeline.bindingScope {
             context.coordinator.deferredForVerticalScroll = false
-            if adaptiveProductMedia { imageView.adaptivePlaceholder = nil }
             UIView.performWithoutAnimation {
                 if imageView.image !== warm { imageView.image = warm }
                 if let background = context.coordinator.backgroundImageView,
@@ -8327,7 +7115,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
 
         if let imageLoader, !adaptiveProductMedia || imageURL?.isEmpty != false {
             imageLoader(imageView, imageURL, placeholder, container)
-            imageView.contentMode = usesAspectFitContainment ? .scaleAspectFit : .scaleAspectFill
+            imageView.applyPhotoMode()
             context.coordinator.setImageBackgroundVisible(fillsEmptyArea)
             return
         }
@@ -8352,19 +7140,11 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                     if waitingForProduct { targetView.image = coordinator.placeholder }
                     return
                 }
-                if adaptiveProductMedia { targetView.adaptivePlaceholder = nil }
                 if isHomeFeedShelf || marketplaceThumbnailSize != nil {
                     // Feed scrolling already supplies movement. Avoid starting
                     // a compositor transition for every asynchronously loaded thumbnail.
                     UIView.performWithoutAnimation {
                         targetView.image = image
-                        if isHomeFeedShelf && adaptiveProductMedia && !targetView.bounds.isEmpty {
-                            // Only the adaptive edge canvas needs an atomic
-                            // first-display settle; ordinary service/ad images
-                            // never force a synchronous layout pass.
-                            targetView.setNeedsLayout()
-                            targetView.layoutIfNeeded()
-                        }
                     }
                 } else {
                     UIView.transition(
@@ -8393,8 +7173,6 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         coordinator.signature = nil
         coordinator.appearance = nil
         coordinator.deferredForVerticalScroll = false
-        coordinator.imageView?.adaptiveProductMedia = false
-        coordinator.imageView?.adaptivePlaceholder = nil
         coordinator.imageView = nil
         coordinator.backgroundImageView = nil
         coordinator.washView = nil
@@ -8403,7 +7181,6 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
     final class Coordinator {
         struct Appearance: Equatable {
             let signature: String
-            let aspectFit: Bool
             let fillsBackground: Bool
             let faceFocus: Bool
             let adaptiveProductMedia: Bool
@@ -8511,16 +7288,18 @@ private struct PPUniversalActionSurface: ViewModifier {
     let height: CGFloat
     let cornerRadius: CGFloat
     var failed = false
+    var filled = false
+    var tint: Color = .ppPrimary
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let color: Color = failed ? .ppError : .ppPrimary
+        let color: Color = failed ? .ppError : tint
         content
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(color.opacity(scheme == .dark ? 0.13 : (failed ? 0.09 : 0.055)), in: shape)
+            .background(filled ? color : color.opacity(scheme == .dark ? 0.17 : 0.09), in: shape)
             .overlay {
                 if contrast == .increased || failed {
                     shape.strokeBorder(contrast == .increased ? Color.ppTextPrimary : color, lineWidth: 1)
@@ -8539,55 +7318,49 @@ private struct PPUniversalActionLabel: View {
     var failed = false
     var filled = false
     var success = false
-    var savedTint: Color? = nil
+    var tint: Color = .ppAccentText
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var solid: Bool { filled && enabled && !busy && !failed }
+    private var ink: Color {
+        if solid { return .white }
+        if contrast == .increased { return .ppTextPrimary }
+        if failed { return .ppError }
+        if success { return .ppSuccess }
+        return enabled || busy ? tint : .ppTextSecondary
+    }
+
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) {
-                text.lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 6)
-                    .frame(maxWidth: .infinity)
-                key
-            }
-            // Cede the key's column to type on narrow and accessibility cards.
-            // Busy and failure always have a localized, non-color label.
-            text
+        HStack(spacing: 0) {
+            Text(verbatim: title)
+                .font(.custom("Beiruti-Bold", size: 16, relativeTo: .callout))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .minimumScaleFactor(0.65)
-                .padding(.horizontal, 6)
+                .minimumScaleFactor(0.72)
+                .padding(.leading, 10)
                 .frame(maxWidth: .infinity)
+            key
         }
+        .foregroundStyle(ink)
         .modifier(PPUniversalActionSurface(height: height,
                                           cornerRadius: PPUniversalCardMetrics.actionCornerRadius,
-                                          failed: failed))
-        .frame(minHeight: PPUniversalCardMetrics.minimumTouchTarget)
+                                          failed: failed, filled: solid,
+                                          tint: solid ? .ppPrimary : ink))
         .contentShape(Rectangle())
     }
 
-    private var text: some View {
-        Text(verbatim: title)
-            .font(.custom("Beiruti-Bold", size: 16, relativeTo: .callout))
-            .foregroundColor(enabled || busy || success ? (savedTint ?? .ppTextPrimary) : .ppTextSecondary)
-    }
-
+    // The glyph and the stepper's increment target share one trailing column.
     private var key: some View {
         Group {
             if busy && !reduceMotion {
-                ProgressView().tint(savedTint ?? Color.ppTextPrimary)
+                ProgressView().tint(ink)
             } else {
                 Image(systemName: busy ? "hourglass" : symbol)
-                    .font(.system(size: typeSize.isAccessibilitySize ? 20 : 16, weight: .semibold))
-                    .foregroundStyle(filled && enabled ? Color.white :
-                        (failed ? Color.ppError : (success ? Color.ppSuccess : (savedTint ?? Color.ppTextPrimary))))
+                    .font(.system(size: 17, weight: .semibold))
             }
         }
-        .frame(width: 36, height: min(36, height - 6))
-        .background(filled && enabled && !busy ? Color.ppPrimary : Color.clear,
-                    in: RoundedRectangle(cornerRadius: PPUniversalCardMetrics.actionKeyCornerRadius, style: .continuous))
         .frame(width: PPUniversalCardMetrics.minimumTouchTarget)
         .accessibilityHidden(true)
     }
@@ -8595,6 +7368,7 @@ private struct PPUniversalActionLabel: View {
 
 @available(iOS 16.0, *)
 private struct PPUniversalCartControl: View {
+    let itemTitle: String
     let quantity: Int
     let canIncrease: Bool
     let phase: PPUniversalCartPhase
@@ -8631,6 +7405,7 @@ private struct PPUniversalCartControl: View {
                 }
                 .disabled(!canIncrease || phase.pending)
                 .accessibilityLabel(title)
+                .accessibilityValue(itemTitle)
                 .accessibilityHint(phase.pending ? "" : PPAccessoryViewerL10n.text(
                     phase == .failed ? "accessory_view_add_retry_hint" : "accessory_view_add_to_cart_hint"))
             } else {
@@ -8645,7 +7420,7 @@ private struct PPUniversalCartControl: View {
         }
         .buttonStyle(PPProductCardButtonStyle())
         .frame(height: height)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: count > 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: count > 0)
     }
 
     private var confirmationVisible: Bool {
@@ -8657,7 +7432,7 @@ private struct PPUniversalCartControl: View {
         let locale = Locale(identifier: direction == .rightToLeft ? "ar" : "en")
         let digits = count.formatted(.number.grouping(.never).locale(locale))
         return Text(verbatim: digits)
-            .font(.system(.headline, design: .rounded).weight(.bold))
+            .font(.custom("Beiruti-Bold", size: 19, relativeTo: .headline))
             .monospacedDigit()
             .foregroundStyle(Color.ppTextPrimary)
             .lineLimit(1)
@@ -8724,19 +7499,17 @@ private struct PPUniversalCartControl: View {
                 } else {
                     Image(systemName: busy ? "hourglass" : (increment ? "plus" : (remove ? "trash" : "minus")))
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(enabled ? (increment ? Color.white : Color.ppTextPrimary) : Color.ppTextSecondary)
+                        .foregroundStyle(enabled ? (increment ? Color.white : Color.ppAccentText) : Color.ppTextSecondary)
                 }
             }
-            .frame(width: 36, height: min(36, height - 6))
+            .frame(width: PPUniversalCardMetrics.minimumTouchTarget, height: height)
             .background(increment && enabled ? Color.ppPrimary : Color.clear,
                         in: RoundedRectangle(cornerRadius: PPUniversalCardMetrics.actionKeyCornerRadius, style: .continuous))
-            .frame(width: PPUniversalCardMetrics.minimumTouchTarget,
-                   height: max(height, PPUniversalCardMetrics.minimumTouchTarget))
             .contentShape(Rectangle())
         }
         .disabled(!enabled)
         .accessibilityLabel(PPAccessoryViewerL10n.text(busy ? "accessory_view_updating_cart_quantity" : label))
-        .accessibilityValue(quantityValue(count))
+        .accessibilityValue("\(itemTitle), \(quantityValue(count))")
         .accessibilityHint(increment && !canIncrease ? PPAccessoryViewerL10n.text("pet_care_viewer_cart_limit_copy") : "")
     }
 }
@@ -8779,36 +7552,31 @@ private struct PPUniversalScaleButtonStyle: ButtonStyle {
 }
 
 @available(iOS 16.0, *)
-private struct PPUniversalSkeletonCard: View {
+struct PPUniversalSkeletonCard: View {
     let horizontal: Bool
     let catalog: Bool
     let cardRadius: CGFloat
     let mediaTopRadius: CGFloat
     let mediaBottomRadius: CGFloat
+    var allowsShimmer = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
             if horizontal {
-                HStack(spacing: 14) {
-                    skeletonMedia
-                        .frame(width: 138)
-                    horizontalSkeletonBody
+                HStack(spacing: 0) {
+                    skeletonMedia.frame(width: PPUniversalCardMetrics.minimumRowMediaWidth)
+                    skeletonBody
                 }
-                .padding(12)
+                .padding(6)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     skeletonMedia
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(5)
-
-                    verticalSkeletonBody
-                        .layoutPriority(1)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
-                        .padding(.bottom, 12)
+                        .frame(maxWidth: .infinity, minHeight: 90, idealHeight: 154, maxHeight: .infinity)
+                    skeletonBody.layoutPriority(1)
                 }
             }
         }
@@ -8821,17 +7589,9 @@ private struct PPUniversalSkeletonCard: View {
                 Color.ppForeground
             )
         )
-        .overlay(
-            RoundedRectangle(
-                cornerRadius: cardRadius,
-                style: .continuous
-            )
-            .stroke(
-                Color.ppSurfaceBorder.opacity(colorScheme == .dark ? 0.62 : 0.72),
-                lineWidth: 0.6
-            )
-        )
-        .modifier(PPUniversalShimmer(enabled: !reduceMotion))
+        .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
+        .allowsHitTesting(false)
+        .modifier(PPUniversalShimmer(enabled: allowsShimmer && !reduceMotion))
         .accessibilityHidden(true)
     }
 
@@ -8859,51 +7619,23 @@ private struct PPUniversalSkeletonCard: View {
             .frame(maxHeight: .infinity)
     }
 
-    private var verticalSkeletonBody: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            skeletonBar(width: catalog ? 0.70 : 0.76, height: 12)
-            skeletonBar(width: catalog ? 0.48 : 0.54, height: 9)
-            if catalog {
-                HStack {
-                    Capsule().fill(skeletonColor).frame(width: 46, height: 18)
-                    Spacer(minLength: 8)
-                    Capsule().fill(skeletonColor).frame(width: 48, height: 10)
+    private var skeletonBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Capsule().fill(skeletonColor).frame(width: 64, height: 16)
+                .modifier(PPUniversalAnchorHeading(overlapsMedia: !horizontal))
+            VStack(alignment: .leading, spacing: 8) {
+                skeletonBar(width: 0.80, height: 13)
+                skeletonBar(width: 0.57, height: 11)
+                if catalog {
+                    RoundedRectangle(cornerRadius: PPUniversalCardMetrics.actionCornerRadius, style: .continuous)
+                        .fill(skeletonColor)
+                        .frame(height: PPProductCardActionMetrics.height(for: typeSize))
                 }
-                .padding(.vertical, 2)
-                RoundedRectangle(cornerRadius: PPUniversalCardMetrics.actionCornerRadius, style: .continuous)
-                    .fill(skeletonColor)
-                    .frame(height: PPUniversalCardMetrics.minimumTouchTarget)
-            } else {
-                skeletonBar(width: 0.50, height: 16).padding(.top, 2)
-                skeletonBar(width: 0.92, height: 34).padding(.top, 3)
-                HStack(spacing: 6) {
-                    Capsule().fill(skeletonColor).frame(width: 74, height: 16)
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, 3)
             }
+            .padding(.horizontal, PPUniversalCardMetrics.actionInset)
+            .padding(.bottom, PPUniversalCardMetrics.actionInset)
         }
-        .frame(maxWidth: .infinity, alignment: .bottomLeading)
-    }
-
-    private var horizontalSkeletonBody: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            skeletonBar(width: 0.85, height: 14)
-            skeletonBar(width: 0.60, height: 11)
-
-            Spacer(minLength: 4)
-
-            HStack {
-                Capsule()
-                    .fill(skeletonColor)
-                    .frame(width: 64, height: 16)
-                Spacer()
-                Capsule()
-                    .fill(skeletonColor)
-                    .frame(width: 34, height: 20)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func skeletonBar(
@@ -8999,6 +7731,7 @@ private struct PPUniversalCardContextAction: Identifiable {
     let title: String
     let systemImage: String
     var attributes: UIMenuElement.Attributes = []
+    var expectedSavedState: Bool? = nil
 
     var id: PPUniversalCardContextActionKind {
         kind
@@ -9026,7 +7759,7 @@ private struct PPUniversalCardDirectActionSurface: ViewModifier {
                                 : nil
                         ) {
                             guard store.context == presentedContext, store.model.id == presentedID else { return }
-                            store.performContextAction(action.kind)
+                            store.performContextAction(action)
                         } label: {
                             Label(action.title, systemImage: action.systemImage)
                         }
@@ -9036,7 +7769,7 @@ private struct PPUniversalCardDirectActionSurface: ViewModifier {
                     ForEach(actions) { action in
                         Button(action.title) {
                             guard store.context == presentedContext, store.model.id == presentedID else { return }
-                            store.performContextAction(action.kind)
+                            store.performContextAction(action)
                         }
                     }
                 }
@@ -9063,6 +7796,26 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         return cache
     }()
 
+    // Match the renderer's optional identity row when the same record is
+    // measured again after a provider preference or ownership change.
+    private static func includesIdentityRow(_ viewModel: PPUniversalCellViewModel) -> Bool {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: "PPShowProductProviders"),
+              defaults.object(forKey: "PPUserShowProductProviders") == nil ||
+                defaults.bool(forKey: "PPUserShowProductProviders") else { return false }
+        let owner: String
+        if let item = viewModel.modelObject as? PetAccessory,
+           PPAccessoryViewerLegacyBridge.isProviderMarketplace(item) {
+            owner = item.ownerID
+        } else if let ad = viewModel.modelObject as? PetAd {
+            owner = ad.ownerID
+        } else {
+            return false
+        }
+        let normalized = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !normalized.isEmpty && normalized.lowercased() != "unknown"
+    }
+
     /// Uses the same intrinsic discovery composition as the visible Pinterest
     /// cell. Measurement does not load artwork, favorites or owner profiles.
     @objc(discoveryFittingHeightForViewModel:width:contentSizeCategory:dataViewPresentation:)
@@ -9081,18 +7834,25 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
             PPUniversalCellSwiftUIBridge.isAccessoryViewModel(viewModel) ||
             PPUniversalCellSwiftUIBridge.usesQuantityControl(for: viewModel)
         let isSavedForLater = viewModel.modelContext == .forSavedForLater
-        guard isAdvertisement || isFood || isAccessory || isSavedForLater, !viewModel.isSkeleton else {
+        let isListing = viewModel.modelContext == .forAdopt || viewModel.modelContext == .forVets
+        guard isAdvertisement || isFood || isAccessory || isSavedForLater || isListing, !viewModel.isSkeleton else {
             return width + (serviceDynamicTypeSize(contentSizeCategory).isAccessibilitySize ? 320 : 160)
         }
         let snapshot = PPUniversalLegacyCardSnapshot(
             viewModel: viewModel, delegate: nil, context: viewModel.modelContext,
-            layoutMode: .cellLayoutModePinterest, discountMode: .badge,
+            layoutMode: .cellLayoutModePinterest,
+            discountMode: isAdvertisement ? .badge : .plain,
             hideTopBadge: false, showsSubtitle: true, dataViewPresentation: dataViewPresentation
         )
         let model = snapshot.model
         let isSold = (viewModel.modelObject as? PetAd)?.isSold ?? false
         var keyParts: [String] = []
-        keyParts.append("discovery-v6")
+        keyParts.append("discovery-anchor")
+        keyParts.append(String(model.isOwner))
+        keyParts.append(String(includesIdentityRow(viewModel)))
+        keyParts.append(String(model.videoURL != nil))
+        keyParts.append(String(describing: snapshot.layout))
+        keyParts.append(String(describing: snapshot.discountStyle))
         let isCareMedicine = viewModel.modelType == "VetMedicineModel"
         keyParts.append(String(isCareMedicine))
         if let listed = viewModel.careListedSpeciesText {
@@ -9129,7 +7889,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         let key = keyParts.map { "\($0.utf8.count):\($0)" }.joined() as NSString
         if let cached = discoverySizingCache.object(forKey: key) { return CGFloat(cached.doubleValue) }
         let measurementStore = PPUniversalCardStore(
-            model: model, context: snapshot.context, layout: .pinterest,
+            model: model, context: snapshot.context, layout: snapshot.layout,
             discountStyle: snapshot.discountStyle, palette: isCareMedicine ? .petCare : .purePets, actions: .init()
         )
         measurementStore.usesCarePalette = isCareMedicine
@@ -9180,19 +7940,18 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         )
         let model = snapshot.model
         let novaDescription = PPUniversalCellSwiftUIBridge.descriptionText(for: viewModel)
-        let showProviders = UserDefaults.standard.bool(forKey: "PPShowProductProviders")
-        let userShowProviders = UserDefaults.standard.object(forKey: "PPUserShowProductProviders") == nil
-            ? true
-            : UserDefaults.standard.bool(forKey: "PPUserShowProductProviders")
         let isSold = (viewModel.modelObject as? PetAd)?.isSold ?? false
         var keyParts: [String] = [
-            "nova-v1",
+            "nova-anchor",
             model.id,
             String(describing: Int(round(width))),
             contentSizeCategory,
             String(PPUniversalCellSwiftUIBridge.isRightToLeft()),
             String(describing: snapshot.context),
-            String(showProviders && userShowProviders),
+            String(includesIdentityRow(viewModel)),
+            String(model.isOwner),
+            String(model.videoURL != nil),
+            model.currencyCode,
             model.title,
             novaDescription ?? "",
             model.subtitle ?? "",
@@ -9291,7 +8050,8 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         )
         .environment(\.dynamicTypeSize, serviceDynamicTypeSize(contentSizeCategory))
         .environment(\.layoutDirection, measurementStore.isRightToLeft ? .rightToLeft : .leftToRight)
-        .padding(.horizontal, 3).padding(.vertical, 2)
+        .padding(.horizontal, PPUniversalCardMetrics.horizontalInset)
+        .padding(.vertical, PPUniversalCardMetrics.verticalInset)
         .fixedSize(horizontal: false, vertical: true)
         .transaction { $0.disablesAnimations = true }
         let controller = UIHostingController(rootView: root)
@@ -9444,6 +8204,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         clipsToBounds = false
         contentView.clipsToBounds = false
         isAccessibilityElement = false
+        applyCardDirection()
 
         contentConfiguration = UIHostingConfiguration {
             PPUniversalCardRenderer(store: initialStore)
@@ -9477,11 +8238,14 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         store.stopMediaPlayback()
     }
 
+    private func applyCardDirection() {
+        let direction = Language.semanticAttributeForCurrentLanguage()
+        semanticContentAttribute = direction
+        contentView.semanticContentAttribute = direction
+    }
+
     @objc public func refreshThemeAppearance() {
-        semanticContentAttribute =
-            PPUniversalCellSwiftUIBridge.isRightToLeft()
-                ? .forceRightToLeft
-                : .forceLeftToRight
+        applyCardDirection()
         store.refreshEnvironment()
     }
 
@@ -9613,6 +8377,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         guard let bridgeViewModel else {
             return
         }
+        applyCardDirection()
         clearObservers()
         installObservers()
         store.configure(
@@ -9638,9 +8403,13 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
 
     private func updateAccessibilityContextActions() {
         let actions = store.contextActions()
+        let presentedContext = store.context
+        let presentedID = store.model.id
         let customActions = actions.map { action in
             UIAccessibilityCustomAction(name: action.title) { [weak self] _ in
-                self?.store.performContextAction(action.kind)
+                guard let self, self.store.context == presentedContext,
+                      self.store.model.id == presentedID else { return false }
+                self.store.performContextAction(action)
                 return true
             }
         }
@@ -9677,7 +8446,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
                 ) { [weak self] _ in
                     guard let self else { return }
                     guard store.context == presentedContext, store.model.id == presentedID else { return }
-                    store.performContextAction(item.kind)
+                    store.performContextAction(item)
                 }
                 if #available(iOS 16.0, *) {
                     if let customFont = UIFont(name: "Beiruti-Medium", size: 16.0) {
@@ -9741,8 +8510,8 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         let parameters = UIPreviewParameters()
         parameters.backgroundColor = .clear
         parameters.visiblePath = UIBezierPath(
-            roundedRect: contentView.bounds,
-            cornerRadius: 18
+            roundedRect: contentView.bounds.insetBy(dx: 3, dy: 2),
+            cornerRadius: PPUniversalCardMetrics.cornerRadius
         )
         return UITargetedPreview(
             view: contentView,
@@ -9788,7 +8557,9 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.store.refreshSavedForLaterState()
+                    guard let self, self.store.showsSaveForLater else { return }
+                    self.store.refreshSavedForLaterState()
+                    self.updateAccessibilityContextActions()
                 }
             }
         )

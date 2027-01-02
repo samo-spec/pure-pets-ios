@@ -8124,6 +8124,8 @@
 
 // Home campaigns
 "home_campaign_unavailable" = "This offer is no longer available.";
+"home_campaign_retry" = "Couldn’t load offers. Try again.";
+"home_campaign_retrying" = "Loading offers…";
 "home_campaign_loading" = "Opening offer…";
 "home_campaign_offers" = "Offers";
 "home_campaign_pause" = "Pause automatic scrolling";
@@ -8280,3 +8282,14 @@
 "pp.guide.report.editMedia" = "Edit report photos and videos";
 "pp.guide.report.saveFailed" = "Your draft could not be saved. Keep this screen open and try again.";
 "pp.guide.report.draftSaved" = "Your report details are saved on this device.";
+
+"order_case_approved_payment" = "Approved. Your refund has not been confirmed yet.";
+"order_case_approved_next" = "Approved. You can follow the next steps here.";
+"order_case_settlement_attention" = "We could not confirm your refund. Contact support for an update.";
+"order_refund_summary_title" = "Refund details";
+"order_retry_lines_unavailable" = "We cannot verify the items in this order. Contact support before paying again.";
+
+"checkout_review_product_title" = "Check product availability";
+"checkout_review_product_action" = "Back to product";
+
+"order_refund_in_progress" = "Refund in progress";

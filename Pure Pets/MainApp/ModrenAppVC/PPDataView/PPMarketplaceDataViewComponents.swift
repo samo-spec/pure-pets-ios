@@ -1098,15 +1098,27 @@ enum PPMarketplaceHeroControlLayoutPolicy {
 
 @available(iOS 15.0, *)
 enum PPMarketplaceContentGeometry {
-    static let mosaicCellSpacing: CGFloat = 10
+    static let mosaicOuterInset: CGFloat = 10
+    // Modern cards carry their own 3pt selection inset on each side.
+    // Account for both in the 12pt visible gutter, including during loading.
+    static var mosaicCellSpacing: CGFloat {
+        if #available(iOS 16.0, *) { return 12 - 2 * PPUniversalCardMetrics.horizontalInset }
+        return 10
+    }
     static let mosaicLineSpacing: CGFloat = 10
+
+    static func mosaicColumnWidth(availableWidth: CGFloat, columnCount: Int) -> CGFloat {
+        let count = max(1, columnCount)
+        let usable = availableWidth - 2 * mosaicOuterInset - CGFloat(count - 1) * mosaicCellSpacing
+        return max(1, usable / CGFloat(count))
+    }
 
     static func mosaicColumnCount(
         availableWidth: CGFloat,
         horizontalSizeClass: UserInterfaceSizeClass?,
         isAccessibilitySize: Bool
     ) -> Int {
-        let usableWidth = max(0, availableWidth - (mosaicCellSpacing * 2))
+        let usableWidth = max(0, availableWidth - (mosaicOuterInset * 2))
         let minimumCardWidth = isAccessibilitySize ? usableWidth : 168
         let proposedCount = Int(
             (usableWidth + mosaicCellSpacing) /
@@ -1262,26 +1274,28 @@ private struct PPMarketplacePetPortrait: View {
     var isRightToLeft = false
     var isShortcut = false
 
-    // Measure from the bottom of each PNG to the flat edge between the feet.
-    // The feet extend in front of the bar, while the body rests on its edge.
-    // `authoredForRTL` marks 3/4 profile `homeHero*` portraits authored for the
-    // left/trailing edge in Arabic (facing right); plush `PPMarketplacePet*`
-    // illustrations are authored for the right/trailing edge in English.
+    // Felt Friends belongs only to the header. The rail keeps its Home artwork.
+    // Insets are pixels below the chest line / PNG height, so paws rest over
+    // the edge. Right-facing portraits are already oriented for Arabic.
     private var artwork: (name: String, insetFraction: CGFloat, authoredForRTL: Bool)? {
-        if kindID == 0 { return isShortcut ? nil : ("PPMarketplacePetPair", 55.0 / 440, false) }
+        if kindID == 0 { return isShortcut ? nil : ("PPMarketplacePetPair", 23.0 / 501, false) }
         guard let art = HomeHeroPetArt(rawValue: kindID) else { return nil }
         switch art {
-        case .cat: return ("PPMarketplacePetCat", 24.0 / 292, false)
-        case .dog: return ("PPMarketplacePetDog", 22.0 / 292, false)
-        case .bird: return ("PPMarketplacePetBird", 24.0 / 292, false)
-        case .rabbit, .lopRabbit: return ("PPMarketplacePetRabbit", 19.0 / 292, false)
-        case .falcon: return ("PPMarketplacePetFalcon", 37.0 / 320, false)
-        case .horse: return ("PPMarketplacePetHorse", 38.0 / 320, false)
-        case .turtle: return ("PPMarketplacePetTurtle", 33.0 / 320, false)
-        case .sheep: return (art.fallbackAsset, 5.0 / 216, true)
-        case .camel, .gazelle: return (art.fallbackAsset, 8.0 / 216, true)
-        case .fish, .monkey: return (art.fallbackAsset, 9.0 / 216, true)
-        case .hamster, .sugarGlider: return (art.fallbackAsset, 10.0 / 216, true)
+        case .bird: return ("PPMarketplacePetBird", 38.0 / 544, false)
+        case .camel: return ("PPMarketplacePetCamel", 10.0 / 567, false)
+        case .horse: return ("PPMarketplacePetHorse", 10.0 / 561, false)
+        case .sheep: return ("PPMarketplacePetSheep", 35.0 / 528, false)
+        case .cat: return ("PPMarketplacePetCat", 29.0 / 553, true)
+        case .dog: return ("PPMarketplacePetDog", 31.0 / 551, false)
+        case .fish: return ("PPMarketplacePetFish", 0, false)
+        case .lopRabbit: return ("PPMarketplacePetLopRabbit", 26.0 / 498, false)
+        case .monkey: return ("PPMarketplacePetMonkey", 38.0 / 566, false)
+        case .gazelle: return ("PPMarketplacePetGazelle", 10.0 / 602, false)
+        case .falcon: return ("PPMarketplacePetFalcon", 29.0 / 499, false)
+        case .rabbit: return ("PPMarketplacePetRabbit", 27.0 / 599, true)
+        case .hamster: return ("PPMarketplacePetHamster", 28.0 / 503, false)
+        case .sugarGlider: return ("PPMarketplacePetSugarGlider", 32.0 / 513, true)
+        case .turtle: return ("PPMarketplacePetTurtle", 32.0 / 450, false)
         }
     }
 
@@ -1970,9 +1984,10 @@ struct PPMarketplaceCurrentDock: View {
     @State private var lastRefinementSignature = ""
     @State private var presentedMenuID: String?
 
-    @State private var showsPetChoices = PPMarketplacePetRailPreference.isExpanded()
-    @State private var railRevealProgress: CGFloat = PPMarketplacePetRailPreference.isExpanded() ? 1 : 0
-    @State private var hasLoadedPetChoicesArt = PPMarketplacePetRailPreference.isExpanded()
+    // Disclosure belongs to this Marketplace visit. Keep the selected filters independent.
+    @State private var showsPetChoices = false
+    @State private var railRevealProgress: CGFloat = 0
+    @State private var hasLoadedPetChoicesArt = false
     @State private var measuredPetChoicesHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .subheadline) private var toolWidth: CGFloat = 68
 
@@ -2062,7 +2077,6 @@ struct PPMarketplaceCurrentDock: View {
         }
         .onChange(of: showsPetChoices) { isExpanded in
             if isExpanded { hasLoadedPetChoicesArt = true }
-            PPMarketplacePetRailPreference.setExpanded(isExpanded)
             let expected: CGFloat = (isExpanded && !showsPinnedBackControl) ? 1 : 0
             if abs(railRevealProgress - expected) > 0.001 {
                 if interactionMotionIsDisabled {
@@ -2561,7 +2575,6 @@ struct PPMarketplaceCurrentDock: View {
         if nextExpanded {
             hasLoadedPetChoicesArt = true
         }
-        PPMarketplacePetRailPreference.setExpanded(nextExpanded)
         let targetProgress: CGFloat = (nextExpanded && !showsPinnedBackControl) ? 1 : 0
         if interactionMotionIsDisabled {
             var transaction = Transaction(animation: nil)
@@ -2936,6 +2949,7 @@ struct PPMarketplaceFocusCarousel: View {
 struct PPMarketplaceLoadingState: View {
     let layout: PPMarketplaceLayout
     let availableWidth: CGFloat
+    let section: PPDataSection
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -2961,6 +2975,7 @@ struct PPMarketplaceLoadingState: View {
                         PPMarketplaceSkeletonCard(
                             horizontal: layout == .compact
                                 && !dynamicTypeSize.isAccessibilitySize,
+                            catalog: section != .ads,
                             minimumHeight: skeletonMinimumHeight,
                             ordinal: index
                         )
@@ -2973,6 +2988,7 @@ struct PPMarketplaceLoadingState: View {
                             ForEach(Array(PPMarketplaceSkeletonSlot.allCases.enumerated()).filter { $0.offset % skeletonColumnCount == column }, id: \.element.id) { entry in
                                 PPMarketplaceSkeletonCard(
                                     horizontal: false,
+                                    catalog: section != .ads,
                                     minimumHeight: skeletonMinimumHeight + CGFloat(entry.offset % 3) * 24,
                                     ordinal: entry.offset
                                 )
@@ -2989,6 +3005,7 @@ struct PPMarketplaceLoadingState: View {
                     ForEach(Array(PPMarketplaceSkeletonSlot.allCases.enumerated()), id: \.element.id) { index, _ in
                         PPMarketplaceSkeletonCard(
                             horizontal: false,
+                            catalog: section != .ads,
                             minimumHeight: skeletonMinimumHeight,
                             ordinal: index
                         )
@@ -2997,6 +3014,7 @@ struct PPMarketplaceLoadingState: View {
             } else {
                 PPMarketplaceSkeletonCard(
                     horizontal: false,
+                    catalog: section != .ads,
                     minimumHeight: skeletonMinimumHeight,
                     ordinal: 0
                 )
@@ -3022,6 +3040,13 @@ struct PPMarketplaceLoadingState: View {
     }
 
     private var skeletonMinimumHeight: CGFloat {
+        if #available(iOS 16.0, *), !dynamicTypeSize.isAccessibilitySize,
+           layout == .mosaic || layout == .pinterest {
+            let width = PPMarketplaceContentGeometry.mosaicColumnWidth(
+                availableWidth: availableWidth, columnCount: skeletonColumnCount
+            )
+            return max(240, width + (section == .ads ? 76 : 124))
+        }
         switch layout {
         case .pinterest:
             return dynamicTypeSize.isAccessibilitySize ? 500 : 280
@@ -3054,6 +3079,7 @@ private enum PPMarketplaceSkeletonSlot: String, CaseIterable, Identifiable {
 @available(iOS 15.0, *)
 private struct PPMarketplaceSkeletonCard: View {
     let horizontal: Bool
+    let catalog: Bool
     let minimumHeight: CGFloat
     var ordinal: Int = 0
 
@@ -3070,6 +3096,46 @@ private struct PPMarketplaceSkeletonCard: View {
 
     var body: some View {
         let resolved = skeletonMotionDisabled || isRevealed
+        Group {
+            if #available(iOS 16.0, *) {
+                PPUniversalSkeletonCard(
+                    horizontal: horizontal,
+                    catalog: catalog,
+                    cardRadius: PPUniversalCardMetrics.cornerRadius,
+                    mediaTopRadius: horizontal ? PPUniversalCardMetrics.cornerRadius - 6 : PPUniversalCardMetrics.cornerRadius,
+                    mediaBottomRadius: PPUniversalCardMetrics.mediaCornerRadius,
+                    allowsShimmer: false
+                )
+                .padding(.horizontal, PPUniversalCardMetrics.horizontalInset)
+                .padding(.vertical, PPUniversalCardMetrics.verticalInset)
+                .frame(height: minimumHeight)
+            } else {
+                compatibilityCard
+            }
+        }
+        .opacity(resolved ? 1 : 0)
+        .offset(y: resolved ? 0 : 12)
+        .scaleEffect(resolved ? 1 : 0.976, anchor: .top)
+        .animation(
+            skeletonMotionDisabled
+                ? nil
+                : .spring(response: 0.38, dampingFraction: 0.86)
+                    .delay(Double(min(max(ordinal, 0), 5)) * 0.028),
+            value: isRevealed
+        )
+        .onAppear {
+            guard !isRevealed else { return }
+            if skeletonMotionDisabled {
+                isRevealed = true
+            } else {
+                DispatchQueue.main.async {
+                    isRevealed = true
+                }
+            }
+        }
+    }
+
+    private var compatibilityCard: some View {
         Group {
             if horizontal {
                 HStack(spacing: PPSpace.md) {
@@ -3105,26 +3171,6 @@ private struct PPMarketplaceSkeletonCard: View {
                 .strokeBorder(Color.ppMarketplaceSeparator.opacity(0.18), lineWidth: 1)
         }
         .redacted(reason: .placeholder)
-        .opacity(resolved ? 1 : 0)
-        .offset(y: resolved ? 0 : 12)
-        .scaleEffect(resolved ? 1 : 0.976, anchor: .top)
-        .animation(
-            skeletonMotionDisabled
-                ? nil
-                : .spring(response: 0.38, dampingFraction: 0.86)
-                    .delay(Double(min(max(ordinal, 0), 5)) * 0.028),
-            value: isRevealed
-        )
-        .onAppear {
-            guard !isRevealed else { return }
-            if skeletonMotionDisabled {
-                isRevealed = true
-            } else {
-                DispatchQueue.main.async {
-                    isRevealed = true
-                }
-            }
-        }
     }
 
     private var skeletonMedia: some View {

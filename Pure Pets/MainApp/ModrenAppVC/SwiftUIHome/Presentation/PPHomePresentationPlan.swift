@@ -446,7 +446,7 @@ enum PPHomePresentationResolver {
             // Private pet eligibility belongs to the page builder, not this section.
             return !state.heroPages.isEmpty
         case PPHomeSectionRegistry.carousel:
-            return !state.promotionPages.isEmpty
+            return !state.promotionPages.isEmpty || state.showsPromotionRecovery
         case PPHomeSectionRegistry.marketplaceHero:
             return state.marketplaceHeroPage != nil
         default:

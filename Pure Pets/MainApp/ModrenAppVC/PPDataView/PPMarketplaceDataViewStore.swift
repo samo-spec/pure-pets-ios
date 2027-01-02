@@ -251,22 +251,6 @@ struct PPMarketplaceMainKindChoice: Identifiable {
 }
 
 @available(iOS 15.0, *)
-enum PPMarketplacePetRailPreference {
-    static let expandedDefaultsKey = "PPMarketplaceMainKindsRailExpanded"
-
-    static func isExpanded(defaults: UserDefaults = .standard) -> Bool {
-        guard defaults.object(forKey: expandedDefaultsKey) != nil else {
-            return false
-        }
-        return defaults.bool(forKey: expandedDefaultsKey)
-    }
-
-    static func setExpanded(_ expanded: Bool, defaults: UserDefaults = .standard) {
-        defaults.set(expanded, forKey: expandedDefaultsKey)
-    }
-}
-
-@available(iOS 15.0, *)
 struct PPMarketplaceSubKindChoice: Identifiable {
     let id: Int
     let title: String
@@ -1294,6 +1278,20 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.cancelMarketplacePrefetch() }
         })
+        // A branch transition invalidates the old card snapshots. Refresh
+        // again when the new branch inventory is confirmed, even for A → A.
+        for name in ["PPStoreBranchDidChangeNotification", "PPStoreBranchInventoryDidUpdateNotification"] {
+            observerTokens.append(center.addObserver(
+                forName: Notification.Name(name), object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.bridge.sectionSupportsProviderFilter(self.currentSection) else { return }
+                    self.needsBranchRefresh = true
+                    self.bridge.refreshPresentationState()
+                    self.refreshBranchWhenIdle()
+                }
+            })
+        }
         let names = [
             "CartUpdated",
             "PPMarketplaceAccentColorPreferenceDidChangeNotification",
@@ -1327,6 +1325,14 @@ final class PPMarketplaceDataViewStore: ObservableObject {
                 }
             }
         )
+    }
+
+    private var needsBranchRefresh = false
+
+    private func refreshBranchWhenIdle() {
+        guard needsBranchRefresh, !bridge.isLoading, !isReplacingContext else { return }
+        needsBranchRefresh = false
+        if bridge.sectionSupportsProviderFilter(currentSection) { bridge.reload() }
     }
 
     private func consumeBridgeState() {
@@ -1411,10 +1417,12 @@ final class PPMarketplaceDataViewStore: ObservableObject {
                       self.contentRevision == committedRevision else { return }
                 self.isReplacingContext = false
                 self.contentTransitionIntent = .initial
+                self.refreshBranchWhenIdle()
             }
         } else {
             isReplacingContext = false
             contentTransitionIntent = .initial
+            refreshBranchWhenIdle()
         }
     }
 

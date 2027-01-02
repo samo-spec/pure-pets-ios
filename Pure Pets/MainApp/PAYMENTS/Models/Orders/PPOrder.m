@@ -448,10 +448,15 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
         [review[@"revisedShippingFee"] isKindOfClass:NSNumber.class] &&
         [review[@"changes"] isKindOfClass:NSArray.class]) {
         order.itemReview = review;
-        order.reviewRefundStatus = PPOrderTrimmedString(data[@"refundStatus"]);
-        order.reviewSettledAmount = [data[@"refundSettledAmount"] isKindOfClass:NSNumber.class]
-            ? MAX(0.0, [data[@"refundSettledAmount"] doubleValue]) : 0;
     }
+    order.reviewRefundStatus = PPOrderTrimmedString(data[@"refundSettlementStatus"]);
+    if (!order.reviewRefundStatus.length) order.reviewRefundStatus = PPOrderTrimmedString(data[@"refundStatus"]);
+    order.refundRequired = [data[@"refundRequired"] isEqual:@YES];
+    order.refundReasonCode = PPOrderTrimmedString(data[@"refundReasonCode"]);
+    order.reviewSettledAmount = [data[@"refundSettledAmount"] isKindOfClass:NSNumber.class]
+        ? MAX(0.0, [data[@"refundSettledAmount"] doubleValue]) : 0;
+    order.reservedRefundAmount = [data[@"refundReservedAmount"] isKindOfClass:NSNumber.class]
+        ? MAX(0.0, [data[@"refundReservedAmount"] doubleValue]) : 0;
 
     NSString *currency = PPOrderTrimmedString(data[@"currency"]);
     order.currency = currency.length > 0 ? currency : PPOrderResolvedDefaultCurrencyCode();
@@ -629,11 +634,12 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
         @"fulfillmentSummary": self.fulfillmentSummary ?: @{}
     } mutableCopy];
     if (self.providerActivationStatus.length) dict[@"providerActivationStatus"] = self.providerActivationStatus;
-    if (self.itemReview) {
-        dict[@"itemReview"] = self.itemReview;
-        dict[@"refundStatus"] = self.reviewRefundStatus ?: @"";
-        dict[@"refundSettledAmount"] = @(self.reviewSettledAmount);
-    }
+    if (self.itemReview) dict[@"itemReview"] = self.itemReview;
+    if (self.reviewRefundStatus.length) dict[@"refundSettlementStatus"] = self.reviewRefundStatus;
+    dict[@"refundSettledAmount"] = @(self.reviewSettledAmount);
+    dict[@"refundReservedAmount"] = @(self.reservedRefundAmount);
+    dict[@"refundRequired"] = @(self.refundRequired);
+    if (self.refundReasonCode.length) dict[@"refundReasonCode"] = self.refundReasonCode;
 
     if (self.deliveryUserId.length > 0) dict[@"deliveryUserId"] = self.deliveryUserId;
     if (self.deliveryOtp.length > 0) dict[@"deliveryOtp"] = self.deliveryOtp;
@@ -812,26 +818,32 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
 
 - (NSString *)reviewRefundTextWithFormatter:(NSString *(^)(double))format
 {
-    double due = self.reviewRefundDue;
-    if (due <= 0) return @"";
-    double remaining = self.reviewRefundRemaining;
+    BOOL fullReturn = self.refundRequired && ([self.refundReasonCode isEqual:@"return"] ||
+        [@[@"cancelled", @"canceled"] containsObject:self.rawStatus.lowercaseString ?: @""]);
+    double due = fullReturn ? self.totalAmount : self.reviewRefundDue;
     NSString *status = self.reviewRefundStatus.lowercaseString ?: @"";
-    BOOL failed = [@[@"failed", @"rejected", @"refund_failed", @"settlement_failed"] containsObject:status];
-    BOOL settled = [@[@"refunded", @"partially_refunded"] containsObject:status];
-    if (remaining == 0) {
-        NSString *label = settled ? kLang(@"order_review_refunded") : kLang(@"order_review_refund_check");
-        return [NSString stringWithFormat:@"%@  %@", label, format(due)];
+    BOOL failed = [@[@"failed", @"rejected", @"refund_failed", @"settlement_failed", @"settlement_retryable"] containsObject:status];
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    if (self.reviewSettledAmount > 0) {
+        [parts addObject:[NSString stringWithFormat:@"%@  %@", kLang(@"order_review_refunded"), format(self.reviewSettledAmount)]];
     }
+    if (self.reservedRefundAmount > 0) {
+        NSString *held = failed ? kLang(@"order_review_refund_check") : kLang(@"order_refund_in_progress");
+        [parts addObject:[NSString stringWithFormat:@"%@  %@", held, format(self.reservedRefundAmount)]];
+    }
+    double remaining = MAX(0.0, due - self.reviewSettledAmount - self.reservedRefundAmount);
     NSString *label = failed ? kLang(@"order_review_refund_check") : kLang(@"order_review_pending");
-    NSString *balance = [NSString stringWithFormat:@"%@  %@", label, format(remaining)];
-    if (remaining >= due) return balance;
-    return [NSString stringWithFormat:@"%@  %@ · %@", kLang(@"order_review_refunded"),
-            format(PPOrderRoundMoney(due - remaining)), balance];
+    if (remaining > 0.0005) {
+        [parts addObject:[NSString stringWithFormat:@"%@  %@", label, format(remaining)]];
+    } else if ((self.refundRequired || failed) && self.reservedRefundAmount <= 0) {
+        [parts addObject:label];
+    }
+    return [parts componentsJoinedByString:@" · "];
 }
 
 - (NSString *)reviewSummaryWithFormatter:(NSString *(^)(double))format
 {
-    if (!self.itemReview) return @"";
+    if (!self.itemReview) return [self reviewRefundTextWithFormatter:format];
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     id original = self.itemReview[@"originalTotal"];
     if ([original isKindOfClass:NSNumber.class]) {

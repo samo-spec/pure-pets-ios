@@ -227,10 +227,17 @@ NSString * const PPStoreBranchInventoryDidUpdateNotification = @"PPStoreBranchIn
                 if (!validQuantity) continue;
                 NSInteger quantity = [rawQuantity integerValue];
                 BOOL unavailable = quantity <= 0;
-                for (NSString *key in @[@"noStock", @"isBlocked", @"isDeleted", @"isDisabled", @"isArchived", @"variantIsArchived"]) {
+                for (NSString *key in @[@"noStock", @"isBlocked", @"blocked", @"deleted", @"archived", @"isDeleted", @"isDisabled", @"isArchived", @"variantIsArchived"]) {
                     id value = data[key];
                     if ([value respondsToSelector:@selector(boolValue)] && [value boolValue]) unavailable = YES;
                 }
+                BOOL familyOption = [data[@"isVariant"] isEqual:@YES] && [data[@"isDefaultVariant"] isEqual:@NO] &&
+                    [data[@"productFamilyId"] isKindOfClass:NSString.class] && [data[@"productFamilyId"] length] > 0;
+                NSString *status = [data[@"status"] isKindOfClass:NSString.class] ? [data[@"status"] lowercaseString] : @"";
+                unavailable = unavailable || (!familyOption && [data[@"showInAppMarket"] isEqual:@NO]) ||
+                    [data[@"active"] isEqual:@NO] || [data[@"isActive"] isEqual:@NO] || [data[@"isAvailable"] isEqual:@NO] ||
+                    [@[@"disabled", @"blocked", @"archived", @"inactive", @"deleted"] containsObject:status];
+                if (unavailable) quantity = 0;
                 // Map only the explicitly public quantity/availability fields.
                 // No reserve counts, internal price, staff UID, or shelf data.
                 NSDictionary *projection = @{

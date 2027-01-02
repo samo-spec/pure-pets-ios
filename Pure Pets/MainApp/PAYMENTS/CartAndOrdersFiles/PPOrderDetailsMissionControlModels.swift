@@ -202,6 +202,8 @@ struct PPOrderMissionRequest: Identifiable, Hashable {
     let createdAt: Date
     let createdAtText: String
     let orderCancelled: Bool
+    let refundRequired: Bool
+    let updatedAt: Date
     let cancellationDisposition: String
 
     init(dictionary: [AnyHashable: Any]) {
@@ -228,6 +230,8 @@ struct PPOrderMissionRequest: Identifiable, Hashable {
         createdAt = dictionary.missionDate("createdAt") ?? .distantPast
         createdAtText = dictionary.missionString("createdAtText")
         orderCancelled = dictionary.missionBool("orderCancelled")
+        refundRequired = dictionary.missionBool("refundRequired")
+        updatedAt = dictionary.missionDate("updatedAt") ?? createdAt
         cancellationDisposition = dictionary.missionString(
             "cancellationDisposition"
         )
@@ -553,7 +557,11 @@ struct PPOrderMissionState {
             .sorted { $0.date < $1.date }
         requests = dictionary.missionDictionaries("requests")
             .map(PPOrderMissionRequest.init)
-            .sorted { $0.createdAt > $1.createdAt }
+            .sorted { left, right in
+                if left.updatedAt != right.updatedAt { return left.updatedAt > right.updatedAt }
+                if left.refundRequired != right.refundRequired { return left.refundRequired }
+                return left.requestID > right.requestID
+            }
         fulfillments = dictionary.missionDictionaries("fulfillments")
             .map(PPOrderMissionFulfillment.init)
             .sorted { $0.sequence < $1.sequence }

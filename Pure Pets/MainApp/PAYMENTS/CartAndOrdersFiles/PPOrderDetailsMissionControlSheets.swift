@@ -729,7 +729,17 @@ private struct PPOrderCaseStatusStyle {
 
     static func resolve(for request: PPOrderMissionRequest) -> PPOrderCaseStatusStyle {
         switch request.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "approved", "completed", "refunded", "partially_refunded":
+        case "approved":
+            let awaitingRefund = request.type == "refund" || (request.refundRequired && (request.type != "cancel" || request.orderCancelled))
+            return PPOrderCaseStatusStyle(
+                color: Color.ppInfo,
+                badgeSymbol: awaitingRefund ? "banknote" : "clock.badge.checkmark",
+                stageIndex: 1,
+                isTerminal: false,
+                isNegativeOutcome: false,
+                guidanceKey: awaitingRefund ? "order_case_approved_payment" : "order_case_approved_next"
+            )
+        case "completed", "refunded", "partially_refunded":
             return PPOrderCaseStatusStyle(
                 color: Color.ppSuccess,
                 badgeSymbol: "checkmark.seal.fill",
@@ -738,7 +748,7 @@ private struct PPOrderCaseStatusStyle {
                 isNegativeOutcome: false,
                 guidanceKey: "order_case_guidance_resolved"
             )
-        case "rejected", "settlement_failed":
+        case "rejected":
             return PPOrderCaseStatusStyle(
                 color: Color.ppError,
                 badgeSymbol: "xmark.octagon.fill",
@@ -765,14 +775,14 @@ private struct PPOrderCaseStatusStyle {
                 isNegativeOutcome: false,
                 guidanceKey: "order_case_guidance_settlement"
             )
-        case "settlement_retryable":
+        case "settlement_retryable", "settlement_failed":
             return PPOrderCaseStatusStyle(
                 color: Color.ppWarning,
                 badgeSymbol: "exclamationmark.triangle.fill",
                 stageIndex: 1,
                 isTerminal: false,
                 isNegativeOutcome: false,
-                guidanceKey: "order_case_guidance_settlement"
+                guidanceKey: "order_case_settlement_attention"
             )
         default:
             return PPOrderCaseStatusStyle(

@@ -398,7 +398,8 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
     return !self.isOutOfStock
         && !self.isBlocked
         && !self.isDeleted
-        && !self.isDisabled;
+        && !self.isDisabled
+        && !self.variantIsArchived;
 }
 
 - (NSString *)stockStatusText {
@@ -697,10 +698,19 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
         }
         
         _hasOffer = PPAccessorySafeBool(dict[@"hasOffer"]);
-        _showInAppMarket = PPAccessorySafeBool(dict[@"showInAppMarket"]);
-        _isBlocked = PPAccessorySafeBool(dict[@"isBlocked"]);
-        _isDeleted = PPAccessorySafeBool(dict[@"isDeleted"]);
-        _isDisabled = PPAccessorySafeBool(dict[@"isDisabled"]);
+        BOOL hasVisibility = dict[@"showInAppMarket"] != nil;
+        _showInAppMarket = hasVisibility ? PPAccessorySafeBool(dict[@"showInAppMarket"]) :
+            (_accessKindType == AccessTypePetMedicine && PPAccessorySafeBool(dict[@"isPublished"]));
+        BOOL familyOption = PPAccessorySafeBool(dict[@"isVariant"]) && [dict[@"isDefaultVariant"] isEqual:@NO] &&
+            PPAccessorySafeString(dict[@"productFamilyId"]).length > 0;
+        _isBlocked = PPAccessorySafeBool(dict[@"isBlocked"]) || PPAccessorySafeBool(dict[@"blocked"]);
+        _isDeleted = PPAccessorySafeBool(dict[@"isDeleted"]) || PPAccessorySafeBool(dict[@"deleted"]);
+        _isDisabled = PPAccessorySafeBool(dict[@"isDisabled"]) || PPAccessorySafeBool(dict[@"isArchived"]) ||
+            PPAccessorySafeBool(dict[@"archived"]) || [dict[@"active"] isEqual:@NO] ||
+            [dict[@"isActive"] isEqual:@NO] || [dict[@"isAvailable"] isEqual:@NO] ||
+            (hasVisibility && !_showInAppMarket && !familyOption) ||
+            [@[@"disabled", @"archived", @"inactive", @"deleted", @"blocked"]
+                containsObject:PPAccessorySafeString(dict[@"status"]).lowercaseString];
 
         // Colour-variant grouping. Absence means standalone, so an empty string is
         // normalized back to nil rather than kept — callers branch on nil.

@@ -339,6 +339,37 @@ final class PPHomePresentationResolverTests: XCTestCase {
         )
     }
 
+    func testBannerRetryBelongsOnlyToAVisibleFailedSectionAndClearsAfterEmptySuccess() {
+        let carousel = PPHomeSectionRegistry.carousel
+        var value = state(config: config([(carousel, true)]))
+        XCTAssertNil(PPHomePresentationResolver.plan(for: value).module(rawID: carousel))
+        value.promotionRecovery = .failed
+        XCTAssertTrue(value.showsPromotionRecovery)
+        XCTAssertEqual(PPHomePresentationResolver.plan(for: value).module(rawID: carousel)?.kind, .marketingStage(.promotions))
+        value.promotionRecovery = .retrying
+        XCTAssertTrue(value.showsPromotionRecovery)
+        value.config = config([(carousel, false)])
+        XCTAssertFalse(value.showsPromotionRecovery)
+        XCTAssertNil(PPHomePresentationResolver.plan(for: value).module(rawID: carousel))
+        value.config = config([(carousel, true)])
+        value.connectivity = .offline
+        XCTAssertFalse(value.showsPromotionRecovery)
+        value.connectivity = .online
+        value.promotionRecovery = .none
+        XCTAssertNil(PPHomePresentationResolver.plan(for: value).module(rawID: carousel))
+    }
+
+    func testValidCampaignRemainsUsableWhenRevalidationFailsAndHiddenLayoutWins() {
+        let carousel = PPHomeSectionRegistry.carousel
+        var value = state(config: config([(carousel, true)]),
+                          promotionPages: [heroPage(id: "promotion-1", kind: .promotion)])
+        value.promotionRecovery = .failed
+        XCTAssertFalse(value.showsPromotionRecovery)
+        XCTAssertNotNil(PPHomePresentationResolver.plan(for: value).module(rawID: carousel))
+        value.config = config([(carousel, false)])
+        XCTAssertNil(PPHomePresentationResolver.plan(for: value).module(rawID: carousel))
+    }
+
     func testPetHeroIsIneligibleWithoutAPet() {
         let value = state(
             config: config([(id: PPHomeSectionRegistry.hero, visible: true)]),

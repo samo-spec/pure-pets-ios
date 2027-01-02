@@ -30,6 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) double price;
 @property (nonatomic, copy) NSString *currency;
 @property (nonatomic, assign) NSInteger stockQuantity;
+@property (nonatomic, copy) NSString *storeBranchId;
 @property (nonatomic, assign) BOOL isAvailable;
 @property (nonatomic, assign) BOOL isPublished;
 @property (nonatomic, assign) BOOL isDisabled;

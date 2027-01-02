@@ -554,8 +554,14 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
     [PPHUD showInfo:kLang(@"home_campaign_unavailable")];
 }
 
+- (void)pp_cancelCampaignRevalidation:(NSNotification *)notification
+{
+    [self pp_cancelCampaignLookup];
+}
+
 - (void)pp_cancelCampaignLookup
 {
+    [NSNotificationCenter.defaultCenter removeObserver:self name:PPHomeCampaignRevalidationCancelled object:nil];
     self.campaignGeneration++;
     if (!self.campaignSpinner) return;
     [self.campaignSpinner removeFromSuperview];
@@ -665,10 +671,11 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
     if (offers) {
         items = [PPHomePromoCarouselManager.sharedManager.cards filteredArrayUsingPredicate:
             [NSPredicate predicateWithBlock:^BOOL(PPHomePromoCarouselCard *item, NSDictionary *bindings) {
-                return item.resolvedAction.count && item.isInWindow && ![item.resolvedAction[@"screenKey"] isEqual:@"offers"];
+                return item.resolvedAction.count && [PPHomePromoCarouselManager.sharedManager isCurrentCard:item] &&
+                    ![item.resolvedAction[@"screenKey"] isEqual:@"offers"];
             }]];
     }
-    if (!items.count && !offers) {
+    if (!items.count) {
         [self pp_campaignUnavailable:card];
         return;
     }
@@ -707,18 +714,10 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
     [PPFunc presentSheetFrom:source sheetVC:browser detentStyle:PPSheetDetentStyle80];
 }
 
-- (void)pp_routeCampaign:(PPHomePromoCarouselCard *)card from:(UIViewController *)source
+- (void)pp_openVerifiedExternalCampaign:(PPHomePromoCarouselCard *)card from:(UIViewController *)source
 {
-    if (![self pp_campaignSourceVisible:source] || self.campaignSpinner.window) return;
-    PPHomePromoCarouselManager *manager = PPHomePromoCarouselManager.sharedManager;
     NSDictionary *action = card.resolvedAction;
     NSString *type = action[@"type"];
-    if (!type.length || ![manager isCurrentCard:card]) {
-        [self pp_campaignUnavailable:card];
-        return;
-    }
-    [manager recordActionEvent:@"cardTapped" card:card];
-    [manager recordActionEvent:@"actionInitiated" card:card];
     if ([type isEqualToString:@"web"]) {
         [self pp_presentCampaignURL:action[@"url"] card:card from:source];
     } else if ([type isEqualToString:@"appLink"] || [type isEqualToString:@"whatsapp"]) {
@@ -737,13 +736,44 @@ static NSDictionary *PPHomeCampaignPublicRecord(NSDictionary *raw, NSString *typ
         __weak typeof(self) weakSelf = self;
         __weak UIViewController *weakSource = source;
         void (^opened)(BOOL) = ^(BOOL success) {
-            if (success || ![weakSelf pp_campaignSourceVisible:weakSource]) return;
+            if (success || ![weakSelf pp_campaignSourceVisible:weakSource] ||
+                ![PPHomePromoCarouselManager.sharedManager isCurrentCard:card]) return;
             if (universal) [weakSelf pp_presentCampaignURL:action[@"fallbackUrl"] card:card from:weakSource];
             else [weakSelf pp_campaignUnavailable:card];
         };
         if (!url) { opened(NO); return; }
         NSDictionary *options = universal ? @{UIApplicationOpenURLOptionUniversalLinksOnly:@YES} : @{};
         [UIApplication.sharedApplication openURL:url options:options completionHandler:opened];
+    }
+}
+
+- (void)pp_routeCampaign:(PPHomePromoCarouselCard *)card from:(UIViewController *)source
+{
+    if (![self pp_campaignSourceVisible:source] || self.campaignSpinner.window) return;
+    PPHomePromoCarouselManager *manager = PPHomePromoCarouselManager.sharedManager;
+    NSDictionary *action = card.resolvedAction;
+    NSString *type = action[@"type"];
+    if (!type.length || ![manager isCurrentCard:card]) {
+        [self pp_campaignUnavailable:card];
+        return;
+    }
+    [manager recordActionEvent:@"cardTapped" card:card];
+    [manager recordActionEvent:@"actionInitiated" card:card];
+    if ([type isEqualToString:@"web"] || [type isEqualToString:@"appLink"] || [type isEqualToString:@"whatsapp"]) {
+        NSUInteger generation = [self pp_beginCampaignLookup:card from:source];
+        __weak typeof(self) weakSelf = self;
+        __weak UIViewController *weakSource = source;
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(pp_cancelCampaignRevalidation:)
+                                                   name:PPHomeCampaignRevalidationCancelled object:manager];
+        [manager revalidateCard:card completion:^(BOOL current) {
+            __strong typeof(weakSelf) self = weakSelf;
+            UIViewController *presenter = weakSource;
+            if (!self || generation != self.campaignGeneration) return;
+            [self pp_cancelCampaignLookup];
+            if (![self pp_campaignSourceVisible:presenter]) return;
+            if (!current) { [self pp_campaignUnavailable:card]; return; }
+            [self pp_openVerifiedExternalCampaign:card from:presenter];
+        }];
     } else if ([type isEqualToString:@"collection"] || [action[@"screenKey"] isEqual:@"offers"]) {
         [self pp_showCampaignList:card from:source];
     } else if ([type isEqualToString:@"screen"]) {

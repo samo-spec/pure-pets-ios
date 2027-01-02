@@ -1368,7 +1368,8 @@ struct PPOrderDetailsMissionControlScreen: View {
 
             if !store.state.reviewChanges.isEmpty || !store.state.reviewRefund.isEmpty {
                 VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    Text(PPOrderMissionText("order_review_updated_title"))
+                    Text(PPOrderMissionText(store.state.reviewChanges.isEmpty
+                        ? "order_refund_summary_title" : "order_review_updated_title"))
                         .font(PPOrderMissionTypography.headline())
                         .accessibilityAddTraits(.isHeader)
                     ForEach(Array(store.state.reviewChanges.enumerated()), id: \.offset) { _, text in

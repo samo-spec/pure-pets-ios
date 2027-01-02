@@ -425,6 +425,9 @@ struct HomeView: View {
             .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
             .padding(.vertical, PPSpace.xl)
         case .empty:
+            if store.state.showsPromotionRecovery {
+                promotionRecovery.padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+            }
             emptyContent
         case .loaded, .refreshing, .partial:
             zonedContent(resolvedPlan)
@@ -1016,6 +1019,25 @@ struct HomeView: View {
         return true
     }
 
+    private var promotionRecovery: some View {
+        let retrying = store.state.promotionRecovery == .retrying
+        return Button(action: store.retryPromotions) {
+            HStack(spacing: PPSpace.sm) {
+                if retrying { ProgressView().accessibilityHidden(true) }
+                else { Image(systemName: "arrow.clockwise").accessibilityHidden(true) }
+                Text(HomeModelAdapter.localized(
+                    retrying ? "home_campaign_retrying" : "home_campaign_retry",
+                    fallback: retrying ? "Loading offers…" : "Couldn’t load offers. Try again."
+                )).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, PPSpace.md).padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: PPCorner.card))
+        }
+        .disabled(retrying)
+        .accessibilityIdentifier("home.promotions.retry")
+    }
+
     @ViewBuilder
     private func marketingStage(_ source: PPHomeMarketingSource) -> some View {
         switch source {
@@ -1039,12 +1061,21 @@ struct HomeView: View {
                 )
             }
 
+        case .promotions where store.state.showsPromotionRecovery:
+            promotionRecovery
         case .promotions:
             HomeSelectedCarousel(selection: store.promotionSelection) { index in
                 HomeCampaignRail(
                     pages: store.state.promotionPages, selectedIndex: index,
                     promotionMotionDirection: store.promotionSelection.direction,
                     onAdvance: store.advancePromotion,
+                    onSelect: { identity in
+                        // A refresh may have replaced or reordered offers during a scrub.
+                        let current = store.state.promotionPages
+                        guard let target = current.firstIndex(where: { $0.campaignIdentity == identity }),
+                              current[target].campaignEnd.map({ $0 > Date() }) ?? true else { return }
+                        store.selectPromotion(index: target)
+                    },
                     onOpen: store.performHeroAction,
                     onInteraction: store.setPromotionInteractionActive,
                     onPause: store.setPromotionPaused,
@@ -2905,6 +2936,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     }
 
     var body: some View {
+        let rows = activityRows
         VStack(alignment: .leading, spacing: 0) {
             if style == .dohaWalk {
                 dohaScene
@@ -2915,7 +2947,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 shopWindow
             }
 
-            if !activityRows.isEmpty {
+            if !rows.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     if plan.primary == .retry {
                         Text(verbatim: copy("home_living_saved_activity", "Saved activity"))
@@ -2925,10 +2957,13 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                             .padding(.horizontal, primaryTextInset)
                             .padding(.bottom, PPSpace.sm)
                     }
-                    ForEach(activityRows) { action in
+                    ForEach(rows) { action in
                         discoveryRule
                         secondaryAction(action)
                             .padding(.horizontal, primaryTextInset)
+                    }
+                    if style == .shopWindow && rows.last == .cart {
+                        discoveryRule
                     }
                 }
             }
@@ -4746,6 +4781,7 @@ private struct HomeCampaignRail: View {
     let selectedIndex: Int
     let promotionMotionDirection: Int
     let onAdvance: (Int) -> Void
+    let onSelect: (String) -> Void
     let onOpen: (HomeHeroPage) -> Void
     let onInteraction: (Bool) -> Void
     let onPause: (Bool) -> Void
@@ -4755,15 +4791,17 @@ private struct HomeCampaignRail: View {
     @State var paused: Bool
     @State private var inViewport = false
     @State private var foreground = false
-    @State private var interacting = false
+    @State private var swiping = false
+    @State private var previewIndex: Int?
+    private var interacting: Bool { swiping || previewIndex != nil }
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var widthClass
-
     var body: some View {
         if pages.indices.contains(selectedIndex) {
             let page = pages[selectedIndex]
@@ -4771,20 +4809,13 @@ private struct HomeCampaignRail: View {
             VStack(spacing: 0) {
                 Button { onOpen(page) } label: {
                     ZStack(alignment: .topLeading) {
-                        // Reserve the largest copy block once. Inactive pages never create an image request.
-                        if pages.count > 1 && !typeSize.isAccessibilitySize {
-                            ForEach(pages) { candidate in
-                                content(candidate, sizing: true)
-                                    .hidden().accessibilityHidden(true).allowsHitTesting(false)
-                            }
-                        }
-                        content(page)
-                            .id(page.id)
+                        HomeCampaignPostcard(page: page, pages: pages)
+                            .id(page.campaignIdentity)
                             .transition(transition)
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HomeCardPressStyle())
                 .accessibilityLabel(Text(verbatim: page.accessibilityLabel ?? page.title))
                 .accessibilityHint(Text(verbatim: page.campaignExternal
                     ? HomeModelAdapter.localized("home_campaign_external", fallback: "Opens an external destination") : ""))
@@ -4795,14 +4826,27 @@ private struct HomeCampaignRail: View {
                     if pages.count > 1 {
                         HomeHeroPagingPan(
                             isRTL: direction == .rightToLeft,
-                            onInteractionChanged: { interacting = $0; onInteraction($0) },
+                            onInteractionChanged: { active in
+                                swiping = active
+                                onInteraction(active || previewIndex != nil)
+                            },
                             onAdvance: onAdvance
                         )
                     }
                 }
-                if pages.count > 1 { controls(page) }
+                if pages.count > 1 {
+                    Divider().padding(.horizontal, PPSpace.base)
+                    controls(page)
+                }
             }
-            .background(Color.homeSurface)
+            .background {
+                // Campaign colors tint the paper only. Text and actions keep brand contrast.
+                Color.homeSurface
+                if contrast != .increased {
+                    let tint = page.accentHex == "75666B" ? Color(hex: 0xFFAC60) : Color(hex: page.accentHex)
+                    tint.opacity(scheme == .dark ? 0.05 : 0.07)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
             .modifier(HomeCampaignViewport(visible: $inViewport))
             .onAppear {
@@ -4814,12 +4858,23 @@ private struct HomeCampaignRail: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                 foreground = false
+                endPreview()
             }
-            .onChange(of: typeSize) { onAccessibilitySize($0.isAccessibilitySize) }
-            .onChange(of: visible) { onVisible($0) }
+            .onChange(of: typeSize) { size in
+                endPreview()
+                onAccessibilitySize(size.isAccessibilitySize)
+            }
+            .onChange(of: direction) { _ in endPreview() }
+            .onChange(of: pages.map(\.campaignIdentity)) { _ in endPreview() }
+            .onChange(of: selectedIndex) { _ in endPreview() }
+            .onChange(of: visible) { visible in
+                if !visible { endPreview() }
+                onVisible(visible)
+            }
             .onDisappear {
                 inViewport = false
-                interacting = false
+                swiping = false
+                previewIndex = nil
                 onInteraction(false)
                 onVisible(false)
             }
@@ -4839,113 +4894,301 @@ private struct HomeCampaignRail: View {
                            removal: .offset(x: CGFloat(-sign) * 15).combined(with: .opacity))
     }
 
-    @ViewBuilder private func content(_ page: HomeHeroPage, sizing: Bool = false) -> some View {
-        if widthClass == .regular && !typeSize.isAccessibilitySize && page.imageURL != nil {
-            HStack(spacing: 0) {
-                artwork(page, sizing: sizing)
-                copy(page).frame(maxWidth: .infinity)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                artwork(page, sizing: sizing)
-                copy(page)
-            }
-        }
-    }
-
-    @ViewBuilder private func artwork(_ page: HomeHeroPage, sizing: Bool) -> some View {
-        if let url = page.imageURL {
-            Color.ppSecondarySurface.aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .overlay {
-                    if !sizing {
-                        campaignImage(url)
-                    }
-                }
-                .clipped()
-                .accessibilityHidden(true)
-        }
-    }
-
-    private func campaignImage(_ url: String) -> some View {
-        GeometryReader { geometry in
-            HomeRemoteImage(
-                urlString: url, placeholder: UIImage(systemName: "photo"),
-                contentMode: .scaleAspectFit, displaySize: geometry.size,
-                showsRetryAction: false
-            )
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .id(url)
-        }
-    }
-
-    private func copy(_ page: HomeHeroPage) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !page.eyebrow.isEmpty {
-                Text(verbatim: page.eyebrow).font(HomeFont.footnote()).foregroundStyle(Color.homeTextSecondary)
-            }
-            Text(verbatim: page.title).font(HomeFont.title2()).foregroundStyle(Color.homeTextPrimary)
-            if !page.subtitle.isEmpty {
-                Text(verbatim: page.subtitle).font(HomeFont.callout()).foregroundStyle(Color.homeTextSecondary)
-            }
-            HStack(spacing: 6) {
-                Text(verbatim: page.primaryTitle)
-                Image(systemName: page.campaignExternal ? "arrow.up.forward" : "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-            }
-            .font(HomeFont.headline()).foregroundStyle(Color.ppAccentText)
-            .padding(.top, 6)
-        }
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, pages.count > 1 ? 8 : 16)
+    private func endPreview() {
+        guard previewIndex != nil else { return }
+        previewIndex = nil
+        onInteraction(swiping)
     }
 
     private func controls(_ page: HomeHeroPage) -> some View {
         let canRotate = !reduceMotion && !voiceOver && !switchControl && !typeSize.isAccessibilitySize &&
             page.autoScrollInterval > 0 && (page.campaignLoops || selectedIndex < pages.count - 1)
-        let format = HomeModelAdapter.localized("home_campaign_position", fallback: "Offer %1$d of %2$d")
         return HStack(spacing: 0) {
-            HStack(spacing: 4) {
-                ForEach(pages.indices, id: \.self) { index in
-                    Capsule().fill(index == selectedIndex ? Color.ppAccentText : Color.homeTextSecondary.opacity(0.4))
-                        .frame(width: index == selectedIndex ? 16 : 5, height: 5)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: String(format: format, selectedIndex + 1, pages.count)))
-            .accessibilityAdjustableAction { change in
-                switch change {
-                case .increment: onAdvance(1)
-                case .decrement: onAdvance(-1)
-                @unknown default: break
-                }
-            }
-            Spacer(minLength: 4)
+            position
+                .padding(.trailing, PPSpace.xs)
+            control("chevron.backward", "previous", "Previous offer") { onAdvance(-1) }
+                .disabled(!page.campaignLoops && selectedIndex == 0)
             if canRotate {
                 control(paused ? "play.fill" : "pause.fill", paused ? "play" : "pause", paused ? "Resume" : "Pause") {
                     paused.toggle()
                     onPause(paused)
                 }
+                .background(Circle().fill(Color.homeSurface).padding(6))
             }
-            control("chevron.backward", "previous", "Previous offer") { onAdvance(-1) }
-                .disabled(!page.campaignLoops && selectedIndex == 0)
             control("chevron.forward", "next", "Next offer") { onAdvance(1) }
                 .disabled(!page.campaignLoops && selectedIndex == pages.count - 1)
         }
-        .padding(.leading, 16).padding(.trailing, 6).padding(.bottom, 4)
+        .padding(.leading, PPSpace.base)
+        .padding(.trailing, PPSpace.sm)
+        .padding(.vertical, PPSpace.xxs)
+    }
+
+    private var position: some View {
+        let format = HomeModelAdapter.localized("home_campaign_position", fallback: "Offer %1$d of %2$d")
+        let short = HomeModelAdapter.localized("home_pulse_page_position_a11y", fallback: "%1$d of %2$d")
+        let preview = previewIndex.flatMap { pages.indices.contains($0) ? pages[$0] : nil }
+        let number = Text(verbatim: String(format: short, selectedIndex + 1, pages.count))
+            .font(HomeFont.semiBold(16))
+            .foregroundStyle(Color.homeTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .opacity(preview == nil ? 1 : 0)
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 0) {
+                    number
+                    markers
+                }
+            } else {
+                HStack(spacing: PPSpace.sm) {
+                    markers
+                    number
+                }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let preview, let previewIndex {
+                HStack(spacing: PPSpace.xs) {
+                    Text(verbatim: (previewIndex + 1).formatted())
+                        .foregroundStyle(Color.homeTextSecondary)
+                        .fixedSize()
+                    Text(verbatim: preview.title)
+                        .foregroundStyle(Color.homeTextPrimary)
+                        .lineLimit(1)
+                }
+                .font(HomeFont.semiBold(15))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(false)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: String(format: format, selectedIndex + 1, pages.count)))
+        .accessibilityValue(Text(verbatim: pages[selectedIndex].title))
+        .accessibilityIdentifier("home.campaign.position")
+        .accessibilityAdjustableAction { change in
+            switch change {
+            case .increment: onAdvance(1)
+            case .decrement: onAdvance(-1)
+            @unknown default: break
+            }
+        }
+    }
+
+    private var markers: some View {
+        HStack(spacing: 3) {
+            ForEach(pages.indices, id: \.self) { index in
+                let current = index == (previewIndex ?? selectedIndex)
+                Capsule()
+                    .fill(current ? Color.ppAccentText : Color.homeTextPrimary.opacity(contrast == .increased ? 0.75 : 0.55))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: current ? 7 : 3)
+            }
+        }
+        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44,
+               alignment: previewIndex == nil ? .center : .bottom)
+        .overlay {
+            HomeCampaignTrack(count: pages.count, isRTL: direction == .rightToLeft) { index in
+                // Even a partial card can be scrubbed. The 50% threshold is for exposure and rotation.
+                guard foreground, pages.indices.contains(index) else { return }
+                if previewIndex == nil { onInteraction(true) }
+                previewIndex = index
+            } finish: { index in
+                if previewIndex != nil, let index, pages.indices.contains(index) {
+                    onSelect(pages[index].campaignIdentity)
+                }
+                endPreview()
+            }
+            .id(pages.map(\.campaignIdentity))
+            .accessibilityHidden(true)
+        }
     }
 
     private func control(_ symbol: String, _ key: String, _ fallback: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
+            Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .tint(Color.homeTextPrimary)
         .accessibilityLabel(Text(verbatim: HomeModelAdapter.localized("home_campaign_\(key)", fallback: fallback)))
         .accessibilityIdentifier("home.campaign.\(key)")
+    }
+}
+
+/// Only the current campaign owns an image request. Failed artwork collapses
+/// without replacing the live title, action or accessibility description.
+@available(iOS 15.0, *)
+private struct HomeCampaignPostcard: View {
+    let page: HomeHeroPage
+    let pages: [HomeHeroPage]
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var failedURL: String?
+
+    var body: some View {
+        if let url = page.imageURL, url != failedURL {
+            if widthClass == .regular && !typeSize.isAccessibilitySize {
+                HStack(spacing: 0) {
+                    artwork(url)
+                    caption
+                }
+                .padding(PPSpace.sm)
+            } else {
+                VStack(spacing: 0) {
+                    artwork(url)
+                    caption
+                }
+            }
+        } else {
+            caption
+        }
+    }
+
+    private func artwork(_ url: String) -> some View {
+        Color.ppSecondarySurface
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    AppRemoteImage(urlString: url, displaySize: proxy.size, contentMode: .fit,
+                                   fadeDuration: 0, showsRetryAction: false) {
+                        if reduceMotion {
+                            Image(systemName: "photo").foregroundStyle(Color.homeTextSecondary)
+                        } else {
+                            ProgressView().tint(Color.homeBrand)
+                        }
+                    } failurePlaceholder: {
+                        Color.clear.onAppear { failedURL = url }
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .id(url)
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            if let failedURL, failedURL == page.imageURL {
+                Label {
+                    Text(verbatim: HomeModelAdapter.localized("Image load failed", fallback: "Image unavailable"))
+                } icon: {
+                    Image(systemName: "photo")
+                }
+                .font(HomeFont.footnote())
+                .foregroundStyle(Color.homeTextSecondary)
+            }
+            // Include wrapped actions when measuring the tallest caption, without loading inactive art.
+            ZStack(alignment: .topLeading) {
+                if pages.count > 1 && !typeSize.isAccessibilitySize {
+                    ForEach(pages) { candidate in
+                        copy(candidate).hidden().accessibilityHidden(true).allowsHitTesting(false)
+                    }
+                }
+                copy(page)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, PPSpace.base)
+        .padding(.vertical, PPSpace.md)
+    }
+
+    private func copy(_ item: HomeHeroPage) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            if !item.eyebrow.isEmpty {
+                Text(verbatim: item.eyebrow)
+                    .font(HomeFont.semiBold(15))
+                    .foregroundStyle(Color.ppAccentText)
+            }
+            Text(verbatim: item.title)
+                .font(HomeFont.title1())
+                .foregroundStyle(Color.homeTextPrimary)
+            if !item.subtitle.isEmpty {
+                Text(verbatim: item.subtitle)
+                    .font(HomeFont.regular(17))
+                    .foregroundStyle(Color.homeTextSecondary)
+            }
+            HStack(spacing: PPSpace.sm) {
+                Text(verbatim: item.primaryTitle)
+                Image(systemName: item.campaignExternal ? "arrow.up.forward" : "arrow.forward")
+                    .font(.body.weight(.semibold))
+            }
+            .font(HomeFont.bold(18))
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, PPSpace.base)
+            .padding(.vertical, PPSpace.sm)
+            .frame(minHeight: 44)
+            .background(Color.homeBrand, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+            .padding(.top, PPSpace.sm)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A passive touch surface lets the enclosing scroll view cancel vertical
+/// movement. No competing drag recognizer is installed on the Home feed.
+@available(iOS 15.0, *)
+private struct HomeCampaignTrack: UIViewRepresentable {
+    let count: Int
+    let isRTL: Bool
+    let preview: (Int) -> Void
+    let finish: (Int?) -> Void
+
+    func makeUIView(context: Context) -> TrackView { TrackView() }
+
+    func updateUIView(_ view: TrackView, context: Context) {
+        view.track = self
+    }
+
+    final class TrackView: UIView {
+        var track: HomeCampaignTrack?
+        private var origin: CGPoint?
+
+        private func index(at point: CGPoint, in track: HomeCampaignTrack) -> Int {
+            let fraction = point.x / max(bounds.width, 1)
+            let logical = track.isRTL ? 1 - fraction : fraction
+            return min(track.count - 1, max(0, Int(logical * CGFloat(track.count))))
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let track, let point = touches.first?.location(in: self) else { return }
+            origin = point
+            track.preview(index(at: point, in: track))
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let origin, let track, let point = touches.first?.location(in: self) else { return }
+            if leftTrack(from: origin, to: point) {
+                cancel()
+            } else {
+                track.preview(index(at: point, in: track))
+            }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let origin, let track, let point = touches.first?.location(in: self),
+                  !leftTrack(from: origin, to: point) else { cancel(); return }
+            self.origin = nil
+            track.finish(index(at: point, in: track))
+        }
+
+        private func leftTrack(from origin: CGPoint, to point: CGPoint) -> Bool {
+            let dy = abs(point.y - origin.y)
+            return (dy > 10 && dy > abs(point.x - origin.x)) ||
+                !bounds.insetBy(dx: -22, dy: -22).contains(point)
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            cancel()
+        }
+
+        private func cancel() {
+            guard origin != nil else { return }
+            origin = nil
+            track?.finish(nil)
+        }
     }
 }
 

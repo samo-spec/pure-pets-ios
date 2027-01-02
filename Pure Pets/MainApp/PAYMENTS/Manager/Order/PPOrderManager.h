@@ -48,6 +48,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Server-authoritative outcome for cancellation requests. A request may be
 /// accepted for review without the order being cancelled immediately.
 @property (nonatomic, assign) BOOL orderCancelled;
+@property (nonatomic, assign) BOOL refundRequired;
 @property (nonatomic, assign) BOOL fulfillmentV1;
 @property (nonatomic, copy) NSString *cancellationDisposition;
 @property (nonatomic, copy) NSArray<NSString *> *itemIDs;

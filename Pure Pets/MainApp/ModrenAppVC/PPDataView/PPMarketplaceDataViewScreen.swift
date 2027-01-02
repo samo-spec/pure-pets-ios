@@ -200,7 +200,7 @@ struct PPMarketplaceDataViewScreen: View {
                                 .padding(
                                     .horizontal,
                                     store.layout == .mosaic || store.layout == .pinterest
-                                        ? PPMarketplaceContentGeometry.mosaicCellSpacing
+                                        ? PPMarketplaceContentGeometry.mosaicOuterInset
                                         : horizontalContentInset
                                 )
                                 .padding(.top, PPSpace.base)
@@ -1036,7 +1036,8 @@ private struct PPMarketplaceContent: View {
             case .loading:
                 PPMarketplaceLoadingState(
                     layout: store.layout,
-                    availableWidth: availableWidth
+                    availableWidth: availableWidth,
+                    section: store.currentSection
                 )
                 .transition(stateTransition)
 
@@ -1471,9 +1472,9 @@ private struct PPMarketplaceContent: View {
     }
 
     private var pinterestColumnWidth: CGFloat {
-        let spacing = PPMarketplaceContentGeometry.mosaicCellSpacing
-        let usableWidth = max(1, availableWidth - spacing * 2)
-        return max(1, (usableWidth - CGFloat(pinterestColumnCount - 1) * spacing) / CGFloat(pinterestColumnCount))
+        PPMarketplaceContentGeometry.mosaicColumnWidth(
+            availableWidth: availableWidth, columnCount: pinterestColumnCount
+        )
     }
 
     private var pinterestContent: some View {

@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 @class MainBannerModel;
 
 FOUNDATION_EXPORT NSString * const PPHomePromoCarouselErrorDomain;
+FOUNDATION_EXPORT NSNotificationName const PPHomeCampaignProjectionDidChange;
+FOUNDATION_EXPORT NSNotificationName const PPHomeCampaignRevalidationCancelled;
 typedef NS_ENUM(NSInteger, PPHomePromoCarouselErrorCode) {
     PPHomePromoCarouselErrorCooldown = 1001,
 };
@@ -98,6 +100,8 @@ typedef NS_ENUM(NSInteger, PPHomePromoCarouselErrorCode) {
 - (BOOL)updatePetType:(NSString *)petType;
 - (NSTimeInterval)nextRefreshDelay;
 - (BOOL)isCurrentCard:(PPHomePromoCarouselCard *)card;
+/// Authorize the exact displayed action against a fresh signed-in response.
+- (void)revalidateCard:(PPHomePromoCarouselCard *)card completion:(void (^)(BOOL current))completion;
 - (void)recordExposureForCard:(PPHomePromoCarouselCard *)card visibleMilliseconds:(NSInteger)milliseconds;
 - (void)recordActionEvent:(NSString *)event card:(PPHomePromoCarouselCard *)card;
 - (void)fetchOnceWithCompletion:(void (^)(NSArray<PPHomePromoCarouselCard *> * _Nullable cards,

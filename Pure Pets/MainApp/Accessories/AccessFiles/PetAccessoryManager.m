@@ -102,7 +102,7 @@ static BOOL PPAccessoryItemPassesUsedAccessoryFlag(PetAccessory *item, AccessKin
     if (!item) {
         return NO;
     }
-    if (requiresAppMarketVisibility && !item.showInAppMarket) {
+    if ((requiresAppMarketVisibility || item.accessKindType == AccessTypePetMedicine) && !item.showInAppMarket) {
         return NO;
     }
     if (item.isDeleted || item.isBlocked || item.isDisabled) {

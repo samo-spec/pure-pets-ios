@@ -25,9 +25,13 @@ static NSString * const kCachedBannerGroupsKey = @"cachedBannerGroups";
 static NSString * const kPPHomePromoCarouselEndpoint =
     @"https://us-central1-pure-pets-49199.cloudfunctions.net/getMobileContentSurface/marketplace.promoRail";
 NSString * const PPHomePromoCarouselErrorDomain = @"PPHomePromoCarousel";
+NSNotificationName const PPHomeCampaignProjectionDidChange = @"PPHomeCampaignProjectionDidChange";
+NSNotificationName const PPHomeCampaignRevalidationCancelled = @"PPHomeCampaignRevalidationCancelled";
 static NSString * const kPPHomePromoCarouselCacheKeyPrefix = @"cachedHomePromoCarouselCards.v3";
 static NSString * const kPPHomePromoCarouselSuccessKeyPrefix = @"cachedHomePromoCarouselSuccessAt.v3";
-static NSTimeInterval const kPPHomePromoCarouselFreshInterval = 900.0;
+static NSTimeInterval const kPPHomePromoCarouselFreshInterval = 60.0;
+static NSUInteger const kPPCampaignEventQueueLimit = 120;
+static NSUInteger const kPPCampaignBatchLimit = 30;
 static NSTimeInterval const kPPHomePromoCarouselFailureCooldown = 30.0;
 
 @interface PPHomePromoCarouselCard ()
@@ -593,12 +597,18 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 @property (nonatomic, strong) NSMutableSet<NSString *> *impressions;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *pendingEvents;
 @property (nonatomic, assign) NSTimeInterval nextBatchAt;
+@property (nonatomic, assign) BOOL batchScheduled;
+@property (nonatomic, assign) BOOL batchSending;
+@property (nonatomic, assign) NSUInteger batchCount;
+@property (nonatomic, assign) NSUInteger batchRetries;
+@property (nonatomic, strong, nullable) NSURLSessionDataTask *eventTask;
 @property (nonatomic, copy) NSString *identityKey;
 @property (nonatomic, strong) NSMutableArray *pendingCompletions;
 @property (nonatomic, copy, nullable) NSString *etag;
 @property (nonatomic, copy, readwrite) NSArray<PPHomePromoCarouselCard *> *cards;
 
 - (void)synchronizeIdentityContext;
+- (void)flushCampaignEvents;
 - (void)recordSuccessfulFetch;
 - (void)recordFailedFetch;
 - (void)enqueueCompletion:(void (^)(NSArray<PPHomePromoCarouselCard *> * _Nullable cards,
@@ -645,6 +655,14 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     return nil;
 }
 
+- (void)cancelPendingRequests
+{
+    // Old projection callbacks must never reach a different user, language or pet.
+    // A presenter can still release its loading state without receiving old data.
+    [self.pendingCompletions removeAllObjects];
+    [NSNotificationCenter.defaultCenter postNotificationName:PPHomeCampaignRevalidationCancelled object:self];
+}
+
 - (void)synchronizeIdentityContext
 {
     NSString *currentIdentityKey = PPHomePromoIdentityKey();
@@ -656,7 +674,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     [self.contentTask cancel];
     self.contentTask = nil;
     self.requestInFlight = NO;
-    [self.pendingCompletions removeAllObjects];
+    [self cancelPendingRequests];
     self.retryNotBefore = 0.0;
     self.etag = nil;
     self.deliveryEpoch += 1;
@@ -666,6 +684,12 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     self.analyticsSessionID = NSUUID.UUID.UUIDString;
     self.impressions = [NSMutableSet set];
     self.pendingEvents = [NSMutableArray array];
+    [self.eventTask cancel];
+    self.eventTask = nil;
+    self.batchSending = NO;
+    self.batchScheduled = NO;
+    self.batchCount = 0;
+    self.batchRetries = 0;
     self.nextBatchAt = 0;
 
     NSString *successKey = PPHomePromoScopedDefaultsKey(
@@ -677,6 +701,8 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     self.validUntil = successKey.length > 0
         ? [[NSUserDefaults standardUserDefaults] doubleForKey:[successKey stringByAppendingString:@".validUntil"]]
         : 0.0;
+    // A previous release could have persisted a 15-minute freshness window.
+    self.validUntil = MIN(self.validUntil, self.lastSuccessfulFetchAt + kPPHomePromoCarouselFreshInterval);
 }
 
 - (BOOL)updatePetType:(NSString *)petType
@@ -711,6 +737,76 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
             [item.resolvedAction isEqual:card.resolvedAction] && item.isInWindow) return YES;
     }
     return NO;
+}
+
+// A denied read or event invalidates the entire projection for this identity.
+// A previous cache, ETag or delayed request must not revive its actions.
+- (void)discardDeniedProjection
+{
+    self.deliveryEpoch++;
+    self.requestGeneration++;
+    [self.contentTask cancel];
+    self.contentTask = nil;
+    self.requestInFlight = NO;
+    self.cards = @[];
+    self.etag = nil;
+    self.hasLoadedProjection = YES;
+    self.validUntil = 0;
+    self.lastSuccessfulFetchAt = 0;
+    [self recordFailedFetch];
+    NSString *key = PPHomePromoScopedDefaultsKey(kPPHomePromoCarouselSuccessKeyPrefix, self.identityKey);
+    if (key.length) {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:[key stringByAppendingString:@".validUntil"]];
+    }
+    [self saveCardsToCache];
+    [self.eventTask cancel];
+    self.eventTask = nil;
+    self.analyticsSessionID = NSUUID.UUID.UUIDString;
+    [self.pendingEvents removeAllObjects];
+    [self.impressions removeAllObjects];
+    self.batchSending = NO;
+    self.batchScheduled = NO;
+    self.batchCount = 0;
+    self.batchRetries = 0;
+    self.nextBatchAt = 0;
+    [NSNotificationCenter.defaultCenter postNotificationName:PPHomeCampaignProjectionDidChange object:self];
+}
+
+- (void)revalidateCard:(PPHomePromoCarouselCard *)card completion:(void (^)(BOOL))completion
+{
+    [self synchronizeIdentityContext];
+    if (![self isCurrentCard:card]) { completion(NO); return; }
+    // A read started before this tap may predate a pause or domain change.
+    // Wait for it, then issue a new conditional GET even within the cache TTL.
+    __weak typeof(self) weakSelf = self;
+    if (self.requestInFlight) {
+        NSUInteger epoch = self.deliveryEpoch;
+        [self enqueueCompletion:^(NSArray<PPHomePromoCarouselCard *> *cards, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (weakSelf.deliveryEpoch != epoch || error || ![weakSelf isCurrentCard:card]) {
+                    completion(NO);
+                    return;
+                }
+                [weakSelf revalidateCard:card completion:completion];
+            });
+        }];
+        return;
+    }
+    NSString *session = self.analyticsSessionID;
+    NSArray *previous = self.cards;
+    [self fetchOnceWithCompletion:^(NSArray<PPHomePromoCarouselCard *> *cards, NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (error || !cards || ![session isEqualToString:self.analyticsSessionID]) {
+            completion(NO);
+            return;
+        }
+        // A 304 reuses the same cards. Keep the carousel on the tapped item.
+        if (![previous isEqualToArray:cards]) {
+            [NSNotificationCenter.defaultCenter postNotificationName:PPHomeCampaignProjectionDidChange object:self];
+        }
+        completion([self isCurrentCard:card]);
+    }];
 }
 
 - (void)recordSuccessfulFetch
@@ -959,6 +1055,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
                         return;
                     }
                     if (statusCode < 200 || statusCode >= 300) {
+                        if (statusCode == 401 || statusCode == 403) [taskSelf discardDeniedProjection];
                         NSString *fallbackKey = statusCode == 401
                             ? @"pp_auth_session_refresh_failed"
                             : statusCode == 403
@@ -1104,16 +1201,61 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
 
 #pragma mark - Signed-in surface events
 
-// Transient batches only. No durable outbox, device identifiers, destinations
-// or approved message text. Never re-authorize an old batch as a new account.
+// The main queue owns this bounded, transient outbox. Keep an immutable
+// prefix through retries so server deduplication sees the original IDs.
+- (void)scheduleCampaignEvents
+{
+    if (self.batchSending || self.batchScheduled || !self.pendingEvents.count) return;
+    self.batchScheduled = YES;
+    NSString *session = self.analyticsSessionID;
+    NSTimeInterval delay = MAX(0.3, self.nextBatchAt - NSProcessInfo.processInfo.systemUptime);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (![session isEqualToString:self.analyticsSessionID]) return;
+        self.batchScheduled = NO;
+        [self flushCampaignEvents];
+    });
+}
+
+- (void)finishCampaignBatch:(NSString *)session status:(NSInteger)status
+{
+    if (![session isEqualToString:self.analyticsSessionID] || !self.batchSending) return;
+    self.eventTask = nil;
+    self.batchSending = NO;
+    if (![self.identityKey isEqualToString:PPHomePromoIdentityKey()]) {
+        [self synchronizeIdentityContext];
+        return;
+    }
+    if (status == 401 || status == 403) {
+        [self discardDeniedProjection];
+        [self completePendingWithCards:nil error:PPHomePromoCooldownError()];
+        return;
+    }
+    BOOL transient = status == 0 || status == 408 || status == 429 ||
+        (status >= 200 && status < 300 && status != 202) || status >= 500;
+    if (transient && self.batchRetries < 3) {
+        NSTimeInterval delay = status == 429 ? 60.0 : 2.1 * (1U << self.batchRetries);
+        self.batchRetries += 1;
+        self.nextBatchAt = NSProcessInfo.processInfo.systemUptime + delay;
+    } else {
+        // The contract acknowledges a whole batch with HTTP 202. A terminal
+        // failure or exhausted retry budget must not block subsequent events.
+        [self.pendingEvents removeObjectsInRange:NSMakeRange(0, self.batchCount)];
+        self.batchRetries = 0;
+        self.batchCount = 0;
+    }
+    [self scheduleCampaignEvents];
+}
+
 - (void)flushCampaignEvents
 {
-    NSString *identity = self.identityKey;
-    if (![identity isEqualToString:PPHomePromoIdentityKey()] || !self.pendingEvents.count) return;
+    [self synchronizeIdentityContext];
+    if (self.batchSending || !self.pendingEvents.count || !self.identityKey.length) return;
+    NSString *session = self.analyticsSessionID;
+    self.batchSending = YES;
+    if (!self.batchCount) self.batchCount = MIN(kPPCampaignBatchLimit, self.pendingEvents.count);
     NSDictionary *body = @{@"locale":Language.isRTL ? @"ar" : @"en", @"platform":@"ios",
                            @"appVersion":PPHomePromoAppVersion(), @"petType":PPHomePromoPetType,
-                           @"events":self.pendingEvents.copy};
-    [self.pendingEvents removeAllObjects];
+                           @"events":[self.pendingEvents subarrayWithRange:NSMakeRange(0, self.batchCount)]};
     self.nextBatchAt = NSProcessInfo.processInfo.systemUptime + 2.1;
     NSURL *url = [NSURL URLWithString:@"https://us-central1-pure-pets-49199.cloudfunctions.net/ingestMobileContentEvents"];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
@@ -1122,48 +1264,60 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     request.HTTPMethod = @"POST";
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
-    if (!request.HTTPBody) return;
-    NSString *session = self.analyticsSessionID;
+    if (!request.HTTPBody) {
+        [self finishCampaignBatch:session status:400];
+        return;
+    }
     [PPFirebaseSessionBridge authorizeRequest:request
                                       options:PPFirebaseSessionAuthorizationOptionRequireSignedIn |
                                               PPFirebaseSessionAuthorizationOptionIncludeAppCheck
                                    completion:^(NSError * _Nullable error) {
-        if (error) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (![session isEqualToString:self.analyticsSessionID] ||
-                ![identity isEqualToString:PPHomePromoIdentityKey()]) return;
-            [[NSURLSession.sharedSession dataTaskWithRequest:request] resume];
+            if (![session isEqualToString:self.analyticsSessionID]) return;
+            if (error || ![self.identityKey isEqualToString:PPHomePromoIdentityKey()]) {
+                [self finishCampaignBatch:session status:0];
+                return;
+            }
+            self.eventTask = [NSURLSession.sharedSession dataTaskWithRequest:request
+                completionHandler:^(NSData *data, NSURLResponse *response, NSError *failure) {
+                NSInteger status = !failure && [response isKindOfClass:NSHTTPURLResponse.class]
+                    ? ((NSHTTPURLResponse *)response).statusCode : 0;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self finishCampaignBatch:session status:status];
+                });
+            }];
+            [self.eventTask resume];
         });
     }];
 }
 
-- (void)enqueueEvent:(NSString *)event card:(PPHomePromoCarouselCard *)card milliseconds:(NSInteger)milliseconds
+- (BOOL)enqueueEvent:(NSString *)event card:(PPHomePromoCarouselCard *)card milliseconds:(NSInteger)milliseconds
 {
-    if (![self isCurrentCard:card] || self.pendingEvents.count >= 30) return;
+    if (![self isCurrentCard:card] || self.pendingEvents.count >= kPPCampaignEventQueueLimit) return NO;
     NSUInteger position = [self.cards indexOfObjectPassingTest:^BOOL(PPHomePromoCarouselCard *item, NSUInteger idx, BOOL *stop) {
         return [item.cardID isEqualToString:card.cardID];
     }];
-    if (position >= 10) return;
+    if (position >= 10) return NO;
     NSMutableDictionary *entry = [@{@"type":event, @"sessionId":self.analyticsSessionID, @"eventId":NSUUID.UUID.UUIDString,
                                    @"campaignId":card.cardID, @"position":@(position + 1),
                                    @"actionType":card.resolvedAction[@"type"] ?: @""} mutableCopy];
     if (milliseconds > 0) entry[@"visibleMilliseconds"] = @(MIN(milliseconds, 60000));
     if ([event isEqualToString:@"actionFailed"]) entry[@"failureCode"] = @"destination_unavailable";
-    [self.pendingEvents addObject:entry];
-    if (self.pendingEvents.count != 1) return;
-    NSString *session = self.analyticsSessionID;
-    NSTimeInterval delay = MAX(0.3, self.nextBatchAt - NSProcessInfo.processInfo.systemUptime);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if ([session isEqualToString:self.analyticsSessionID]) [self flushCampaignEvents];
-    });
+    [self.pendingEvents addObject:entry.copy];
+    [self scheduleCampaignEvents];
+    return YES;
 }
 
 - (void)recordExposureForCard:(PPHomePromoCarouselCard *)card visibleMilliseconds:(NSInteger)milliseconds
 {
     if (milliseconds < 1000 || ![self isCurrentCard:card] || [self.impressions containsObject:card.cardID]) return;
-    if (self.impressions.count == 0) [self enqueueEvent:@"railViewed" card:card milliseconds:0];
-    [self.impressions addObject:card.cardID];
-    [self enqueueEvent:@"cardImpression" card:card milliseconds:milliseconds];
+    if (self.impressions.count == 0) {
+        if (self.pendingEvents.count + 2 > kPPCampaignEventQueueLimit) return;
+        if (![self enqueueEvent:@"railViewed" card:card milliseconds:0]) return;
+    }
+    if ([self enqueueEvent:@"cardImpression" card:card milliseconds:milliseconds]) {
+        [self.impressions addObject:card.cardID];
+    }
 }
 
 - (void)recordActionEvent:(NSString *)event card:(PPHomePromoCarouselCard *)card
@@ -1180,7 +1334,7 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     [self.contentTask cancel];
     self.contentTask = nil;
     self.requestInFlight = NO;
-    [self.pendingCompletions removeAllObjects];
+    [self cancelPendingRequests];
 }
 
 @end

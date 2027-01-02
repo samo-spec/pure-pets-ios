@@ -38,14 +38,6 @@ struct PPMarketplaceCompatibilityCard: View {
             context == .forMarket || context == .forFood || context == .forContextAccessory
     }
 
-    private var usesContainedMedia: Bool {
-        usesProductMedia || PPUniversalCellSwiftUIBridge.prefersContainedImage(for: viewModel)
-    }
-
-    private var mediaImageInset: CGFloat {
-        usesContainedMedia && !usesProductMedia ? PPSpace.md : 0
-    }
-
     private var metadataText: String? {
         PPUniversalCellSwiftUIBridge.metadataText(for: viewModel)
     }
@@ -176,21 +168,19 @@ struct PPMarketplaceCompatibilityCard: View {
                         }
                     } else if let image = viewModel.image ?? viewModel.placeholder,
                        viewModel.imageURL?.isEmpty != false {
-                        Image(uiImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: usesContainedMedia ? .fit : .fill)
+                        PPMarketplaceCardBitmap(image: image)
                     } else {
                         AppRemoteImage(
                             urlString: viewModel.imageURL,
                             cacheKey: viewModel.modelID,
                             displaySize: remoteImageSize,
-                            contentMode: usesContainedMedia ? .fit : .fill,
+                            contentMode: .fill,
                             showsRetryAction: true
                         )
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .padding(mediaImageInset)
+                .clipped()
             }
         .clipShape(PPUniversalMediaRoundedShape(topRadius: PPUniversalCardMetrics.mediaCornerRadius, bottomRadius: PPUniversalCardMetrics.mediaCornerRadius))
         .overlay(alignment: .topLeading) {
@@ -423,7 +413,6 @@ struct PPMarketplaceCompatibilityCard: View {
                     Text(PPMarketplaceText.localized("marketplace_view_details"))
                     Spacer(minLength: PPSpace.sm)
                     Image(systemName: "arrow.forward")
-                        .flipsForRightToLeftLayoutDirection(true)
                         .accessibilityHidden(true)
                 }
                 .font(HomeFont.bold(13))
@@ -734,16 +723,15 @@ private struct PPMarketplaceAdaptiveProductMedia: View {
 
     var body: some View {
         if (url ?? "").isEmpty {
-            PPMarketplaceAdaptiveProductBitmap(image: localImage ?? placeholder,
-                                                isPlaceholder: localImage == nil)
+            PPMarketplaceCardBitmap(image: localImage ?? placeholder)
         } else {
             AppRemoteImage(urlString: url, cacheKey: cacheKey, displaySize: size,
-                           contentMode: .fit, showsRetryAction: true,
+                           contentMode: .fill, showsRetryAction: true,
                            onImageLoaded: { loaded = $0 })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
                     if let loaded, scope == AppRemoteImagePipeline.bindingScope {
-                        PPMarketplaceAdaptiveProductBitmap(image: loaded, isPlaceholder: false)
+                        PPMarketplaceCardBitmap(image: loaded)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .allowsHitTesting(false)
                     }
@@ -752,20 +740,18 @@ private struct PPMarketplaceAdaptiveProductMedia: View {
     }
 }
 
-private struct PPMarketplaceAdaptiveProductBitmap: UIViewRepresentable {
+private struct PPMarketplaceCardBitmap: UIViewRepresentable {
     let image: UIImage?
-    let isPlaceholder: Bool
 
-    func makeUIView(context: Context) -> PPUniversalAdaptiveProductImageView {
-        let view = PPUniversalAdaptiveProductImageView()
-        view.contentMode = .scaleAspectFit
+    func makeUIView(context: Context) -> PPUniversalCardPhotoView {
+        let view = PPUniversalCardPhotoView()
+        view.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
+        view.applyPhotoMode()
         view.clipsToBounds = true
-        view.adaptiveProductMedia = true
         return view
     }
 
-    func updateUIView(_ view: PPUniversalAdaptiveProductImageView, context: Context) {
-        view.adaptivePlaceholder = isPlaceholder ? image : nil
-        view.image = image
+    func updateUIView(_ view: PPUniversalCardPhotoView, context: Context) {
+        if view.image !== image { view.image = image }
     }
 }

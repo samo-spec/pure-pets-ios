@@ -52,38 +52,43 @@ NSString * const PPStoreBranchDidChangeNotification = @"PPStoreBranchDidChangeNo
     FIRDocumentReference *docRef = [[[FIRFirestore firestore] collectionWithPath:@"AppConfigCol"] documentWithPath:@"ConsumerStockConfig"];
     __weak typeof(self) weakSelf = self;
 
-    self.configListener = [docRef addSnapshotListener:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
+    self.configListener = [docRef addSnapshotListenerWithIncludeMetadataChanges:YES listener:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
-        if (error != nil) {
-            NSLog(@"[PPStoreBranchManager] ConsumerStockConfig listen note: %@", error.localizedDescription);
-            return;
-        }
-
-        if (snapshot && snapshot.exists) {
-            NSDictionary *data = snapshot.data ?: @{};
-            NSString *bId = data[@"branchId"] ?: data[@"activeConsumerBranchId"] ?: @"";
-            NSString *nAr = data[@"nameAr"] ?: data[@"activeConsumerBranchNameAr"] ?: @"";
-            NSString *nEn = data[@"nameEn"] ?: data[@"activeConsumerBranchNameEn"] ?: @"";
-            NSString *bCode = data[@"branchCode"] ?: data[@"activeConsumerBranchCode"] ?: @"";
-
-            BOOL branchChanged = ![strongSelf.currentBranchId isEqualToString:bId];
-
-            strongSelf.currentBranchId = bId;
-            strongSelf.currentBranchNameAr = nAr;
-            strongSelf.currentBranchNameEn = nEn;
-            strongSelf.currentBranchCode = bCode;
-            strongSelf.isConfigLoaded = YES;
-
-            if (branchChanged) {
-                NSLog(@"[PPStoreBranchManager] Active store branch updated: %@ (%@)", nAr, bId);
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [[NSNotificationCenter defaultCenter] postNotificationName:PPStoreBranchDidChangeNotification
-                                                                        object:strongSelf
-                                                                      userInfo:@{@"branchId": bId, @"nameAr": nAr, @"nameEn": nEn}];
-                });
+        // A device cache can still contain the previous branch after a switch.
+        BOOL confirmed = !error && snapshot.exists && !snapshot.metadata.isFromCache &&
+                         !snapshot.metadata.hasPendingWrites;
+        NSDictionary *data = confirmed ? snapshot.data : nil;
+        NSString *(^field)(NSString *, NSString *) = ^NSString *(NSString *key, NSString *legacy) {
+            for (NSString *candidate in @[key, legacy]) {
+                id value = data[candidate];
+                if (![value isKindOfClass:NSString.class]) continue;
+                NSString *text = [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                if (text.length) return text;
             }
+            return @"";
+        };
+        BOOL ready = confirmed && (!data[@"syncState"] || [data[@"syncState"] isEqual:@"active"]);
+        NSString *branchID = ready ? field(@"branchId", @"activeConsumerBranchId") : @"";
+        if ([branchID containsString:@"/"] || [@[@".", @".."] containsObject:branchID]) branchID = @"";
+        NSString *ar = branchID.length ? field(@"nameAr", @"activeConsumerBranchNameAr") : @"";
+        NSString *en = branchID.length ? field(@"nameEn", @"activeConsumerBranchNameEn") : @"";
+        NSString *code = branchID.length ? field(@"branchCode", @"activeConsumerBranchCode") : @"";
+        BOOL changed = strongSelf.isConfigLoaded != confirmed ||
+            ![strongSelf.currentBranchId isEqualToString:branchID] ||
+            ![strongSelf.currentBranchNameAr isEqualToString:ar] ||
+            ![strongSelf.currentBranchNameEn isEqualToString:en] ||
+            ![strongSelf.currentBranchCode isEqualToString:code];
+        strongSelf.currentBranchId = branchID;
+        strongSelf.currentBranchNameAr = ar;
+        strongSelf.currentBranchNameEn = en;
+        strongSelf.currentBranchCode = code;
+        strongSelf.isConfigLoaded = confirmed;
+        if (error) strongSelf.configListener = nil;
+        if (changed) {
+            [[NSNotificationCenter defaultCenter] postNotificationName:PPStoreBranchDidChangeNotification
+                object:strongSelf userInfo:@{@"branchId": branchID, @"nameAr": ar, @"nameEn": en}];
         }
     }];
 }

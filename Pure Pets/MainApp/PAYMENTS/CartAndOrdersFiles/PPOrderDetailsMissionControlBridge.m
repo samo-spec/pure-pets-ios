@@ -1085,10 +1085,10 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                 : [NSString stringWithFormat:kLang(@"order_review_reduced"), name, (long)ordered, (long)approved, reason];
             [changes addObject:change];
         }
-        refundText = [order reviewRefundTextWithFormatter:^NSString *(double amount) {
-            return PPMissionMoneyText(amount, currency);
-        }];
     }
+    refundText = [order reviewRefundTextWithFormatter:^NSString *(double amount) {
+        return PPMissionMoneyText(amount, currency);
+    }];
 
     NSDictionary *coordinate = [self deliveryCoordinate];
     NSArray *requests = [self requestDictionaries];
@@ -1972,6 +1972,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         @"updatedAt": request.updatedAt ?: request.createdAt ?: NSDate.date,
         @"createdAtText": PPMissionDateText(request.createdAt),
         @"orderCancelled": @(request.orderCancelled),
+        @"refundRequired": @(request.refundRequired),
         @"cancellationDisposition": request.cancellationDisposition ?: @""
     };
 }

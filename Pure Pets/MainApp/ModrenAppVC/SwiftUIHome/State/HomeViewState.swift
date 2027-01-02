@@ -509,6 +509,10 @@ struct HomeConfigModel {
     }
 }
 
+enum HomePromotionRecovery: String {
+    case none, failed, retrying
+}
+
 struct HomeViewState {
     var phase: HomeScreenPhase
     var connectivity: HomeConnectivityState
@@ -523,6 +527,11 @@ struct HomeViewState {
     var config: HomeConfigModel
     var heroPages: [HomeHeroPage]
     var promotionPages: [HomeHeroPage]
+    var promotionRecovery: HomePromotionRecovery = .none
+    var showsPromotionRecovery: Bool {
+        promotionRecovery != .none && promotionPages.isEmpty && connectivity != .offline &&
+            config.isVisible(PPHomeSectionRegistry.carousel)
+    }
     var marketplaceHeroPage: HomeHeroPage?
     var selectedHeroIndex: Int
     var pets: [HomePetModel]

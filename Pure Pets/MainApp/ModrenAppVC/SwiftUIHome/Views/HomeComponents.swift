@@ -856,10 +856,13 @@ struct HomeCompanionIdentity: View {
 
     private func profileButton(_ pet: HomePetModel) -> some View {
         Button(action: onEdit) {
-            if companionHeroStyle == .standard {
+            switch companionHeroStyle {
+            case .standard:
                 identity(pet: pet)
-            } else {
-                heroPortrait(pet)
+            case .shopWindow:
+                HomeShopWindowPortrait(pet: pet, side: heroWidth > 355 ? 64 : 56, accent: accentInk)
+            case .dohaWalk:
+                dohaPortrait(pet)
             }
         }
         .buttonStyle(HomeCardPressStyle())
@@ -874,21 +877,15 @@ struct HomeCompanionIdentity: View {
         contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText
     }
 
-    private func heroPortrait(_ pet: HomePetModel) -> some View {
-        let shopWindow = companionHeroStyle == .shopWindow
-        let tapSide: CGFloat = shopWindow && heroWidth > 355 ? 64 : 56
-        let avatarSide = shopWindow ? tapSide - PPSpace.xs : tapSide
-        let showsTag = shopWindow && pet.imageURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    private func dohaPortrait(_ pet: HomePetModel) -> some View {
+        let tapSide: CGFloat = 56
         return HomeCompanionTag(
-            pet: pet, accent: showsTag && contrast == .increased ? Color.ppTextPrimary : accentInk,
-            showsAdd: false, compactPassport: !showsTag, heroSide: avatarSide
+            pet: pet, accent: accentInk, showsAdd: false, compactPassport: true, heroSide: tapSide
         )
-        // Let the tag loop sit above the circle without moving the edit badge.
-        .frame(width: avatarSide, height: avatarSide, alignment: .bottom)
         .overlay {
             if contrast == .increased {
                 Circle().strokeBorder(Color.ppTextPrimary, lineWidth: 2)
-            } else if companionHeroStyle == .dohaWalk {
+            } else {
                 Circle().stroke(Color.white, lineWidth: 2)
             }
         }
@@ -1435,6 +1432,91 @@ struct HomeCompanionIdentity: View {
     private func displayName(_ pet: HomePetModel) -> String {
         let name = pet.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return HomeModelAdapter.isolated(name.isEmpty ? HomeModelAdapter.localized("pet_name_placeholder", fallback: "Pet name") : name)
+    }
+}
+
+/// The shop window frames the selected pet independently of the active browsing filter.
+@available(iOS 15.0, *)
+private struct HomeShopWindowPortrait: View {
+    let pet: HomePetModel
+    let side: CGFloat
+    let accent: Color
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    // The collar and pencil share a 128-unit design space centered on the photo.
+    private static let roundCollar = Path(ellipseIn: CGRect(x: -61, y: -61, width: 122, height: 122))
+    private static let catCollar = Path { path in
+        path.move(to: CGPoint(x: -53, y: -30))
+        path.addQuadCurve(to: CGPoint(x: -52, y: -65), control: CGPoint(x: -57, y: -43))
+        path.addQuadCurve(to: CGPoint(x: -45, y: -68), control: CGPoint(x: -51, y: -70))
+        path.addQuadCurve(to: CGPoint(x: -20, y: -56), control: CGPoint(x: -33, y: -65))
+        path.addQuadCurve(to: CGPoint(x: 20, y: -56), control: CGPoint(x: 0, y: -63))
+        path.addQuadCurve(to: CGPoint(x: 45, y: -68), control: CGPoint(x: 33, y: -65))
+        path.addQuadCurve(to: CGPoint(x: 52, y: -65), control: CGPoint(x: 51, y: -70))
+        path.addQuadCurve(to: CGPoint(x: 53, y: -30), control: CGPoint(x: 57, y: -43))
+        path.addArc(center: .zero, radius: 61, startAngle: .degrees(-30), endAngle: .degrees(210), clockwise: false)
+        path.closeSubpath()
+    }
+    private static let innerEars = Path { path in
+        for sign: CGFloat in [-1, 1] {
+            path.move(to: CGPoint(x: sign * 48, y: -43))
+            path.addQuadCurve(to: CGPoint(x: sign * 46, y: -60), control: CGPoint(x: sign * 49, y: -50))
+            path.addQuadCurve(to: CGPoint(x: sign * 29, y: -53), control: CGPoint(x: sign * 41, y: -59))
+            path.addQuadCurve(to: CGPoint(x: sign * 48, y: -37), control: CGPoint(x: sign * 40, y: -48))
+            path.closeSubpath()
+        }
+    }
+
+    private var rose: LinearGradient {
+        LinearGradient(
+            colors: contrast == .increased
+                ? [Color(hex: 0xB51748), Color(hex: 0x931037)]
+                : [Color(hex: 0xF04D72), Color(hex: 0xD52856), Color(hex: 0xB51748)],
+            startPoint: UnitPoint(x: 0.32, y: 0.03), endPoint: UnitPoint(x: 0.68, y: 0.97)
+        )
+    }
+
+    var body: some View {
+        let unit = side / 128
+        let isCat = HomeHeroPetArt(rawValue: pet.categoryID) == .cat
+        let transform = CGAffineTransform(translationX: side / 2, y: side / 2).scaledBy(x: unit, y: unit)
+        let collar = (isCat ? Self.catCollar : Self.roundCollar).applying(transform)
+        HomeCompanionTag(
+            pet: pet, accent: contrast == .increased ? Color.ppTextPrimary : accent,
+            showsAdd: false, compactPassport: true, heroSide: side - PPSpace.md
+        )
+        .frame(width: side, height: side)
+        .background {
+            collar.fill(rose)
+                .shadow(color: Color(hex: 0x9C2141).opacity(reduceTransparency ? 0 : 0.17), radius: 1, y: 0.85)
+            if isCat {
+                Self.innerEars.applying(transform).fill(Color(hex: 0xF4A0AC))
+            }
+            if contrast == .increased {
+                collar.stroke(Color.ppTextPrimary, lineWidth: 1.5)
+            }
+            Circle().fill(Color.ppSurface).padding(PPSpace.xs)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "pencil")
+                .font(.system(size: 26 * unit, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44 * unit, height: 44 * unit)
+                .background(rose, in: Circle())
+                .overlay {
+                    if !reduceTransparency && contrast != .increased {
+                        Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.7)
+                    }
+                }
+                .padding(2 * unit)
+                .background(Color.ppSurfaceElevated, in: Circle())
+                .padding(2 * unit)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
     }
 }
 

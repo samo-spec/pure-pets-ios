@@ -203,7 +203,9 @@ static NSString *PPOrderCheckoutMessageForDomainCode(NSString *code) {
         [code isEqualToString:@"PARTNER_SUBSCRIPTION_UNAVAILABLE"]) {
         return kLang(@"checkout_items_unavailable_review_cart");
     }
-    if ([code isEqualToString:@"CONSUMER_STOCK_SYNC_IN_PROGRESS"] ||
+    if ([code isEqualToString:@"ORDER_RETRY_ITEMS_UNAVAILABLE"]) return kLang(@"order_retry_lines_unavailable");
+    if ([code isEqualToString:@"CONSUMER_BRANCH_VERIFICATION_UNAVAILABLE"] ||
+        [code isEqualToString:@"CONSUMER_STOCK_SYNC_IN_PROGRESS"] ||
         [code isEqualToString:@"CONSUMER_BRANCH_CHANGED"] ||
         [code isEqualToString:@"CONSUMER_BRANCH_UNAVAILABLE"]) {
         return kLang(@"checkout_store_stock_refresh_required");
@@ -676,6 +678,7 @@ static NSData *PPOrderCompressedJPEGData(UIImage *image, NSInteger maxSizeKB) {
     request.finalResolution = PPOrderNormalizedStatusString(dictionary[@"finalResolution"]);
     request.dedupeKey = PPOrderSupportSafeString(dictionary[@"dedupeKey"]);
     request.orderCancelled = [dictionary[@"orderCancelled"] boolValue];
+    request.refundRequired = [dictionary[@"refundRequired"] isEqual:@YES];
     request.fulfillmentV1 = [dictionary[@"fulfillmentV1"] boolValue];
     request.cancellationDisposition = PPOrderNormalizedStatusString(dictionary[@"cancellationDisposition"]);
     request.itemIDs = PPOrderSupportStringArray(dictionary[@"itemIDs"]);
@@ -2014,6 +2017,7 @@ static NSData *PPOrderCompressedJPEGData(UIImage *image, NSInteger maxSizeKB) {
                 @"status": data[@"status"] ?: PPOrderRequestStatusPendingReview,
                 @"finalResolution": data[@"finalResolution"] ?: PPOrderRequestStatusPendingReview,
                 @"orderCancelled": @([data[@"orderCancelled"] boolValue]),
+                @"refundRequired": @([data[@"refundRequired"] isEqual:@YES]),
                 @"fulfillmentV1": @([data[@"fulfillmentV1"] boolValue]),
                 @"cancellationDisposition": data[@"cancellationDisposition"] ?: @"",
                 @"createdAt": [NSDate date],

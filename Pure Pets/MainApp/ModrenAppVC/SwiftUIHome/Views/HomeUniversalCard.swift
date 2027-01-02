@@ -15,9 +15,9 @@ struct HomePreparedProductImage: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UIImageView {
-        let view = PPUniversalAdaptiveProductImageView()
-        view.adaptiveProductMedia = true
-        view.contentMode = .scaleAspectFit
+        let view = PPUniversalCardPhotoView()
+        view.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
+        view.applyPhotoMode()
         view.isAccessibilityElement = false
         view.clipsToBounds = true
         return view
@@ -52,16 +52,12 @@ struct HomePreparedProductImage: UIViewRepresentable {
            let cached = AppRemoteImagePipeline.cachedThumbnail(urlString: url, displaySize: targetSize),
            AppRemoteImagePipeline.bindingScope == scope {
             context.coordinator.deferredForVerticalScroll = false
-            (view as? PPUniversalAdaptiveProductImageView)?.adaptivePlaceholder = nil
             UIView.performWithoutAnimation { view.image = cached }
             return
         }
         if inputsChanged {
-            let adaptiveView = view as? PPUniversalAdaptiveProductImageView
             let resolvedPlaceholder = placeholder ?? UIImage(systemName: "shippingbox")
-            adaptiveView?.adaptivePlaceholder = resolvedPlaceholder
             if (url ?? "").isEmpty, let localImage {
-                adaptiveView?.adaptivePlaceholder = nil
                 view.image = localImage
             } else {
                 view.image = (url ?? "").isEmpty ? resolvedPlaceholder : nil
@@ -93,15 +89,8 @@ struct HomePreparedProductImage: UIViewRepresentable {
                 view?.image = resolvedPlaceholder
                 return
             }
-            (view as? PPUniversalAdaptiveProductImageView)?.adaptivePlaceholder = nil
             UIView.performWithoutAnimation {
                 view?.image = image
-                // If the canvas has not been sized, its normal layout pass
-                // owns the first render. Do not force zero-bounds layout.
-                if let view, !view.bounds.isEmpty {
-                    view.setNeedsLayout()
-                    view.layoutIfNeeded()
-                }
             }
         }
     }
@@ -588,14 +577,14 @@ private struct HomeUniversalCompatibilityCard: View {
                             HomeRemoteImage(
                                 urlString: viewModel.imageURL,
                                 placeholder: viewModel.image ?? viewModel.placeholder,
-                                contentMode: (fullWidthServiceMedia || isAdvertisement) ? .scaleAspectFill : .scaleAspectFit,
+                                contentMode: .scaleAspectFill,
                                 cacheKey: card.id,
                                 displaySize: CGSize(width: 240, height: mediaHeight)
                             )
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .padding(usesProductMedia || fullWidthServiceMedia || isAdvertisement ? 0 : 6)
+                    .clipped()
                 }
                 .frame(maxWidth: .infinity)
                 .homeDiscoverServiceMediaFrame(fullWidth: fullWidthServiceMedia,

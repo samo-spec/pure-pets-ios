@@ -6,6 +6,7 @@
 //
 
 #import "VetManager.h"
+#import "PPStoreBranchManager.h"
 #import "VetModel.h"
 @import Firebase;
 @import FirebaseAuth;
@@ -249,10 +250,16 @@ static void PPVetMedicineSplitBilingualPair(NSString *explicitAr,
         _accessoryCategoryID = @"";
         _productType = @"";
         _currency = @"QAR";
+        _storeBranchId = @"";
         _isAvailable = YES;
         _isPublished = YES;
     }
     return self;
+}
+
+- (BOOL)isAvailable {
+    return _isAvailable && self.isPublished && !self.isDisabled && self.stockQuantity > 0 &&
+        (!self.storeBranchId.length || [self.storeBranchId isEqual:[PPStoreBranchManager sharedManager].currentBranchId]);
 }
 
 - (BOOL)isCareProduct {
@@ -375,6 +382,7 @@ static void PPVetMedicineSplitBilingualPair(NSString *explicitAr,
         @"finalPrice": @(self.price),
         @"currency": self.currency.length > 0 ? self.currency : @"QAR",
         @"stockQuantity": @(quantity),
+        @"storeBranchId": self.storeBranchId ?: @"",
         @"quantity": @(quantity),
         @"noStock": @(quantity <= 0),
         @"isAvailable": @(self.isAvailable && quantity > 0),
@@ -454,15 +462,18 @@ static void PPVetMedicineSplitBilingualPair(NSString *explicitAr,
     model.productType = productType;
     model.price = [dict[@"price"] respondsToSelector:@selector(doubleValue)] ? [dict[@"price"] doubleValue] : ([dict[@"finalPrice"] respondsToSelector:@selector(doubleValue)] ? [dict[@"finalPrice"] doubleValue] : 0.0);
     model.currency = PPVetManagerSafeString(dict[@"currency"]).length > 0 ? PPVetManagerSafeString(dict[@"currency"]) : @"QAR";
-    model.stockQuantity = [dict[@"stockQuantity"] respondsToSelector:@selector(integerValue)] ? [dict[@"stockQuantity"] integerValue] : ([dict[@"quantity"] respondsToSelector:@selector(integerValue)] ? [dict[@"quantity"] integerValue] : 0);
-    BOOL noStock = PPVetManagerBoolFromValue(dict[@"noStock"]);
-    model.isAvailable = dict[@"isAvailable"] == nil ? (model.stockQuantity > 0 && !noStock) : [dict[@"isAvailable"] boolValue];
-    BOOL blocked = PPVetManagerBoolFromValue(dict[@"isBlocked"]);
-    BOOL deleted = PPVetManagerBoolFromValue(dict[@"isDeleted"]);
-    BOOL archived = PPVetManagerBoolFromValue(dict[@"isArchived"]);
-    BOOL active = dict[@"active"] == nil ? YES : PPVetManagerBoolFromValue(dict[@"active"]);
-    model.isPublished = dict[@"isPublished"] == nil ? (active && !(blocked || deleted || archived)) : [dict[@"isPublished"] boolValue];
-    model.isDisabled = [dict[@"isDisabled"] boolValue] || blocked || deleted || archived;
+    model.storeBranchId = PPVetManagerSafeString(dict[@"storeBranchId"]) ?: @"";
+    id stock = dict[@"quantity"] ?: dict[@"stockQuantity"];
+    model.stockQuantity = [stock respondsToSelector:@selector(integerValue)] ? MAX(0, [stock integerValue]) : 0;
+    BOOL disabled = [dict[@"active"] isEqual:@NO] || [dict[@"isActive"] isEqual:@NO] ||
+        [dict[@"showInAppMarket"] isEqual:@NO] || [dict[@"isPublished"] isEqual:@NO];
+    for (NSString *key in @[@"isBlocked", @"blocked", @"isDeleted", @"deleted", @"isArchived",
+                            @"archived", @"variantIsArchived", @"isDisabled"]) {
+        if (PPVetManagerBoolFromValue(dict[key])) disabled = YES;
+    }
+    model.isPublished = !disabled;
+    model.isDisabled = disabled;
+    model.isAvailable = !PPVetManagerBoolFromValue(dict[@"noStock"]) && ![dict[@"isAvailable"] isEqual:@NO];
     model.createdAt = PPVetManagerDateFromValue(dict[@"createdAt"]);
     model.updatedAt = PPVetManagerDateFromValue(dict[@"updatedAt"]);
     BOOL isNewFlag = NO;
@@ -623,7 +634,7 @@ static void PPVetMedicineSplitBilingualPair(NSString *explicitAr,
                         continue;
                     }
                     VetMedicineModel *medicine = [VetMedicineModel fromDictionary:data withID:doc.documentID];
-                    if (!medicine) {
+                    if (!medicine || !medicine.isPublished || medicine.isDisabled) {
                         continue;
                     }
                     dispatch_sync(syncQueue, ^{

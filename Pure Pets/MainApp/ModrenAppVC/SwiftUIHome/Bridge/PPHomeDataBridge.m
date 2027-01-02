@@ -1054,6 +1054,25 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     __weak typeof(self) weakSelf = self;
 
+    // External-action checks and event denials can replace the cache between
+    // scheduled Home reads. Publish the current result without another fetch.
+    id projectionToken = [center addObserverForName:PPHomeCampaignProjectionDidChange
+                                            object:PPHomePromoCarouselManager.sharedManager
+                                             queue:NSOperationQueue.mainQueue
+                                        usingBlock:^(__unused NSNotification *notification) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self.started) return;
+        self.promotionGeneration++;
+        PPHomePromoCarouselManager *manager = PPHomePromoCarouselManager.sharedManager;
+        NSMutableArray<PPHomePromoCarouselCard *> *current = [NSMutableArray array];
+        for (PPHomePromoCarouselCard *card in manager.cards) {
+            if ([manager isCurrentCard:card]) [current addObject:card];
+        }
+        [self publishPromotionProjection:current];
+        [self schedulePromotionRefresh];
+    }];
+    [self.notificationTokens addObject:projectionToken];
+
     NSArray<NSString *> *refreshNotifications = @[
         PPMainKindsUpdatedNotification,
         PPPetProfileManagerDidChangeNotification,

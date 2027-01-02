@@ -527,6 +527,12 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    func retryPromotions() {
+        guard started, state.showsPromotionRecovery, state.promotionRecovery == .failed else { return }
+        state.promotionRecovery = .retrying
+        repository.refreshPromotions()
+    }
+
     func retryAll() {
         guard !refreshCompletionPending else { return }
         let previousErrors = sourceErrors
@@ -1511,6 +1517,7 @@ final class HomeStore: ObservableObject {
             markLoaded(PPHomeBridgeSource.mainKinds.rawValue)
         case let .promotions(models, _):
             promotions = models
+            state.promotionRecovery = .none
             markLoaded(PPHomeBridgeSource.promotions.rawValue)
         case let .accessories(models):
             accessories = models
@@ -1554,6 +1561,7 @@ final class HomeStore: ObservableObject {
             fromCache
         ):
             let previousLivingCompanion = state.config.useLivingCompanion
+            let bannersWereVisible = state.config.isVisible(PPHomeSectionRegistry.carousel)
             state.config = HomeModelAdapter.config(
                 sections: sections,
                 titleViewMode: titleViewMode,
@@ -1566,6 +1574,12 @@ final class HomeStore: ObservableObject {
             )
             if previousLivingCompanion != state.config.useLivingCompanion {
                 restartHeroRotation()
+            }
+            if !bannersWereVisible && state.config.isVisible(PPHomeSectionRegistry.carousel) {
+                // The section can be enabled immediately after publishing. Revalidate
+                // even if the last successful projection was an empty cached list.
+                state.promotionRecovery = .none
+                repository.refreshPromotions()
             }
             if fromCache && !hasPublishedLoadedState {
                 state.phase = .warmLoading
@@ -1586,7 +1600,13 @@ final class HomeStore: ObservableObject {
             let stale = connectivity == .offline && hasAnyContent
             if state.hasStaleContent != stale { state.hasStaleContent = stale }
         case let .failure(sourceRawValue, error):
-            sourceErrors[sourceRawValue] = error.localizedDescription
+            if sourceRawValue == PPHomeBridgeSource.promotions.rawValue {
+                // A campaign endpoint failure does not mean Home is offline. The
+                // bridge clears unusable cards before forwarding the error.
+                state.promotionRecovery = .failed
+            } else {
+                sourceErrors[sourceRawValue] = error.localizedDescription
+            }
             if sourceRawValue != PPHomeBridgeSource.homeConfig.rawValue {
                 loadedSources.insert(sourceRawValue)
             }
@@ -1904,7 +1924,7 @@ final class HomeStore: ObservableObject {
                 order.amount,
             ].joined(separator: "|")
         case HomeLegacySectionID.carousel.rawValue:
-            return heroPagesFingerprint(state.promotionPages)
+            return state.promotionRecovery.rawValue + "|" + heroPagesFingerprint(state.promotionPages)
         case HomeLegacySectionID.mainKinds.rawValue:
             return state.categories.map {
                 [$0.id, $0.title, $0.categoryIconURL ?? "", $0.imageURL ?? ""].joined(separator: "|")
@@ -2330,7 +2350,7 @@ final class HomeStore: ObservableObject {
                 ? HomeCampaignCopy.action(action) : primary
             let artwork = label("imageURL")
             let voice = label("accessibilityLabel")
-            let summary = voice.isEmpty ? [title, subtitle, label("altText")] : [voice]
+            let summary = (voice.isEmpty ? [title, subtitle] : [voice]) + [label("altText")]
             var spoken: [String] = []
             for line in summary + [cta] where !line.isEmpty && !spoken.contains(line) { spoken.append(line) }
             var page = HomeHeroPage(

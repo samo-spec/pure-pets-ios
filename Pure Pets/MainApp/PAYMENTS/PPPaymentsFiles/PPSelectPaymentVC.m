@@ -15,6 +15,7 @@
 #import "PPCheckoutCoordinator.h"
 #import "PPPaymentManager.h"
 #import "CartManager.h"
+#import "CartViewController.h"
 #import "CartItem.h"
 #import "PetAccessory.h"
 #import "PetAccessoryManager.h"
@@ -2160,7 +2161,8 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     if ([error.domain isEqualToString:@"Checkout"] && (error.code == 1001 || error.code == 1003)) {
         return YES;
     }
-    if ([safeMessage isEqualToString:kLang(@"checkout_item_unavailable_review_cart")] ||
+    if ([safeMessage isEqualToString:kLang(@"checkout_store_stock_refresh_required")] ||
+        [safeMessage isEqualToString:kLang(@"checkout_item_unavailable_review_cart")] ||
         [safeMessage isEqualToString:kLang(@"checkout_items_unavailable_review_cart")] ||
         [safeMessage isEqualToString:kLang(@"checkout_item_price_invalid")] ||
         [safeMessage isEqualToString:kLang(@"checkout_cart_empty_message")]) {
@@ -2695,14 +2697,26 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
             }];
         } else if (needsCartReview) {
             __weak typeof(self) weakReview = self;
-            [self pp_presentCheckoutDecision:kLang(@"checkout_review_cart_title")
+            BOOL direct = self.explicitCheckoutItems.count > 0;
+            [self pp_presentCheckoutDecision:direct ? kLang(@"checkout_review_product_title") : kLang(@"checkout_review_cart_title")
                                      subtitle:reason
-                                confirmButton:kLang(@"checkout_review_cart_action")
+                                confirmButton:direct ? kLang(@"checkout_review_product_action") : kLang(@"checkout_review_cart_action")
                                  cancelButton:kLang(@"OK")
                                          comparison:nil
                                  confirmBlock:^{
                 __strong typeof(weakReview) strongReview = weakReview;
-                [strongReview.navigationController popViewControllerAnimated:YES];
+                UINavigationController *navigation = strongReview.navigationController;
+                if (direct) {
+                    [navigation popViewControllerAnimated:YES];
+                    return;
+                }
+                for (UIViewController *screen in navigation.viewControllers.reverseObjectEnumerator) {
+                    if ([screen isKindOfClass:CartViewController.class]) {
+                        [navigation popToViewController:screen animated:YES];
+                        return;
+                    }
+                }
+                [navigation pushViewController:[[CartViewController alloc] init] animated:YES];
             }
                                   cancelBlock:nil];
         } else {

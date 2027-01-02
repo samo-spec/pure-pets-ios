@@ -8109,6 +8109,8 @@
 
 // Home campaigns
 "home_campaign_unavailable" = "لم يعد هذا العرض متاحًا.";
+"home_campaign_retry" = "تعذّر تحميل العروض. اضغط لإعادة المحاولة.";
+"home_campaign_retrying" = "جارٍ تحميل العروض…";
 "home_campaign_loading" = "جارٍ فتح العرض…";
 "home_campaign_offers" = "العروض";
 "home_campaign_pause" = "إيقاف التمرير التلقائي مؤقتًا";
@@ -8265,3 +8267,14 @@
 "pp.guide.report.editMedia" = "تعديل صور البلاغ ومقاطع الفيديو";
 "pp.guide.report.saveFailed" = "تعذّر حفظ المسودة. أبقِ هذه الشاشة مفتوحة وحاول مجددًا.";
 "pp.guide.report.draftSaved" = "حُفظت تفاصيل بلاغك على هذا الجهاز.";
+
+"order_case_approved_payment" = "تمت الموافقة ولم يتأكد رد المبلغ بعد.";
+"order_case_approved_next" = "تمت الموافقة. يمكنك متابعة الخطوات التالية هنا.";
+"order_case_settlement_attention" = "تعذّر تأكيد رد المبلغ. تواصل مع الدعم للمتابعة.";
+"order_refund_summary_title" = "تفاصيل رد المبلغ";
+"order_retry_lines_unavailable" = "تعذّر التحقق من أصناف الطلب. تواصل مع الدعم قبل إعادة الدفع.";
+
+"checkout_review_product_title" = "تحقّق من توفر المنتج";
+"checkout_review_product_action" = "العودة إلى المنتج";
+
+"order_refund_in_progress" = "مبلغ قيد الرد";

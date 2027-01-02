@@ -44,6 +44,9 @@ typedef NS_ENUM(NSInteger, PPOrderStatus) {
 @property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *itemReview;
 @property (nonatomic, copy, nullable) NSString *reviewRefundStatus;
 @property (nonatomic, assign) double reviewSettledAmount;
+@property (nonatomic, assign) double reservedRefundAmount;
+@property (nonatomic, assign) BOOL refundRequired;
+@property (nonatomic, copy, nullable) NSString *refundReasonCode;
 @property (nonatomic, copy) NSString *paymentMethodId; // "qib" / "cash"
 @property (nonatomic, copy) NSString *paymentStatus; // pending / pending_collection / paid / failed / cancelled
 @property (nonatomic, copy) NSString *paymentProvider; // "QIB"
